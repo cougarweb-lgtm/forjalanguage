@@ -56,10 +56,10 @@ def ChamarForja(Forja, Argumentos):
 
 
 def VersaoDoForja(Forja):
-    """Texto de `forja --versao` sem fim de linha (ex.: 'forja 0.19.0 (Linguagem v1.11)')."""
-    Res = ChamarForja(Forja, ["--versao"])
+    """Texto de `forja --version` sem fim de linha (ex.: 'forja 0.19.0 (Linguagem v1.11)')."""
+    Res = ChamarForja(Forja, ["--version"])
     if Res.returncode != 0:
-        raise SystemExit(f"forja --versao falhou (rc {Res.returncode}): {Res.stderr.strip()[:200]}")
+        raise SystemExit(f"forja --version falhou (rc {Res.returncode}): {Res.stderr.strip()[:200]}")
     return Res.stdout.strip()
 
 

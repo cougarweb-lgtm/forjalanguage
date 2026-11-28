@@ -7,8 +7,9 @@ Regras:
   - as 2 rodadas tem de dar exit e saida identicos (o dump e deterministico);
   - os dourados em dourado/*.bir sao comparados byte a byte com o dump dev do .fj de mesmo nome da tabela DOURADOS.
 
-Versao: 1.13.0
-Changelog: 1.13.0 - M6 P71 (main, portao P73): dourados memoria e formato regravados (std:mem 0.4.0 ganhou MemSnapshot, snapshot, report_since, track_handle e untrack_handle: procs novas no dump e linhas das arena_*/pool_* deslocadas em 2; so memoria.bir e formato.bir mudaram, os outros dourados ficaram byte a byte iguais).
+Versao: 1.13.1
+Changelog: 1.13.1 - 0.48.0: exemplos renomeados para ingles (dourado 01_ola vira 01_hello, do examples\01_hello.fj).
+           1.13.0 - M6 P71 (main, portao P73): dourados memoria e formato regravados (std:mem 0.4.0 ganhou MemSnapshot, snapshot, report_since, track_handle e untrack_handle: procs novas no dump e linhas das arena_*/pool_* deslocadas em 2; so memoria.bir e formato.bir mudaram, os outros dourados ficaram byte a byte iguais).
            1.12.0 - M5 P52/P56: dourados memoria e formato regravados (std:mem ganhou VirtualArena: 7 funcoes va_* no dump, linhas das arena_*/pool_* deslocadas e 4 strings novas no pool; os outros 13 dourados byte a byte iguais). Conferido por diff com a copia anterior.
            1.11.0 - v1.11 L13: dourado raiz (sqrt de f32 e f64 vira RAIZ). Gravado so o raiz.bir novo.
            1.10.0 -M2 P15b: dourado formato (f"..." que imprime, format e format_c com heap, frame e Arena; inteiro, hexa, bool, f32, f64, cstr). Gravado so o formato.bir novo (os outros dourados nao foram regravados).
@@ -42,7 +43,7 @@ ExitDump, ExitDiagnostico, ExitInvalido = 0, 1, 3
 
 # nome do dourado -> .fj de origem (relativo a RaizLinguagem)
 DOURADOS = {
-    "01_ola": "..\\examples\\01_ola.fj",
+    "01_hello": "..\\examples\\01_hello.fj",
     "para": "tests\\nativo\\bir\\dourado\\para.fj",
     "conversao_checada": "tests\\nativo\\bir\\dourado\\conversao_checada.fj",
     "divisao": "tests\\nativo\\bir\\dourado\\divisao.fj",

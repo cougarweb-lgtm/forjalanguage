@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """verificar_elf_wsl.py - prova enxuta do alvo Linux (ELF64) no WSL alpine-build.
 
-Objetivo: o examples\\01_ola.fj gerado no Windows (--target x86_64-linux) roda no Linux.
+Objetivo: o examples\\01_hello.fj gerado no Windows (--target x86_64-linux) roda no Linux.
 Verificacao: readelf -h -l -S sem aviso; file = ELF 64-bit estatico; stdout igual ao do
 Windows (sem CR) e exit 0 em dev e release; dois builds com bytes iguais.
 Uso:    python tests\\verificar_elf_wsl.py --forja <forja.exe>
@@ -11,6 +11,7 @@ Escrita: %TEMP%\\forja_linux_elf (Windows) e /tmp/forja_elf_<pid> (Linux, apagad
 Reversao: apagar este arquivo.
 
 Changelog:
+  0.1.1 (28/11/2026) 0.48.0: exemplos renomeados para ingles.
   0.1.0 (14/11/2026) primeira versao, Portao Z z0 (casos 01_ola dev/release; sem o caso do indice plantado).
 """
 import argparse
@@ -22,7 +23,7 @@ from pathlib import Path
 
 DISTRO = "alpine-build"
 RAIZ = Path(__file__).resolve().parent.parent
-EXEMPLO = RAIZ.parent / "examples" / "01_ola.fj"
+EXEMPLO = RAIZ.parent / "examples" / "01_hello.fj"
 LIMITE_SEGUNDOS = 120
 
 
@@ -45,7 +46,7 @@ def Construir(Forja, Saida, Alvo, Release):
 
 
 def SaidaDoWindows(Forja, Pasta):
-    """Stdout do 01_ola nativo do Windows, sem CR (referencia da comparacao)."""
+    """Stdout do 01_hello nativo do Windows, sem CR (referencia da comparacao)."""
     Exe = Pasta / "ola_win.exe"
     Construir(Forja, Exe, "x86_64-windows", False)
     Processo = subprocess.run([str(Exe)], capture_output=True, timeout=30, stdin=subprocess.DEVNULL)

@@ -5,8 +5,9 @@ contagem de R0009 por tipo (lib / handle). Os .a de teste sao copiados para a pa
 --selftest confere o proprio harness (tabela x arquivos, sha256 das .a, numeros do oraculo, leitura do JSON no stderr)
 sem chamar o compilador: e o aceite do P92a.
 
-Versao: 0.6.0
+Versao: 0.6.1
 Changelog:
+  0.6.1 - 0.48.0: exemplos renomeados para ingles.
   0.6.0 - 0.21.0 F4 passo 3: sai o backend C daqui: --congelar (gravava o C de forja_g1) e a perna C do --release-igual saem; o --release-igual compara so x64 windows e x64 linux (COM x SEM ends); o --contra-congelado segue igual (x64 contra o oraculo congelado, sem gcc).
   0.5.0 - contrato 0210 P3 (classe m6d): --congelar e --contra-congelado; a perna C do --release-igual sai do oraculo_congelado_g1_m6d.json (forja_g1 0.20.4 + gcc: grava so onde C == x64, exit + stdout); --contra-congelado compara o x64 windows com o congelado, sem gcc; as pernas x64 windows e x64 linux nao mudam.
   0.4.1 - M6d P92i: --release-oraculo mascara a versao do exe (ELF 'Forja Native X.Y.Z'; PE tambem VERSIONINFO) porque o oraculo e de outra versao; ExecutarLinux e ExecutarWindows rodam em pasta propria (linux_<stem>, win_<stem>) apagada a cada execucao (--repetir: open(create) sobre arquivo existente falha nos 2 SOs, nao so no Linux).
@@ -440,7 +441,7 @@ def Principal(Argumentos):
         for Nome in ("libteste_a.a", "libteste_b.a"):
             shutil.copyfile(PastaLibteste / Nome, Path(Tmp) / Nome)
         if Opcoes.release_oraculo:
-            Itens = [PastaM6d.parents[3] / "examples" / N for N in ("01_ola.fj", "02_resultado.fj", "03_unidades_e_faixa.fj", "04_defer_e_testes.fj")]
+            Itens = [PastaM6d.parents[3] / "examples" / N for N in ("01_hello.fj", "02_result.fj", "03_units_and_range.fj", "04_defer_and_tests.fj")]
             Itens += [PastaM6d / R for R in TABELA_FIXTURES if R.startswith("lib/")]
             for Item in Itens:
                 for Alvo in ("windows", "linux"):

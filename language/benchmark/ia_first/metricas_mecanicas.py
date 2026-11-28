@@ -34,7 +34,7 @@ PENDENTES = [
     ("M-U5", "100%", "nomes em ingles em std e vendor (L-07, L-09) e regra de sinonimos"),
     ("M-W6", "100%", "forja fmt e F0001 (b-trilha)"),
     ("M-V1", "geomedia x64-dev / gcc -O0 <= 1,30, sem regressao > 3%", "bench_nativo em maquina quieta (ABBA) contra a base congelada"),
-    ("M-V2", "sem regressao > 5% e 01_ola <= 25 ms", "medida ABBA em maquina quieta contra a base congelada"),
+    ("M-V2", "sem regressao > 5% e 01_hello <= 25 ms", "medida ABBA em maquina quieta contra a base congelada"),
 ]
 # Ids com verificador existente: saem de PENDENTES e guardam aqui a meta do contrato (usada tambem por --sem-fixtures).
 METAS_VERIFICADOS = {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """verificar_wasm.py - verifica o alvo wasm32-wasip1 (forja build --target wasm32-wasip1) contra o oraculo x64 nativo.
 
-Objetivo: cada fonte do corpus (os .fj soltos da m1, o main do pacote modulo/ e examples/01_ola.fj, se existir) e cada modo (dev e release) e compilada duas vezes:
+Objetivo: cada fonte do corpus (os .fj soltos da m1, o main do pacote modulo/ e examples/01_hello.fj, se existir) e cada modo (dev e release) e compilada duas vezes:
 (a) ORACULO: forja --backend x64 [--release] <fonte> -o <exe>; o .exe roda e (stdout, stderr, exit) vira o esperado.
 (b) CANDIDATO: forja_wasm build --target wasm32-wasip1 [--release] <fonte> -o <wasm>; node --no-warnings rodar_wasm.mjs <wasm> roda.
 Compara: stdout (CRLF -> LF dos dois lados), stderr (CRLF -> LF e NormalizarLinhasR, sem o campo pilha), exit.
@@ -10,8 +10,9 @@ Sem divergencia aceita: qualquer diferenca reprova a tarefa.
 Uso:   python verificar_wasm.py [--forja <forja.exe>] [--candidato <forja_wasm.exe>] [--lista] [--modos dev,release] [--filtro texto] [--jobs N] [--timeout-seg N]
 Saida: uma linha por tarefa com o status (ok, diverge, falha de build, falha de run) e o motivo; no fim o resumo. Exit 0 so com tudo ok.
 Escrita: pasta temporaria (tempfile), apagada ao fim.
-Versao: 1.0.0
-Changelog: 1.0.0 - primeira versao (oraculo x64 x candidato wasm32-wasip1; selftest embutido, sem compilador).
+Versao: 1.0.1
+Changelog: 1.0.1 - 0.48.0: exemplos renomeados para ingles.
+           1.0.0 - primeira versao (oraculo x64 x candidato wasm32-wasip1; selftest embutido, sem compilador).
 Verificacao: python language/tests/nativo/wasm/verificar_wasm.py --selftest
 """
 import argparse
@@ -34,7 +35,7 @@ FORJA_PADRAO = LANGUAGE / "compiler" / "forja.exe"
 CANDIDATO_PADRAO = LANGUAGE / "compiler" / "forja_wasm.exe"
 CORPUS_M1 = LANGUAGE / "tests" / "nativo" / "m1"
 CORPUS_WASM = AQUI / "corpus"  # fixtures do proprio backend wasm (faixas de estouro por classe etc.)
-EXEMPLO_OLA = LANGUAGE.parent / "examples" / "01_ola.fj"
+EXEMPLO_OLA = LANGUAGE.parent / "examples" / "01_hello.fj"
 ALVO_WASM = "wasm32-wasip1"
 MODOS_VALIDOS = ("dev", "release")
 STATUS_VALIDOS = ("ok", "diverge", "falha de build", "falha de run")
@@ -61,7 +62,7 @@ class Saida:
 
 
 def CorpusPadrao() -> list:
-    """Fontes do corpus: os .fj soltos da m1, o main do pacote modulo/ (principal.fj) e o 01_ola se existir."""
+    """Fontes do corpus: os .fj soltos da m1, o main do pacote modulo/ (principal.fj) e o 01_hello se existir."""
     Fontes = sorted(CORPUS_M1.glob("*.fj"))
     Fontes.append(CORPUS_M1 / "modulo" / "principal.fj")
     Fontes.extend(sorted(CORPUS_WASM.glob("*.fj")))

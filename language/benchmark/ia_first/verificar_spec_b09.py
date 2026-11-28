@@ -2,7 +2,7 @@
 """Casos (cada um imprime uma linha JSON {id, valor, meta, verde}; exit 1 se algum nao e verde):
   M-U1   `forja spec --cartao` == language\\doc\\cartao.txt byte a byte (e `forja spec` == spec.txt, `--secao migracao` == migracao.txt)
   M-U2   `forja explicar --lista --json` traz todo codigo do mapa_spec.tsv, e o `spec` de cada um e uma secao que existe em `forja spec --json`
-  json   `forja spec --json` e {versao, secoes:[{id,titulo,texto}]} valido, com a versao de `--versao`
+  json   `forja spec --json` e {versao, secoes:[{id,titulo,texto}]} valido, com a versao de `--version`
   diag   todo diagnostico de toda fixture err_* (tests\\sintaxe e tests\\semantica): 1a vez do codigo com `spec` ("<secao do mapa>: ..."), depois `spec_ref`
   exem   `explicar --exemplos` devolve, por codigo, linhas "errado" que existem no arquivo da fixture; exemplos.txt gravado == o gerado agora
 Uso:

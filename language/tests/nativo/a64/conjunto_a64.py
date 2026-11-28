@@ -2,12 +2,13 @@
 """conjunto_a64.py - lista de casos do harness verificar_a64.py (fatia A2.1).
 
 Objetivo: so ENUMERA os casos; nao compila nem roda nada. Conjunto padrao = corpus da m1 (tests\\nativo\\m1\\*.fj e modulo\\principal.fj)
-e examples\\01_ola.fj se existir (oraculo = x86_64-linux no WSL). Conjunto --minimo = fixtures de tests\\nativo\\a64\\fixtures\\*.fj que
+e examples\\01_hello.fj se existir (oraculo = x86_64-linux no WSL). Conjunto --minimo = fixtures de tests\\nativo\\a64\\fixtures\\*.fj que
 tem .esperado ao lado (oraculo = .esperado; sem runtime Forja). Fixture sem .esperado nao entra e o selftest acusa.
 Uso: importado por verificar_a64.py (sem CLI proprio).
 Verificacao: python -I conjunto_a64.py --selftest
-Versao: 1.0.0
-Changelog: 1.0.0 (22/11/2026) A2.1 - criacao: conjunto padrao (m1 + 01_ola) e conjunto --minimo (fixtures do A1.3 com .esperado).
+Versao: 1.0.1
+Changelog: 1.0.1 (28/11/2026) 0.48.0 - exemplos renomeados para ingles.
+           1.0.0 (22/11/2026) A2.1 - criacao: conjunto padrao (m1 + 01_ola) e conjunto --minimo (fixtures do A1.3 com .esperado).
 """
 import argparse
 import sys
@@ -18,7 +19,7 @@ AQUI = Path(__file__).resolve().parent
 LANGUAGE = AQUI.parents[2]
 PASTA_FIXTURES = AQUI / "fixtures"
 PASTA_M1 = LANGUAGE / "tests" / "nativo" / "m1"
-EXEMPLO_OLA = LANGUAGE.parent / "examples" / "01_ola.fj"
+EXEMPLO_OLA = LANGUAGE.parent / "examples" / "01_hello.fj"
 EXTENSAO_ESPERADO = ".esperado"
 GRUPO_FIXTURE = "fixture"
 GRUPO_M1 = "m1"
@@ -48,7 +49,7 @@ def CasosFixtures() -> list:
 
 
 def CasosPadrao() -> list:
-    """Corpus da m1 (os .fj soltos e modulo\\principal.fj) e examples\\01_ola.fj se existir: oraculo = x86_64-linux."""
+    """Corpus da m1 (os .fj soltos e modulo\\principal.fj) e examples\\01_hello.fj se existir: oraculo = x86_64-linux."""
     Casos = [Caso(NomeDoCaso(Fonte), Fonte, GRUPO_M1) for Fonte in sorted(PASTA_M1.glob("*.fj"))]
     Principal = PASTA_M1 / "modulo" / "principal.fj"
     if Principal.is_file():

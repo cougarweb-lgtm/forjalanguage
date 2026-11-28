@@ -8,8 +8,9 @@ Regras:
   - modulos_l8 (IA1-L8): dois_modulos.fj (raiz + 2 modulos com os mesmos nomes de topo) imprime dois_modulos.esperado.txt em x64, dev e release;
     panic_modulo.fj com --rastreio sai com 101 e mostra o proc "close" (nome puro, sem a chave por modulo) no backend x64.
 
-Versao: 1.1.1
-Changelog: 1.1.1 - 0.21.0 F3: padrao x64, backend C aposentado (run, test e modulos_l8 sem --backend c).
+Versao: 1.1.2
+Changelog: 1.1.2 - 0.48.0: exemplos renomeados para ingles.
+           1.1.1 - 0.21.0 F3: padrao x64, backend C aposentado (run, test e modulos_l8 sem --backend c).
            1.1.0 - IA1-L8: casos de modulos_l8 (nomes de topo iguais em modulos diferentes, rastro com o nome puro).
            1.0.1 - M4 P25b: run e test levam --backend c explicito (o oraculo e o C; o padrao do dev passou a ser x64).
            1.0.0 - Fase 5i (Entrega): primeira versao.
@@ -29,14 +30,14 @@ TimeoutSegundos = 120
 
 # arquivo -> stdout esperado do `forja run`
 CASOS = {
-    "01_ola.fj": "Olá, Forja!\n42\n21\n",
-    "02_resultado.fj": "30\n-1\n80\nnao achou\n",
-    "03_unidades_e_faixa.fj": "5\n55\n9\n100\n",
-    "04_defer_e_testes.fj": "55\nquase fim\nfim\n",
-    "05_vetor_c.fj": "5\n30\n",
+    "01_hello.fj": "Hello, Forja!\n42\n21\n",
+    "02_result.fj": "30\n-1\n80\nnot found\n",
+    "03_units_and_range.fj": "5\n55\n9\n100\n",
+    "04_defer_and_tests.fj": "55\nalmost done\nend\n",
+    "05_c_array.fj": "5\n30\n",
 }
 # arquivo -> ultima linha esperada do `forja test`
-CASOS_TESTE = {"04_defer_e_testes.fj": "2 testes, 0 falharam"}
+CASOS_TESTE = {"04_defer_and_tests.fj": "2 testes, 0 falharam"}
 
 
 def Rodar(Forja, Argumentos):

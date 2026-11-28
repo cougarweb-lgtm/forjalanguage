@@ -12,8 +12,9 @@ Uso:   python -I auditar_runtime.py [--forja <forja.exe>] [--objetos <pasta dos 
        python -I auditar_runtime.py --selftest
 Saida: uma linha por verificacao ("ok"/"FALHA") e "auditar_runtime: <n> falha(s)"; exit 0 so sem falhas. Escrita: so %TEMP% (os ELF da amostra). Reversao: apagar este arquivo.
 
-Versao: 0.7.6
-Changelog: 0.7.6 (19/11/2026) D-G3-L2b - lista fechada ganha sysinfo 99 (std:os.mem_available) e flock 73 (std:file.lock); rt_linux_es.o pode deixar rt_os_ultimo_erro indefinido (o errno do std:os.last_error, definido em rt_os_linux.c); kill 62, wait4 61, nanosleep 35, dup2 33, unlink 87 e clock_gettime 228 ja estavam.
+Versao: 0.7.7
+Changelog: 0.7.7 (28/11/2026) 0.48.0 - exemplos renomeados para ingles.
+           0.7.6 (19/11/2026) D-G3-L2b - lista fechada ganha sysinfo 99 (std:os.mem_available) e flock 73 (std:file.lock); rt_linux_es.o pode deixar rt_os_ultimo_erro indefinido (o errno do std:os.last_error, definido em rt_os_linux.c); kill 62, wait4 61, nanosleep 35, dup2 33, unlink 87 e clock_gettime 228 ja estavam.
            0.7.5 (19/11/2026) M8 P1 - lista fechada ganha gettid 186 (id da thread do perfil, rt_perfil_linux.c); rt_linux_perfil.o entra em OBJETOS_LINUX.
            0.7.4 (19/11/2026) M8 K1 (D-M8-8) - lista fechada ganha getpid 39 (std:os.pid) e sched_getaffinity 204 (std:os.cpu_count), emenda do D-M5-3 como getrusage/setrlimit.
            0.7.3 (18/11/2026) R9 - lista fechada ganha as syscalls de TCP do std:net (poll 7, connect 42, listen 50, getsockopt 55, fcntl 72, accept4 288).
@@ -62,7 +63,7 @@ SIMBOLOS_VARIANTE = {"forja_programa", "rt_fmt_fixo", "forja_curto_texto_f64", "
 NOMES_MEM = ("memcpy", "memset", "memmove", "memcmp", "strlen")  # D0654: no alvo linux o runtime so exporta a versao forja_*
 NOMES_MEM_FORJA = tuple("forja_" + N for N in NOMES_MEM)
 OBJETOS_LINUX = ("rt_linux_dev.o", "rt_linux_rel.o", "rt_linux_comum.o", "rt_linux_es.o", "rt_linux_entrada_cru.o", "rt_linux_entrada_libc.o", "rt_linux_curto.o", "rt_linux_varena.o", "rt_linux_net.o", "rt_linux_perfil.o")
-AMOSTRA = ("examples/01_ola.fj",)  # relativo a pasta-mae de language\; as fixtures es\ entram por glob
+AMOSTRA = ("examples/01_hello.fj",)  # relativo a pasta-mae de language\; as fixtures es\ entram por glob
 
 # 0.7.2: "/proc" so conta quando nao e prefixo de outro nome (o DWARF do ELF dev grava o caminho da fixture, ex.: ".../linux/processo/env_cwd.fj")
 PADRAO_PROC = re.compile(rb"/proc(?![A-Za-z0-9_])")

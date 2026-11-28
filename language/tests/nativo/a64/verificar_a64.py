@@ -700,7 +700,7 @@ def MontarAnalisador() -> argparse.ArgumentParser:
     Analisador.add_argument("--filtro", default="", help="so os casos cujo nome contem este texto")
     Analisador.add_argument("--lista", action="store_true", help="so lista as tarefas do conjunto e sai 0")
     Analisador.add_argument("--minimo", action="store_true", help="so as fixtures de tests\\nativo\\a64\\fixtures com .esperado (sem oraculo, sem runtime Forja)")
-    Analisador.add_argument("--conjunto", default="padrao", choices=("padrao", CONJUNTO_LINUX), help="padrao = m1 + 01_ola; linux = casos_linux (1732 casos, conjunto_linux.TodoOConjunto)")
+    Analisador.add_argument("--conjunto", default="padrao", choices=("padrao", CONJUNTO_LINUX), help="padrao = m1 + 01_hello; linux = casos_linux (1732 casos, conjunto_linux.TodoOConjunto)")
     Analisador.add_argument("--sem-cache", action="store_true", help="nao le nem grava o cache de oraculo e candidato (%%TEMP%%\\.verificar_a64_cache)")
     Analisador.add_argument("--emulador", action="store_true", help="roda tambem no emulador Android (exige o emulador de pe)")
     Analisador.add_argument("--jobs", type=int, default=0, help="tarefas em paralelo (0 = min(8, nucleos))")

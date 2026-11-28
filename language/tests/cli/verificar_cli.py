@@ -8,10 +8,12 @@ Regras:
   - build com erro de tipo -> exit 1 e 1 linha JSON no stdout; --backend c e --modo c = X0003 (exit 2, 1 linha JSON no stderr; o backend C saiu na 0.21.0).
 
 Este arquivo e o MOTOR (Rodar, comparacao, contagem, laco e a ordem dos casos). Os casos moram em
-cli_casos_frontend.py, cli_casos_build.py, cli_casos_ffi.py, cli_casos_nativo.py, cli_casos_estatica.py, cli_casos_run_args.py, cli_casos_layout.py, cli_casos_higiene.py, cli_casos_spec.py, cli_casos_limites.py, cli_casos_ast.py, cli_casos_consultar.py, cli_casos_mapa.py e cli_casos_editar.py (mesma pasta).
+cli_casos_frontend.py, cli_casos_build.py, cli_casos_ffi.py, cli_casos_nativo.py, cli_casos_estatica.py, cli_casos_run_args.py, cli_casos_layout.py, cli_casos_higiene.py, cli_casos_spec.py, cli_casos_limites.py, cli_casos_ast.py, cli_casos_consultar.py, cli_casos_mapa.py, cli_casos_editar.py e cli_casos_ingles.py (mesma pasta).
 
-Versao: 1.102.1
-Changelog: 1.102.1 - 0.25.1: P79 E1001 lista todos os modulos agora aceita o corte com marca ' (+N)' e conta fechada (cli_casos_consultar.py 1.2.0); mesmo numero de casos (310). 1.102.0 - 0.25.1: +2 casos (cli_casos_ast.py 1.1.0: CasoAstLoadAusente; cli_casos_fmt.py 1.4.0: CasoCheckCanonicoResumo): 308 -> 310 casos.
+Versao: 1.103.1
+Changelog: 1.103.1 - 0.48.0: exemplos renomeados para ingles.
+           1.103.0 - 0.48.0: +9 casos (cli_casos_ingles.py 1.0.0: versao, ajuda, comando desconhecido, pares ingles x portugues, build --checks, --debug-code, run -- args, forja.proj em ingles e FORJA_PROFILE_OUTPUT): 310 -> 319 casos.
+           1.102.1 - 0.25.1: P79 E1001 lista todos os modulos agora aceita o corte com marca ' (+N)' e conta fechada (cli_casos_consultar.py 1.2.0); mesmo numero de casos (310). 1.102.0 - 0.25.1: +2 casos (cli_casos_ast.py 1.1.0: CasoAstLoadAusente; cli_casos_fmt.py 1.4.0: CasoCheckCanonicoResumo): 308 -> 310 casos.
            1.101.2 - PREPARO 0.24.1: o rotulo de std:text passa a 58 testes (cli_casos_s4.py 1.8.4).
            1.101.1 - G3-L3: o rotulo de std:text acompanha cli_casos_s4.py 1.8.3 (54 testes); sem caso novo. 1.101.0 - L1b (modulo de pasta): +8 casos (cli_casos_pacote.py 1.0.0: ast, consultar, mapa, fmt, editar, mover, migrar e cache da pasta de um pacote): 300 -> 308 casos (77 por parte de 4).
            1.100.0 - G0d: +2 casos (cli_casos_nativo.py 1.32.0: CasoDebugPassesSecao e CasoDebugPassesDeterministico): 298 -> 300 casos.
@@ -136,7 +138,7 @@ from pathlib import Path
 
 PastaAqui = Path(__file__).resolve().parent
 ForjaPadrao = PastaAqui.parent.parent / "compiler" / "forja.exe"
-ExemploOla = PastaAqui.parents[2] / "examples" / "01_ola.fj"
+ExemploOla = PastaAqui.parents[2] / "examples" / "01_hello.fj"
 TimeoutSegundos = 120
 
 # Os arquivos de casos fazem "from verificar_cli import ..."; com python -I a pasta do script nao entra no sys.path,
@@ -249,6 +251,7 @@ import cli_casos_s4 as S4  # noqa: E402
 import cli_casos_fmt as Fmt  # noqa: E402
 import cli_casos_dll_info as DllInfo  # noqa: E402
 import cli_casos_pacote as Pacote  # noqa: E402
+import cli_casos_ingles as Ingles  # noqa: E402
 
 CASOS = [
     ("test passa", Frontend.CasoTestePassa),
@@ -456,14 +459,14 @@ CASOS = [
     ("padrao do backend: build em dev sem --backend e x64 (assinatura Forja Native)", Build.CasoPadraoDevEhX64),
     ("padrao do backend: build --release sem --backend e x64 (com a assinatura)", Build.CasoPadraoReleaseEhX64),
     ("debug-code: so vale em build (uso, exit 2)", Nativo.CasoDebugCodeSoBuild),
-    ("debug-code: 6 secoes no .debug.txt do 01_ola", Nativo.CasoDebugCodeSecoes),
+    ("debug-code: 6 secoes no .debug.txt do 01_hello", Nativo.CasoDebugCodeSecoes),
     ("tempos: build x64 traz as 10 etapas e o outros_ns", Nativo.CasoDebugCodeTemposJson),
     ("tempos: registro do .debug.jsonl com os 14 campos e outros_ns >= 0", Nativo.CasoTemposRegistroJsonl),
     ("tempos: --tempos x64 com os 13 nomes do registro e o emit_ns", Nativo.CasoTemposArquivoX64),
     ("poda: registro do .debug.jsonl (5/3/2) e erro de tipo em proc podado com o mesmo E-code", Nativo.CasoPodaRegistroJsonl),
-    ("alvo: --target x86_64-linux implica x64 e grava um ELF64 estatico (sem_teste.fj e 01_ola)", Nativo.CasoTargetLinux),
+    ("alvo: --target x86_64-linux implica x64 e grava um ELF64 estatico (sem_teste.fj e 01_hello)", Nativo.CasoTargetLinux),
     ("alvo: --release com --target x86_64-linux fica no x64 e grava o ELF", Nativo.CasoTargetLinuxRelease),
-    ("alvo: dois builds do 01_ola para o linux (dev e release) dao bytes iguais e < 64 KiB", Nativo.CasoTargetLinuxDeterministico),
+    ("alvo: dois builds do 01_hello para o linux (dev e release) dao bytes iguais e < 64 KiB", Nativo.CasoTargetLinuxDeterministico),
     ("alvo: debug.jsonl do linux no esquema 0.7.0 (formato ELF64, segmentos, cobertura do .text)", Nativo.CasoDebugJsonlLinux),
     ("alvo: --modo dll com x86_64-linux = X0003 biblioteca .so: M5c", Nativo.CasoTargetLinuxDll),
     ("alvo: run com x86_64-linux = X0003 (o Windows nao executa ELF)", Nativo.CasoTargetLinuxRun),
@@ -523,10 +526,10 @@ CASOS = [
     ("M3 P22-O1a: --lib-pasta acha a DLL fora da pasta do .fj (sem ela, X0102)", Nativo.CasoLibPastaAchaDllForaDaPastaDoFonte),
     ("M3 P22-O2: build --projeto --backend c e X0003 (exit 2, nada gravado)", Nativo.CasoProjetoComBackendC),
     ("M3 P22-O2: build --projeto com -o e uso errado (exit 2, nada gravado)", Nativo.CasoProjetoComSaida),
-    ("debug.jsonl do 01_ola: esquema 0.2.0 e .text 100% coberto", Nativo.CasoDebugJsonl),
+    ("debug.jsonl do 01_hello: esquema 0.2.0 e .text 100% coberto", Nativo.CasoDebugJsonl),
     ("debug.jsonl: duas builds iguais (exe e jsonl, sem tempos)", Nativo.CasoDebugJsonlDeterministico),
     ("--suporte --json: tabela e ocorrencias de um .fj (exit 0)", Nativo.CasoSuporteJson),
-    ("x64: o 01_ola importa so o que usa (sem heap nem relogio) e cabe em 24 KB", Nativo.CasoOlaImportaSoOQueUsa),
+    ("x64: o 01_hello importa so o que usa (sem heap nem relogio) e cabe em 24 KB", Nativo.CasoOlaImportaSoOQueUsa),
     ("run -- args: espaco, aspa, barra, vazio e --release chegam intactos", RunArgs.CasoRunArgumentos),
     ("-- args fora do run (test, build, check): uso errado, exit 2", RunArgs.CasoArgumentosForaDoRun),
     ("v1.11 L16a: test --filtro dobro roda 1 dos 3 testes (2 filtrados)", Frontend.CasoTesteFiltroUmDeTres),
@@ -562,6 +565,15 @@ CASOS = [
     ("L1b pacote: mover_decl de/para pacote recusado sem gravar; entre modulos de arquivo em projeto com pacotes segue valendo", Pacote.CasoPacoteMover),
     ("L1b pacote: migrar de raiz que importa pacote troca so a raiz, o texto migrado compila e a 2a passada acha 0", Pacote.CasoPacoteMigrar),
     ("L1b pacote: cache do build ve .fj acrescentado/removido na pasta do pacote (linha pasta do .entradas)", Pacote.CasoPacoteCachePasta),
+    ("0.48.0 ingles: --version e --versao iguais, com 'forja 0.48.0'", Ingles.CasoVersionEVersao),
+    ("0.48.0 ingles: --help e -h iguais, com 'forja --version' e sem '--versao'; --ajuda aponta o ingles ou o portugues", Ingles.CasoAjudaIngles),
+    ("0.48.0 ingles: comando desconhecido (foo e --xyz) = exit 2 e 'comando desconhecido'", Ingles.CasoComandoDesconhecidoIngles),
+    ("0.48.0 ingles: explain, query, map, check --max-errors, ast --types e spec --card = portugues, exit e stdout byte a byte", Ingles.CasoParesIngles),
+    ("0.48.0 ingles: build --release --checks no e --checagem nao com o mesmo -o geram o mesmo exe", Ingles.CasoBuildChecksIngles),
+    ("0.48.0 ingles: --debug-code frames,opt e lines,locals,format,timings,profile = portugues (exit e .debug.txt; so as secoes ## quando ha tempo)", Ingles.CasoDebugCodeIngles),
+    ("0.48.0 ingles: run run_args.fj -- --mode symbols passa os argumentos crus (2 argumentos)", Ingles.CasoRunArgsIngles),
+    ("0.48.0 ingles: forja.proj com output/product/depends constroi os mesmos produtos que saida/produto/depende", Ingles.CasoProjetoIngles),
+    ("0.48.0 ingles: FORJA_PROFILE_OUTPUT grava o perfil e vence FORJA_PERFIL_SAIDA", Ingles.CasoProfileOutputIngles),
 ]
 
 

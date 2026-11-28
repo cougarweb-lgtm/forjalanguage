@@ -7,7 +7,7 @@ Saida: uma linha JSON por metrica {id, valor, meta, verde}; exit 0 so se todas v
   M-U1a blocos ```fj de cartao e spec compilam (ou dao o codigo da marca: Exxxx = 1o erro do check, Rxxxx = erro de execucao,
         exit=N = codigo de saida); bloco sem marca roda `test` (se tem teste) ou `run` (se tem proc main) e tem de sair 0
   M-U1b contradicao cruzada: codigos Exxxx/Rxxxx/Bxxxx/Gxxxx/Xxxxx citados nas docs que `forja explicar` desconhece (meta 0)
-  M-U1c cabecalho (1a linha) de cartao e spec == `forja --versao`
+  M-U1c cabecalho (1a linha) de cartao e spec == `forja --version`
   M-U1d MEM-LJ-SPEC, MEM-FORJA-GUIA-NUCLEO (e regra nativa e GUIA-05) em --saida-doc == o que gerar_doc_mem.py gera agora (so
         confere o arquivo gerado; quem grava no .db de .mem e o main, no z1; arquivo ausente = vermelho: rode gerar_doc_mem.py antes)
   M-U2a palavras-chave e nomes embutidos do lexer.c, embutidos de proc e modulos std (std\\*.fj) aparecem no cartao
@@ -144,7 +144,7 @@ def MetricaContradicao(Amb):
 
 
 def MetricaCabecalho(Amb):
-    """M-U1c: a 1a linha de cartao e spec cita exatamente a versao de `forja --versao`."""
+    """M-U1c: a 1a linha de cartao e spec cita exatamente a versao de `forja --version`."""
     Versao = Gdm.VersaoDoForja(Amb.forja)
     Certos = 0
     for Nome in ("cartao.txt", "spec.txt"):

@@ -3,12 +3,13 @@
 
 Objetivo: o threads_t0 do P44 (8 threads x 10 mil voltas = 80 mil linhas inteiras) e o threads_t0_um (1 thread, a ponte cria o fio sozinha) rodam em dev E release, N vezes, com
 exit 0, stderr vazio (R0009 = 0 em dev) e as mesmas linhas do Windows (o conjunto de linhas do threads_t0 do Windows, rodado aqui com `forja run`, e o oraculo). panic_thread: panic em
-2 threads de fora = exit 101 com UM relatorio R0003. erro_thread: o estado de erro do std:file de uma thread nao vaza para outra. Um ELF sem threads e sem foreign (examples\\01_ola.fj)
+2 threads de fora = exit 101 com UM relatorio R0003. erro_thread: o estado de erro do std:file de uma thread nao vaza para outra. Um ELF sem threads e sem foreign (examples\\01_hello.fj)
 continua o ELF cru do M5: nenhum simbolo do musl nos bytes (a variante libc nao entrou).
 Pre-requisito: language\\third\\musl\\x86_64 (semente) ao lado de um forja.exe REAL (copia em %TEMP% nao acha a semente); WSL alpine-build.
 Uso: python -I verificar_threads_linux.py --forja <forja.exe> [--vezes N]   (exit 0 = tudo verde; PULADA sem WSL; --vezes padrao 20)
-Versao: 0.3.0
-Changelog: 0.3.0 (15/11/2026) M5c-b P63 - threads_es.fj (travas por grupo do runtime Linux: tabela de handles, ambiente, processos; 4 threads x 1500 voltas) e threads_pilha.fj (pilha da filha de 1 MiB), dev e release, N vezes.
+Versao: 0.3.1
+Changelog: 0.3.1 (28/11/2026) 0.48.0 - exemplos renomeados para ingles.
+  0.3.0 (15/11/2026) M5c-b P63 - threads_es.fj (travas por grupo do runtime Linux: tabela de handles, ambiente, processos; 4 threads x 1500 voltas) e threads_pilha.fj (pilha da filha de 1 MiB), dev e release, N vezes.
   0.2.0 (15/11/2026) M5c-b P58 - gemea Linux mxcsr_ftz_linux.fj (FTZ herdado pela filha, saida "FTZ filha OK", dev e release, N vezes).
   0.1.0 (15/11/2026) M5c-b P57 - primeira versao (threads_t0 8x10 mil e 1x10 mil, panic_thread, erro_thread, ELF cru sem simbolo do musl).
 """
@@ -30,7 +31,7 @@ import wsl_lote  # noqa: E402
 SUITE = "threads"
 VEZES_PADRAO = 20
 LIMITE_PROGRAMA = 120
-OLA = LINGUAGEM.parent / "examples" / "01_ola.fj"
+OLA = LINGUAGEM.parent / "examples" / "01_hello.fj"
 SIMBOLOS_DO_MUSL = (b"__libc_start_main", b"pthread_", b"__errno_location")
 FONTE_WINDOWS = LINGUAGEM / "tests" / "runtime" / "threads_t0" / "verificar_threads_t0.py"
 CASOS = (("threads_t0", 8, 10000), ("threads_t0_um", 1, 10000))

@@ -3,14 +3,15 @@
 
 Copia compiler\\ e pastas do construir.bat para %TEMP%\\forja_perfil\\; na COPIA (sem -pg) linka o amostrador.c
 (amostrador de RIP por suspensao, PLANO B do P24b) e tira o -s. Grava resultados\\<data>.txt com (a) registro "tempos"
-(oficial, mediana de 15 builds x64) de corpus_200000, corpus_20000 e 01_ola e (b) self time por funcao e por etapa
+(oficial, mediana de 15 builds x64) de corpus_200000, corpus_20000 e 01_hello e (b) self time por funcao e por etapa
 (>= 5000 amostras do corpus_200000, agregador agregar_amostras.py). Medir com a maquina quieta: %TEMP%\\medindo_compilador.lock.
 
 Uso:
     python -I tests\\nativo\\perfil\\perfil_forja.py [--forja-fonte <pasta compiler>]
 Verificacao: python -I tests\\nativo\\perfil\\perfil_forja.py --selftest
-Versao: 0.2.0
-Changelog: 0.2.0 - M4 P24b PLANO B: gprof sem dados na copia -pg; amostrador de RIP (amostrador.c) e agregador.
+Versao: 0.2.1
+Changelog: 0.2.1 - 0.48.0: exemplos renomeados para ingles.
+           0.2.0 - M4 P24b PLANO B: gprof sem dados na copia -pg; amostrador de RIP (amostrador.c) e agregador.
            0.1.0 - M4 P24b: primeira versao (copia -pg sem -s, etapas do registro tempos, gprof 3x).
 """
 
@@ -37,7 +38,7 @@ Gerado = RaizLanguage / "benchmark" / "corpus" / "gerado"
 Corpus = {
     "corpus_200000": Gerado / "corpus_200000.fj",
     "corpus_20000": Gerado / "corpus_20000.fj",
-    "01_ola": RaizLanguage.parent / "examples" / "01_ola.fj",
+    "01_hello": RaizLanguage.parent / "examples" / "01_hello.fj",
 }
 CAMPOS_TEMPOS = tuple(Etapa + "_ns" for Etapa in ("lex", "parse", "check", "ir", "bir", "isel", "regs", "codificar", "ligar", "escrever")) + ("outros_ns", "total_ns", "linhas")
 PASTAS_COPIADAS = ("compiler", "runtime", "third", "std", "tools/forja_ligar", "tests/nativo", "tests/unidade")

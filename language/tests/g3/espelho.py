@@ -6,7 +6,7 @@
 #   python -I tests\g3\espelho.py --lote <arquivos .fj do lote | -> --saida <pasta scratch> [--real-de <forja_fj>] [--cobertura] [--sem-dev] [--jobs N]
 #   python -I tests\g3\espelho.py --lote - --corte tests\g3\corte_bir0 --saida <pasta>   (BIR0: corte de nativo_construir_exe nos 2 lados; saidas e0_corte.exe, e1_corte_release/dev.exe)
 #   python -I tests\g3\espelho.py --lote - --corte tests\g3\corte_otim0 --saida <pasta>  (OTIM0: mesmo nome de saida; use pasta --saida DIFERENTE do bir0, senao o e0_corte.exe do bir0 e sobrescrito)
-#   python -I tests\g3\espelho.py --autoteste        (5 provas: conjunto vazio, mesmas funcoes nos 2 lados, so 1 lado, corte BIR0 e corte OTIM0 em 01_ola; ~1,5 min)
+#   python -I tests\g3\espelho.py --autoteste        (5 provas: conjunto vazio, mesmas funcoes nos 2 lados, so 1 lado, corte BIR0 e corte OTIM0 em 01_hello; ~1,5 min)
 #   Cobertura (A4): --cobertura-zerar; paridade.py --oraculo <saida>\e0_espelho.exe --forja <saida>\e0_cobertura\language\compiler\forja.exe --jobs 1 ... (o exe de cobertura roda como candidato, 1 por vez); --saida <pasta> --cobertura-relatorio (grava cobertura_funcoes.tsv)
 #   Depois: python -I tests\g3\paridade.py --oraculo <saida>\e0_espelho.exe --forja <saida>\e1_neutro_release.exe --fase ast,tipos,check
 # Conjunto neutro = TODO `panic("G3 stub: ...")` que sobra na arvore = (forja_fj real, ou --real-de) + os .fj do --lote por cima (cada um no caminho relativo a forja_fj\ em que mora).
@@ -15,8 +15,9 @@
 # Saida (<saida>): e1\forja_fj + doc + std, e0\language\compiler (+ runtime/std/doc/third/tools por juncao), e0_espelho.exe, e1_neutro_release.exe, e1_neutro_dev.exe, plano.tsv (1 linha por stub),
 #   lote_funcoes.tsv (funcoes C dos .fj do lote, para a cobertura A4), relatorio.txt; --cobertura: e0_cobertura\...\forja.exe (gcc --coverage; o .gcda sai na pasta do cache de objetos).
 # Depende de: libclang (pip --user) via C:\CLAUDE_AGI\tools\c2forja\c2forja_clang.py; compiler\construir_rapido.py (cache de objetos); gcc no PATH; compiler\forja.exe (E0 real, para compilar o E1).
-# Versao: 1.2.0
-# Changelog: 1.3.0 (19/11/2026) V3 X64: corte tests\g3\corte_x64 (fronteira Alvo.gerar); PACOTES_C_REAL_COM_CORTE ganha nativo/x64 (o C do x64 fica real nos 2 lados; backup espelho.py.bak-1.2.0). 1.2.0 (19/11/2026) V2 OTIM0: corte tests\g3\corte_otim0 (release: BIR -> OtimExecutar -> relato otim + passes) pelo mesmo --corte; com --corte o C de PACOTES_C_REAL_COM_CORTE (nativo.optimizer) fica real nos 2 lados (antes o espelho neutralizava o passes.c inteiro e o E0 nao rodava passe nenhum); autoteste (v): corte OTIM0 em 01_ola, build --release, conjunto neutro normal, stdout nao vazio nos 2 e relato 'otim: ' no C; (iv) e (v) viram TesteCorteDe (generico). 1.1.0 (19/11/2026) BIR0 (D0778): opcao --corte <pasta> troca o corpo de nativo.nativo_construir_exe (Forja: corte_e1.fj, so linhas do corpo + import) e de
+# Versao: 1.3.1
+# Changelog: 1.3.1 (28/11/2026) 0.48.0 - exemplos renomeados para ingles.
+# 1.3.0 (19/11/2026) V3 X64: corte tests\g3\corte_x64 (fronteira Alvo.gerar); PACOTES_C_REAL_COM_CORTE ganha nativo/x64 (o C do x64 fica real nos 2 lados; backup espelho.py.bak-1.2.0). 1.2.0 (19/11/2026) V2 OTIM0: corte tests\g3\corte_otim0 (release: BIR -> OtimExecutar -> relato otim + passes) pelo mesmo --corte; com --corte o C de PACOTES_C_REAL_COM_CORTE (nativo.optimizer) fica real nos 2 lados (antes o espelho neutralizava o passes.c inteiro e o E0 nao rodava passe nenhum); autoteste (v): corte OTIM0 em 01_ola, build --release, conjunto neutro normal, stdout nao vazio nos 2 e relato 'otim: ' no C; (iv) e (v) viram TesteCorteDe (generico). 1.1.0 (19/11/2026) BIR0 (D0778): opcao --corte <pasta> troca o corpo de nativo.nativo_construir_exe (Forja: corte_e1.fj, so linhas do corpo + import) e de
 #   NativoConstruirExe (C: corte_e0.c, bloco { } inteiro) nos 2 lados, sem neutro nessa rotina; saidas e0_corte.exe e e1_corte_<dev|release>.exe; relatorio com sha256 dos cortes;
 #   autoteste (iv): 01_ola.fj com corte nos 2 lados (rc 0, stdout igual e nao vazio); (i) passa `lista` e `timeout` ao RodarTudo do paridade (1.3.0+ exige; antes dava KeyError). 1.0.0 (19/11/2026) G3 onda 0: criacao. Neutro lido do proprio retorno do stub Forja e conferido
 #   contra o tipo C (libclang); build do E0-espelho = construir_rapido com -w -ftrivial-auto-var-init=zero (e --coverage na variante); E1 = forja.exe real (check, build --release e dev); autoteste i-iii.
@@ -701,11 +702,11 @@ def TesteUmLado(Pasta):
 
 
 def RodarCorteNosDoisLados(Pasta, Rotulo, NomeCorte, Flags, Vazio):
-    # monta o corte NomeCorte (pasta ao lado deste arquivo) nos 2 lados e roda 01_ola.fj com `build <Flags> fonte -o <exe>`: devolve {'C': (rc, stdout), 'Forja': (rc, stdout)}
+    # monta o corte NomeCorte (pasta ao lado deste arquivo) nos 2 lados e roda 01_hello.fj com `build <Flags> fonte -o <exe>`: devolve {'C': (rc, stdout), 'Forja': (rc, stdout)}
     # Vazio=True: conjunto neutro vazio (so o corte tem corpo); Vazio=False: stubs neutros normais (o E1 do otimizador cai em panic se vazio)
     Corte = str(Path(__file__).resolve().parent / NomeCorte)
     Resultado = Montar(Pasta / Rotulo, RAIZ / 'forja_fj', [], {'jobs': os.cpu_count() or 4, 'dev': False, 'vazio': Vazio, 'corte': Corte})
-    Fonte = RAIZ.parent / 'examples' / '01_ola.fj'
+    Fonte = RAIZ.parent / 'examples' / '01_hello.fj'
     Lados = {}
     for Nome, Exe in (('C', Resultado['e0']), ('Forja', Resultado['e1']['release'])):
         Cp = subprocess.run([str(Exe), 'build', *Flags, str(Fonte), '-o', str(Pasta / f'{Rotulo}_{Nome}.exe')], capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
@@ -728,11 +729,11 @@ def TesteCorteDe(Pasta, Rotulo, NomeCorte, Flags, Igual, Vazio=True, Marca=None)
     Erros += [] if SaidaC and SaidaF else ['stdout vazio em algum lado']
     if Marca is not None and Marca.encode('ascii') not in SaidaC:
         Erros.append(f'C sem o relato {Marca!r}: o corte nao rodou o otimizador de verdade')
-    return Erros, f'01_ola ({NomeCorte}): rc {RcC}/{RcF}, stdout {len(SaidaC)}/{len(SaidaF)} bytes'
+    return Erros, f'01_hello ({NomeCorte}): rc {RcC}/{RcF}, stdout {len(SaidaC)}/{len(SaidaF)} bytes'
 
 
 def TesteCorte(Pasta):
-    # (iv) corte BIR0 nos 2 lados, sem nenhum neutro (forja_fj real inteiro): 01_ola.fj tem rc 0 e o mesmo stdout nos 2 lados, nao vazio
+    # (iv) corte BIR0 nos 2 lados, sem nenhum neutro (forja_fj real inteiro): 01_hello.fj tem rc 0 e o mesmo stdout nos 2 lados, nao vazio
     return TesteCorteDe(Pasta, 'iv', 'corte_bir0', [], True)
 
 
@@ -744,8 +745,8 @@ def TesteCorteOtim0(Pasta):
 def RodarAutoteste():
     Pasta = Path(tempfile.mkdtemp(prefix='espelho_autoteste_'))
     Testes = [('(i) conjunto vazio', TesteConjuntoVazio), ('(ii) mesmas funcoes nos 2 lados', TesteMesmasFuncoes), ('(iii) so 1 lado (sensibilidade)', TesteUmLado),
-              ('(iv) corte BIR0 nos 2 lados (01_ola)', TesteCorte),
-              ('(v) corte OTIM0 nos 2 lados, release (01_ola)', TesteCorteOtim0)]
+              ('(iv) corte BIR0 nos 2 lados (01_hello)', TesteCorte),
+              ('(v) corte OTIM0 nos 2 lados, release (01_hello)', TesteCorteOtim0)]
     Falhas = 0
     try:
         for Nome, Teste in Testes:

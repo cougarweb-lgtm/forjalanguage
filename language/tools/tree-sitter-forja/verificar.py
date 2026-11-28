@@ -86,9 +86,9 @@ def PrimeiroErro(No):
 
 
 def ConferirConsultas(Linguagem, Analisador) -> int:
-    """Compila queries/*.scm e roda em examples/01_ola.fj; devolve 1 se alguma nao compilar."""
+    """Compila queries/*.scm e roda em examples/01_hello.fj; devolve 1 se alguma nao compilar."""
     from tree_sitter import Query, QueryCursor
-    Fonte = (RAIZ_PROJETO / "examples" / "04_defer_e_testes.fj").read_bytes()
+    Fonte = (RAIZ_PROJETO / "examples" / "04_defer_and_tests.fj").read_bytes()
     Raiz = Analisador.parse(Fonte).root_node
     Status = 0
     for Nome in ("highlights", "tags"):
@@ -99,7 +99,7 @@ def ConferirConsultas(Linguagem, Analisador) -> int:
             Status = 1
             continue
         Capturas = QueryCursor(Consulta).captures(Raiz)
-        print(f"consulta {Nome}.scm compila; capturas em 04_defer_e_testes.fj: " +
+        print(f"consulta {Nome}.scm compila; capturas em 04_defer_and_tests.fj:" +
               ", ".join(f"{K}={len(V)}" for K, V in sorted(Capturas.items())))
     return Status
 

@@ -16,11 +16,14 @@ O `forja.exe` é um arquivo só: biblioteca padrão, especificação e runtime v
 ```powershell
 git clone https://github.com/cougarweb-lgtm/forjalanguage
 cd forjalanguage
-.\bin\windows-x64\forja.exe --versao
-.\bin\windows-x64\forja.exe run examples\01_ola.fj
-.\bin\windows-x64\forja.exe test examples\04_defer_e_testes.fj
-.\bin\windows-x64\forja.exe spec --cartao
+.\bin\windows-x64\forja.exe --version
+.\bin\windows-x64\forja.exe run examples\01_hello.fj
+.\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
+.\bin\windows-x64\forja.exe spec --card
 ```
+
+Since 0.48.0 the command line is in English (`--help`, `spec --card`, `explain`, `fix --apply`). The Portuguese spellings (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) keep working. Compiler messages are in Portuguese.
+Desde a 0.48.0 a linha de comando é em inglês (`--help`, `spec --card`, `explain`, `fix --apply`). As formas em português (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) continuam valendo. As mensagens do compilador são em português.
 
 ## Syntax at a glance
 
@@ -218,5 +221,5 @@ Bibliotecas de terceiros mantêm as próprias licenças: [`THIRD_PARTY_NOTICES.t
 
 ## Status / Estado
 
-Compiler **0.47.0**, language **v1.13**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256.
-Compilador **0.47.0**, linguagem **v1.13**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256.
+Compiler **0.48.0**, language **v1.13**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256.
+Compilador **0.48.0**, linguagem **v1.13**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256.

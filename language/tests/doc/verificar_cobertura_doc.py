@@ -1,15 +1,17 @@
 """Portao de cobertura da doc (marco Ryu P2b, regra "DOC EM DIA" do MEM-FORJA-GUIA-00): o agente de IA so usa o que o cartao mostra.
 
 Confere que o texto de `forja spec --cartao` cita (1) todo modulo da std (um `std:<nome>` para cada `std\\<nome>.fj`) e (2) todo embutido do compilador;
-e que `forja spec` + o cartao citam (3) todo operador do lexer (tokens de operador de token.h; token novo sem lexema conhecido reprova) e (4) toda opcao `--xxx` da tabela OPCOES_CLI de driver\\opcoes.c.
+e que `forja spec` + o cartao citam (3) todo operador do lexer (tokens de operador de token.h; token novo sem lexema conhecido reprova) e (4) toda opcao `--xxx` da tabela OPCOES_CLI de driver\\opcoes.c,
+na forma INGLESA quando ela existe (tabela FLAGS_CLI de forja_fj\\driver\\cli_ingles.fj; ex.: `--checagem` e cobrada como `--checks`).
 A lista de embutidos NAO e mantida a mao: sai do enum EmbutidoId de compiler\\frontend\\ast.h (EMB_FOO -> `foo`, que e o nome no fonte), entao um embutido
 novo sem doc reprova sozinho. A citacao conta como palavra inteira (`sort` nao casa com `sort_by`).
 
 Uso: python -I tests\\doc\\verificar_cobertura_doc.py --forja C:/Users/USUARIO/Documents/TEMPO/DESENVOLVIMENTO/FORJA/language/compiler/forja.exe
      python -I tests\\doc\\verificar_cobertura_doc.py --selftest
 Saida: uma linha por falta ("FALTA modulo std:x" / "FALTA embutido x" / "FALTA operador x" / "FALTA opcao --x") e "verificar_cobertura_doc: N falha(s)"; exit 0 so com N = 0.
-Versao: 1.1.0
-Changelog: 1.1.0 - O0 P6: cobertura de operadores (token.h) e de opcoes (opcoes.c) na spec + cartao; o selftest ganha os casos.
+Versao: 1.2.0
+Changelog: 1.2.0 - 0.48.0: a doc mostra a linha de comando em ingles; cada opcao com apelido ingles (cli_ingles.fj) e cobrada nessa forma.
+           1.1.0 - O0 P6: cobertura de operadores (token.h) e de opcoes (opcoes.c) na spec + cartao; o selftest ganha os casos.
            1.0.0 - P2b (Ryu, 16/11/2026): primeira versao.
 Verificacao: python -I tests\\doc\\verificar_cobertura_doc.py --selftest
 """
@@ -24,7 +26,9 @@ AST_H = LINGUAGEM / "compiler" / "frontend" / "ast.h"
 PASTA_STD = LINGUAGEM / "std"
 TOKEN_H = LINGUAGEM / "compiler" / "frontend" / "token.h"
 OPCOES_C = LINGUAGEM / "compiler" / "driver" / "opcoes.c"
+CLI_INGLES = LINGUAGEM / "forja_fj" / "driver" / "cli_ingles.fj"
 MINIMO_OPCOES = 30
+MINIMO_APELIDOS = 30  # a FLAGS_CLI tem 40; abaixo disto o parser do cli_ingles.fj quebrou
 # lexema de cada token de operador; pontuacao simples (parenteses, virgula, dois-pontos, '=') fica em IGNORADOS
 LEXEMAS = {"TK_PLUS": "+", "TK_MINUS": "-", "TK_STAR": "*", "TK_SLASH": "/", "TK_PERCENT": "%", "TK_EQ": "==", "TK_NE": "!=",
            "TK_LT": "<", "TK_LE": "<=", "TK_GT": ">", "TK_GE": ">=", "TK_PLUSEQ": "+=", "TK_MINUSEQ": "-=", "TK_ARROW": "->",
@@ -68,6 +72,14 @@ def OpcoesDoDriver(TextoOpcoes):
     if len(Opcoes) < MINIMO_OPCOES:
         raise ValueError(f"so {len(Opcoes)} opcoes lidas de opcoes.c (esperado >= {MINIMO_OPCOES})")
     return Opcoes
+
+
+def ApelidosIngleses(TextoCli):
+    """Mapa {nome portugues: nome ingles} das flags da tabela FLAGS_CLI de cli_ingles.fj."""
+    Mapa = {Pt: En for En, Pt in re.findall(r'ParCli\{en = "(--[\w-]+)", pt = "(--[\w-]+)"\}', TextoCli)}
+    if len(Mapa) < MINIMO_APELIDOS:
+        raise ValueError(f"so {len(Mapa)} apelidos lidos de cli_ingles.fj (esperado >= {MINIMO_APELIDOS})")
+    return Mapa
 
 
 def FaltasOperadoresOpcoes(TextoDoc, Operadores, Opcoes):
@@ -136,6 +148,8 @@ def Selftest():
         pass
     if "--checagem" not in OpcoesDoDriver(OPCOES_C.read_text(encoding="utf-8")):
         Problemas.append("opcoes.c nao rendeu --checagem")
+    if ApelidosIngleses(CLI_INGLES.read_text(encoding="utf-8")).get("--checagem") != "--checks":
+        Problemas.append("cli_ingles.fj nao rendeu --checagem -> --checks")
     if "std:sync" not in ModulosDaStd():
         Problemas.append("std\\sync.fj nao listado")
     for Linha in Problemas:
@@ -156,8 +170,9 @@ def Main():
     Embutidos = EmbutidosDoCompilador(AST_H.read_text(encoding="utf-8"))
     Cartao = LerCartao(Opcoes.forja)
     Linhas = Faltas(Cartao, ModulosDaStd(), Embutidos)
-    Linhas += FaltasOperadoresOpcoes(LerSpec(Opcoes.forja) + "\n" + Cartao, OperadoresDoLexer(TOKEN_H.read_text(encoding="utf-8")),
-                                     OpcoesDoDriver(OPCOES_C.read_text(encoding="utf-8")))
+    Apelidos = ApelidosIngleses(CLI_INGLES.read_text(encoding="utf-8"))
+    NomesNaDoc = [Apelidos.get(Nome, Nome) for Nome in OpcoesDoDriver(OPCOES_C.read_text(encoding="utf-8"))]
+    Linhas += FaltasOperadoresOpcoes(LerSpec(Opcoes.forja) + "\n" + Cartao, OperadoresDoLexer(TOKEN_H.read_text(encoding="utf-8")), NomesNaDoc)
     for Linha in Linhas:
         print(Linha)
     print(f"verificar_cobertura_doc: {len(Linhas)} falha(s)")

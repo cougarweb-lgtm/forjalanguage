@@ -1,8 +1,9 @@
-"""verificar_net_p54.py - fixtures do std:net UDP (M5 P54) em 127.0.0.1: eco e erros do P53 + ICMP sem derrubar o recv (SIO_UDP_CONNRESET), datagrama_maior, timeout 0 em 1000 chamadas, volume 40 x 1000 x 1200 B com contagem por (socket, seq); forja test std:net; D-R8 (01_ola sem WS2_32 e os 4 .o de runtime com o md5 de md5_runtime_win_t0.txt).
+"""verificar_net_p54.py - fixtures do std:net UDP (M5 P54) em 127.0.0.1: eco e erros do P53 + ICMP sem derrubar o recv (SIO_UDP_CONNRESET), datagrama_maior, timeout 0 em 1000 chamadas, volume 40 x 1000 x 1200 B com contagem por (socket, seq); forja test std:net; D-R8 (01_hello sem WS2_32 e os 4 .o de runtime com o md5 de md5_runtime_win_t0.txt).
 
 Uso: python -I verificar_net_p54.py <forja.exe absoluto> [--vezes N]
 Versao: 0.3.0
-Changelog: 0.3.0 - 0.21.0 F3: matriz so x64 (dev-x64, rel-x64); backend C aposentado. 0.2.0 - M5 P54: p54_udp ganha "seguinte OK" (datagrama valido depois do ICMP sai no 1o recv: prova o SIO); volume sem ack (buffer de 4 MiB). 0.1.0 - M5 P54: 5 fixtures x 4 modos (dev/release x x64/c), N vezes cada (default 3); forja test std:net 1x; 01_ola sem WS2_32 no exe; md5 de rt_win_dev/rel/ryu/es; qualquer falha = exit 1.
+Changelog: 0.3.1 - 0.48.0: exemplos renomeados para ingles.
+           0.3.0 - 0.21.0 F3: matriz so x64 (dev-x64, rel-x64); backend C aposentado. 0.2.0 - M5 P54: p54_udp ganha "seguinte OK" (datagrama valido depois do ICMP sai no 1o recv: prova o SIO); volume sem ack (buffer de 4 MiB). 0.1.0 - M5 P54: 5 fixtures x 4 modos (dev/release x x64/c), N vezes cada (default 3); forja test std:net 1x; 01_ola sem WS2_32 no exe; md5 de rt_win_dev/rel/ryu/es; qualquer falha = exit 1.
 """
 import hashlib
 import pathlib
@@ -73,12 +74,12 @@ def ConferirD8Ola(Forja):
     Falhas = []
     Pasta = pathlib.Path(tempfile.mkdtemp(prefix="p54_ola_"))
     Exe = Pasta / "ola.exe"
-    Resposta = Rodar([Forja, "build", str(PastaRaiz.parent / "examples" / "01_ola.fj"), "-o", str(Exe)])
+    Resposta = Rodar([Forja, "build", str(PastaRaiz.parent / "examples" / "01_hello.fj"), "-o", str(Exe)])
     if Resposta.returncode != 0 or not Exe.exists():
-        return [f"01_ola nao compilou: rc={Resposta.returncode}"]
+        return [f"01_hello nao compilou: rc={Resposta.returncode}"]
     Bytes = Exe.read_bytes()
     if b"WS2_32" in Bytes.upper():
-        Falhas.append("01_ola: o exe tem WS2_32 (sem std:net nao pode ter import novo)")
+        Falhas.append("01_hello: o exe tem WS2_32 (sem std:net nao pode ter import novo)")
     return Falhas
 
 

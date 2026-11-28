@@ -8,8 +8,9 @@ Valores esperados (layout medido no alpine-build com gcc, libtls.a deste build):
 -> no bloco: .tbss em 64 (alinhado), memsz = 64 + 12 = 76 = 0x4c, filesz = 8, p_align = 0x40.
 Pre-requisitos: vendor\\linux\\libtls.a (construir_tls.sh, no alpine-build); language\\third\\musl\\x86_64 ao lado de um forja.exe REAL; WSL alpine-build com readelf.
 Uso: python -I verificar_tls.py --forja <forja.exe> [--vezes N]   (exit 0 = tudo verde; PULADA sem WSL; --vezes padrao 5)
-Versao: 0.1.0
-Changelog: 0.1.0 (15/11/2026) M5c-b P61 - primeira versao (threads de TLS 6x, main com TLS, ola sem PT_TLS, PT_TLS e relocacoes por readelf).
+Versao: 0.1.1
+Changelog: 0.1.1 (28/11/2026) 0.48.0 - exemplos renomeados para ingles.
+           0.1.0 (15/11/2026) M5c-b P61 - primeira versao (threads de TLS 6x, main com TLS, ola sem PT_TLS, PT_TLS e relocacoes por readelf).
 """
 import argparse
 import re
@@ -30,7 +31,7 @@ VEZES_PADRAO = 5
 LIMITE_PROGRAMA = 120
 TEMPO_READELF = 60
 LIB = AQUI / "vendor" / "linux" / "libtls.a"
-OLA = LINGUAGEM.parent / "examples" / "01_ola.fj"
+OLA = LINGUAGEM.parent / "examples" / "01_hello.fj"
 FIOS = 6
 ESPERADO_FIOS = "".join(f"T {K:02} ok\n" for K in range(FIOS)) + "main ok\n"
 ESPERADO_MAIN = "main inicio ok\nmain set ok\n"

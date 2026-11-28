@@ -2,7 +2,7 @@
 """Mede o backend nativo x64 e o backend C da Forja (P8 do M1; fechamento do M2 no P18), com time.perf_counter.
 
 Itens (as tres metas do plano 10.6, medidas separadamente):
-  (2a) build --modo exe do 01_ola no x64 (--backend x64; mediana de 15, 2 aquecimentos; meta <= 25 ms);
+  (2a) build --modo exe do 01_hello no x64 (--backend x64; mediana de 15, 2 aquecimentos; meta <= 25 ms);
        build FRIO do corpus_200000 no x64 (mediana de 15, sem aquecimento, -o em %TEMP%; meta <= 500 ms): tempo de
        parede de builds SEM --debug-code e, em builds alternados com eles (ordem ABBA), o registro "tempos" do
        <saida>.debug.jsonl (--debug-code tempos,json): tabela das 10 etapas + "outros" (mediana e minimo), "outros" em %
@@ -12,7 +12,7 @@ Itens (as tres metas do plano 10.6, medidas separadamente):
        backend C nem gcc na medicao), mediana de 5 execucoes, razao por bench e media geometrica; linha 'G6 serial' com o
        tempo de particulas_soa e nbody_f64.
   (3)  tamanho do compiler\\forja.exe (so leitura; o arquivo nao e tocado).
-  --contra <exe>: ABBA pareado (15 pares alternados) do forja medido contra outro forja.exe, no corpus_200000 e no 01_ola:
+  --contra <exe>: ABBA pareado (15 pares alternados) do forja medido contra outro forja.exe, no corpus_200000 e no 01_hello:
        mediana das razoes (medido / contra), min..max e dispersao IQR/mediana (conclusivo se <= 0,15).
 Fecha com a linha PORTAO: 2a_ola=<ms> (meta <=25) 2a=<ms> (meta <=500) backend=<ms> vazao=<linhas/s> (informado)
   2b_O0=<razao> (meta <=1.30) 2b_O2=<razao> 3=<MB> (meta <=10.00).
@@ -24,8 +24,9 @@ O forja executado e uma copia em TEMP (o compiler\\forja.exe pode estar em uso).
 Uso:
     python -I medir_nativo.py [--forja <exe>] [--contra <exe>]
 
-Versao: 1.4.2
-Changelog: 1.4.2 - 0.21.0 F6: a meta do tamanho do forja.exe impressa (2 MB) estava defasada; o criterio C7 e 10 MB (o exe mede 3,91 MB).
+Versao: 1.4.3
+Changelog: 1.4.3 - 0.48.0: exemplos renomeados para ingles.
+           1.4.2 - 0.21.0 F6: a meta do tamanho do forja.exe impressa (2 MB) estava defasada; o criterio C7 e 10 MB (o exe mede 3,91 MB).
            1.4.1 - 0.21.0 F6 (decisao D0733, Fable): meta do corpus_200000 sobe de 400 para 500 ms. A de 400 foi calibrada no M4 (0.19.0, ~395 ms) antes de o dev gravar DWARF e .pdb; hoje o dev mede ~470 ms
                     (simbolos ~45 ms) e a 0.21.0 nao piorou (razao 0,9925 contra o forja_g1). Divida: otimizar o escritor DWARF/PDB, o check e o bir/isel do dev se o dev passar de 500 ms em maquina quieta.
            1.4.0 - 0.21.0 F3: o 01_ola sai do backend C (--backend c, aposentado na 0.21.0; X0003): so o x64 e medido, com a mesma meta;
@@ -56,7 +57,7 @@ PastaLanguage = PastaAqui.parents[1]
 PastaExemplos = PastaLanguage.parent / "examples"
 PastaCorpus = PastaLanguage / "benchmark" / "corpus" / "gerado"
 ArquivoForjaOrigem = PastaLanguage / "compiler" / "forja.exe"
-ArquivoOla = PastaExemplos / "01_ola.fj"
+ArquivoOla = PastaExemplos / "01_hello.fj"
 ArquivoCorpus = PastaCorpus / "corpus_200000.fj"
 ArquivoCorpusEsperado = PastaCorpus / "corpus_200000.esperado.txt"
 Aquecimentos = 2
@@ -205,8 +206,8 @@ def ResumirRazoes(Razoes):
 
 
 def MedirContra(Forja, Contra, Pasta):
-    """--contra: ABBA pareado do forja medido contra o outro no 01_ola e no corpus_200000; razao > 1 = o medido ficou mais lento."""
-    for Rotulo, Fonte in (("01_ola", ArquivoOla), ("corpus_200000", ArquivoCorpus)):
+    """--contra: ABBA pareado do forja medido contra o outro no 01_hello e no corpus_200000; razao > 1 = o medido ficou mais lento."""
+    for Rotulo, Fonte in (("01_hello", ArquivoOla), ("corpus_200000", ArquivoCorpus)):
         Pares = [ParContra(Forja, Contra, Fonte, Pasta, Indice) for Indice in range(ParesContra)]
         Mediana, Minimo, Maximo, Dispersao, Conclusivo = ResumirRazoes([Medido / Antes for Medido, Antes in Pares])
         print(f"(2a) --contra {Rotulo}: razao medido/contra {Mediana:.4f} (mediana de {ParesContra} pares ABBA; min {Minimo:.4f} max {Maximo:.4f}), "
@@ -222,14 +223,14 @@ def MedirBuildOla(Forja, Pasta):
 
 
 def ImprimirOla(Forja, Pasta):
-    """Mede o build do 01_ola no backend x64; devolve os ms (None = n/d)."""
+    """Mede o build do 01_hello no backend x64; devolve os ms (None = n/d)."""
     Linhas = ContarLinhas(ArquivoOla)
     Tempo = MedirBuildOla(Forja, Pasta)
     if Tempo is None:
-        print("(2a) build 01_ola backend x64: n/d")
+        print("(2a) build 01_hello backend x64: n/d")
         return None
     Vazao = Bench.DividirValor(Linhas * 1000.0, Tempo)
-    print(f"(2a) build 01_ola backend x64: {Tempo:.1f} ms (mediana de {Repeticoes}; meta <= {MetaOlaMs} ms), {Vazao:.0f} linhas/s ({Linhas} linhas)")
+    print(f"(2a) build 01_hello backend x64: {Tempo:.1f} ms (mediana de {Repeticoes}; meta <= {MetaOlaMs} ms), {Vazao:.0f} linhas/s ({Linhas} linhas)")
     return Tempo
 
 
@@ -257,9 +258,9 @@ def Formatar(Valor, Formato):
 
 
 def Principal():
-    Parser = argparse.ArgumentParser(description="Mede o x64 da Forja (01_ola, corpus_200000 e bench contra gcc -O0/-O2 congelados).")
+    Parser = argparse.ArgumentParser(description="Mede o x64 da Forja (01_hello, corpus_200000 e bench contra gcc -O0/-O2 congelados).")
     Parser.add_argument("--forja", default=None, help="exe da Forja (padrao: copia em TEMP)")
-    Parser.add_argument("--contra", default=None, help="outro forja.exe: ABBA pareado (15 pares) no corpus_200000 e no 01_ola")
+    Parser.add_argument("--contra", default=None, help="outro forja.exe: ABBA pareado (15 pares) no corpus_200000 e no 01_hello")
     Args = Parser.parse_args()
 
     PastaTrabalho = Path(tempfile.mkdtemp(prefix="medir_nativo_"))

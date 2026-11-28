@@ -3,7 +3,7 @@
 
 Objetivo : ligar uma lib C madura a Forja sem digitar prototipo a mao. Recusa por simbolo o que a Forja nao liga com seguranca
            e diz o motivo em JSON no stderr (uma linha por evento, codigos G do catalogo do 'forja explicar').
-Versao   : 0.10.0
+Versao   : 0.11.0
 Uso  : forja ligar <header.h> --link <lib> [-o saida.fj] [--prefixo p] [-I pasta] [-D macro] [--estrito] [--propor] [--simbolos lista|arquivo]
            forja ligar <header.h> --link <lib> -o saida.fj --cola [--macros x.sig] [--compilar-cola]   (cola C: ver --ajuda)
            forja ligar --ajuda                                                (formato do .sig de macros e da cola)
@@ -18,6 +18,9 @@ Depende de: libclang (pip; modos header e --cpp), pefile (pip; modo --dll), gcc/
 Reversao : voltar ao script 0.1.1 (copia do prototipo) e reconstruir o forja.exe (construir.bat embute este arquivo por .incbin).
 
 Changelog
+ 0.11.0 aliases em ingles no argparse (so acrescentados; dest e comportamento iguais): --version, --output, --prefix, --strict, --signatures,
+        --list, --variadic-wrapper, --codes, --glue, --compile-glue, --propose, --symbols, --include, -h e --help (action="help", add_help=False:
+        imprime o uso do argparse, como antes). --ajuda continua store_true e imprime o AJUDA (cola); nao virou action="help" para nao perder esse texto.
  0.10.0 Forja 0.45.0 (windows.h): (1) o modulo gerado passa no forja check: campo [N]c_long/c_ulong sai como array do inteiro do tamanho do long do host
         (i32/u32 no Windows; antes E0342), o tipo de callback proc(...) usa o mesmo inteiro (E0342), o GNU `T x[0]` e tratado como membro flexivel
         (antes E0308) e o acessor de union para ponteiro de long (^?^c_long) nao e gerado; (2) --simbolos <a,b,c | arquivo>: so os procs, variaveis,
@@ -94,7 +97,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-VERSAO = "0.10.0"
+VERSAO = "0.11.0"
 Ci = None  # modulo clang.cindex: preenchido por CarregarLibclang (so existe depois de importado de verdade)
 
 # Texto do catalogo (forma_certa) de cada codigo G, na ordem do diag.h 0.12.0. Mudou la, muda aqui.
@@ -282,27 +285,30 @@ class AnalisadorLigar(argparse.ArgumentParser):
 
 
 def CriarAnalisador() -> AnalisadorLigar:
-    Analisador = AnalisadorLigar(prog="forja ligar", description="header C -> modulo .fj da Forja", allow_abbrev=False)
-    Analisador.add_argument("--versao", action="version", version=f"forja ligar {VERSAO}")
+    # 0.11.0: aliases em ingles; dest e comportamento continuam os da versao em portugues.
+    # add_help=False: -h/--help vem do argparse (action="help"), igual ao padrao antigo.
+    Analisador = AnalisadorLigar(prog="forja ligar", description="header C -> modulo .fj da Forja", allow_abbrev=False, add_help=False)
+    Analisador.add_argument("-h", "--help", action="help")
+    Analisador.add_argument("--versao", "--version", action="version", version=f"forja ligar {VERSAO}")
     Analisador.add_argument("entrada", nargs="?")
     Analisador.add_argument("--link")
-    Analisador.add_argument("-o", "--saida", dest="saida")
-    Analisador.add_argument("--prefixo", default="")
+    Analisador.add_argument("-o", "--saida", "--output", dest="saida")
+    Analisador.add_argument("--prefixo", "--prefix", default="")
     Analisador.add_argument("-I", dest="incs", action="append", default=[])
     Analisador.add_argument("-D", dest="defs", action="append", default=[])
-    Analisador.add_argument("--estrito", action="store_true")
+    Analisador.add_argument("--estrito", "--strict", action="store_true")
     Analisador.add_argument("--cpp", action="store_true")
     Analisador.add_argument("--dll", action="store_true")
-    Analisador.add_argument("--assinaturas")
-    Analisador.add_argument("--listar", action="store_true")
-    Analisador.add_argument("--wrapper-variadicas", dest="wrapper_variadicas", action="store_true")
-    Analisador.add_argument("--codigos", action="store_true")
-    Analisador.add_argument("--cola", action="store_true")
-    Analisador.add_argument("--compilar-cola", dest="compilar_cola", action="store_true")
+    Analisador.add_argument("--assinaturas", "--signatures")
+    Analisador.add_argument("--listar", "--list", action="store_true")
+    Analisador.add_argument("--wrapper-variadicas", "--variadic-wrapper", dest="wrapper_variadicas", action="store_true")
+    Analisador.add_argument("--codigos", "--codes", action="store_true")
+    Analisador.add_argument("--cola", "--glue", action="store_true")
+    Analisador.add_argument("--compilar-cola", "--compile-glue", dest="compilar_cola", action="store_true")
     Analisador.add_argument("--macros")
-    Analisador.add_argument("--propor", action="store_true")
-    Analisador.add_argument("--simbolos")
-    Analisador.add_argument("--incluir", action="append", default=[])
+    Analisador.add_argument("--propor", "--propose", action="store_true")
+    Analisador.add_argument("--simbolos", "--symbols")
+    Analisador.add_argument("--incluir", "--include", action="append", default=[])
     Analisador.add_argument("--ajuda", action="store_true")
     return Analisador
 

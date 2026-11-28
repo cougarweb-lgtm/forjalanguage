@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Confere o unwind do backend x64 da Forja com o unwinder do Windows (P8, M1).
 
-Para cada fixture (01_ola, m1\\chamadas, m1\\quadro_grande, m2\\array\\array_grande) e cada modo (dev, release):
+Para cada fixture (01_hello, m1\\chamadas, m1\\quadro_grande, m2\\array\\array_grande) e cada modo (dev, release):
   1. build --backend x64 --debug-code asm,quadros,formato (gera <exe>.debug.txt);
   2. escolhe, em cada funcao do programa, dois pontos no corpo (um no meio, outro no fim, que cai
      nos blocos frios): instrucoes depois do prologo que nao sao de epilogo;
@@ -15,8 +15,9 @@ O formato do .debug.txt lido aqui e o documentado em nativo\\x64\\x64_listar.c.
 Uso:
     python -I conferir_unwind.py [--forja <exe>]
 
-Versao: 1.9.0
-Changelog: 1.9.0 - M7a F3: a lista leva o 4o campo (bytes do rbp ao rsp real: o quadro nos pontos do corpo); o oraculo aloca a pilha falsa desse tamanho (PUSH_NONVOL do alocador le de [rsp]).
+Versao: 1.9.1
+Changelog: 1.9.1 - 0.48.0: exemplos renomeados para ingles.
+           1.9.0 - M7a F3: a lista leva o 4o campo (bytes do rbp ao rsp real: o quadro nos pontos do corpo); o oraculo aloca a pilha falsa desse tamanho (PUSH_NONVOL do alocador le de [rsp]).
            1.8.0 - M3 P21v-c: m3\\proc_valor\\ind_args (0 a 12 argumentos, struct por valor, area de saida na chamada por 'call rax'), ind_despacho e ind_recursao entram na lista: a chamada indireta nao muda prologo nem .xdata.
            1.7.0 - M2 P17c: ConferirPdataSemOrfas (le o PE: cada RUNTIME_FUNCTION do .pdata cai inteira em .text, aponta o unwind para dentro de .xdata e vem em ordem; o ligador agora descarta secao do runtime, entrada orfa seria falha).
            1.6.0 - M2 P17b: m2\\v19b\\soa_dinamica (forja_soa_crescer: chamada de 9 argumentos, 5 na pilha; colunas e gather/scatter) e mapa_struct_valor (?V struct nos blocos de achar, valores de 40 B copiados) entram na lista.
@@ -42,7 +43,7 @@ PastaLanguage = PastaAqui.parents[2]
 PastaExemplos = PastaLanguage.parent / "examples"
 ForjaPadrao = PastaLanguage / "compiler" / "forja.exe"
 Fixtures = [
-    PastaExemplos / "01_ola.fj",
+    PastaExemplos / "01_hello.fj",
     PastaLanguage / "tests" / "nativo" / "m1" / "chamadas.fj",
     PastaLanguage / "tests" / "nativo" / "m1" / "quadro_grande.fj",
     PastaLanguage / "tests" / "nativo" / "m2" / "array" / "array_grande.fj",

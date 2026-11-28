@@ -8,12 +8,13 @@ Regras:
   - caso 2: stderr com o JSON R0002 do harness do P2a (forja_falha_estouro) e exit 101.
   - objdump -p dos dois exes: exit 0, sem "warning", imports so de KERNEL32.dll, com ExitProcess e so nomes dos 15 de KERNEL32_M1 (P17c: so os alcancaveis).
 
-  - o item 6 (P7a) gera o examples\\01_ola.fj em dev e em release por BIR -> x64 -> PE (teste_nativo.exe x64, sem gcc/ld) e confere
+  - o item 6 (P7a) gera o examples\\01_hello.fj em dev e em release por BIR -> x64 -> PE (teste_nativo.exe x64, sem gcc/ld) e confere
     stdout+exit iguais aos bytes esperados (SaidaOla), sha256 igual em duas geracoes e objdump -p limpo.
 
-  - o item 7 (M5 P27a) liga o 01_ola ao runtime Linux (teste_nativo.exe x64-linux, dev e release): a Imagem neutra sai sem unwind, sem import e sem .reloc, com a entrada _start; o resumo e igual em duas geracoes.
+  - o item 7 (M5 P27a) liga o 01_hello ao runtime Linux (teste_nativo.exe x64-linux, dev e release): a Imagem neutra sai sem unwind, sem import e sem .reloc, com a entrada _start; o resumo e igual em duas geracoes.
 
-Changelog: 1.3.4 - 0.21.0 F3: item 6 deixa de rodar o backend C (aposentado na 0.21.0); confere so o x64 contra SaidaOla (stdout e exit), sha256 e objdump como antes; --forja segue aceito mas sem uso.
+Changelog: 1.3.5 - 0.48.0: exemplos renomeados para ingles.
+           1.3.4 - 0.21.0 F3: item 6 deixa de rodar o backend C (aposentado na 0.21.0); confere so o x64 contra SaidaOla (stdout e exit), sha256 e objdump como antes; --forja segue aceito mas sem uso.
            1.3.3 - M5b P39-B1: o item 1 (teste_nativo sem argumentos) roda com cwd na pasta do teste_nativo (compiler\), por causa do ../third do teste_elf_membros; so o runner mudou.
            1.3.2 - M5 P44: ImportsEsperados ganha AcquireSRWLockExclusive e ReleaseSRWLockExclusive (a trava do estado compartilhado: todo exe Windows os importa); mesmos itens. 1.3.1 - M5 P43: ImportsEsperados ganha TlsAlloc, TlsGetValue e TlsSetValue (o slot do RtFio: todo exe Windows os importa); mesmos itens.
            1.3.0 - M5 P27a: item 7 (Imagem do 01_ola para o alvo linux, dev e release); TotalItens 6 -> 7.
@@ -39,8 +40,8 @@ PastaAqui = Path(__file__).resolve().parent
 RaizLinguagem = PastaAqui.parent.parent.parent
 TesteNativoPadrao = RaizLinguagem / "compiler" / "teste_nativo.exe"
 ForjaPadrao = RaizLinguagem / "compiler" / "forja.exe"
-Ola = RaizLinguagem.parent / "examples" / "01_ola.fj"
-SaidaOla = "Olá, Forja!\r\n42\r\n21\r\n".encode("utf-8")
+Ola = RaizLinguagem.parent / "examples" / "01_hello.fj"
+SaidaOla = "Hello, Forja!\r\n42\r\n21\r\n".encode("utf-8")
 
 MensagemCaso1 = b"42\r\n"
 CodigoCaso1 = 0
@@ -117,7 +118,7 @@ def GerarX64(TesteNativo, Arquivo, Saida, Release):
 
 
 def ConferirOla(TesteNativo, Pasta, Release):
-    """Gera o 01_ola por BIR -> x64 -> PE (sem gcc/ld) e confere stdout+exit contra os bytes esperados (SaidaOla)."""
+    """Gera o 01_hello por BIR -> x64 -> PE (sem gcc/ld) e confere stdout+exit contra os bytes esperados (SaidaOla)."""
     Rotulo = "release" if Release else "dev"
     ExeX64 = Pasta / f"ola_x64_{Rotulo}.exe"
     Gerado = GerarX64(TesteNativo, Ola, ExeX64, Release)
@@ -143,13 +144,13 @@ def ItemOla(TesteNativo, Objdump, Pasta):
     Segundo = Pasta / "ola_x64_dev_2.exe"
     GerarX64(TesteNativo, Ola, Segundo, False)
     if not Segundo.exists() or Sha256(Primeiro) != Sha256(Segundo):
-        return False, "sha256 diferente em duas geracoes do 01_ola"
+        return False, "sha256 diferente em duas geracoes do 01_hello"
     Ok, Motivo = ItemObjdump(Objdump, [Primeiro, Pasta / "ola_x64_release.exe"])
     return Ok, " | ".join(Partes) + f" | sha256 igual em duas geracoes | {Motivo}"
 
 
 def ItemOlaLinux(TesteNativo):
-    """M5 P27a: a Imagem neutra do 01_ola para x86_64-linux (conferida pelo proprio modo x64-linux), em dev e em release, com o mesmo resumo em duas geracoes."""
+    """M5 P27a: a Imagem neutra do 01_hello para x86_64-linux (conferida pelo proprio modo x64-linux), em dev e em release, com o mesmo resumo em duas geracoes."""
     Resumos = []
     for Release in (False, True):
         Argumentos = [str(TesteNativo), "x64-linux", str(Ola)] + (["--release"] if Release else [])

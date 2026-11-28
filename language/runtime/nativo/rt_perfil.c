@@ -2,8 +2,9 @@
  * rt_perfil.c - runtime do perfil por instrumentacao (--perfil, M8 P1; D-M8-5 e D-M8-6 do contrato_m8). Comum ao Windows e ao Linux: a parte do sistema operacional vive em
  * rt_perfil_win.c / rt_perfil_linux.c e a escrita dos 2 arquivos em rt_perfil_saida.c (os 3 sao incluidos aqui: um objeto so).
  *
- * Versao: 0.1.11
+ * Versao: 0.1.27
  * Changelog:
+ *   0.1.27 - corte 0.48.0: PERFIL_VERSAO_FORJA 0.48.0 (alinha ao FORJA_VERSAO; linha de comando tambem em ingles).
  *   0.1.26 - corte 0.47.0: PERFIL_VERSAO_FORJA 0.47.0 (alinha ao FORJA_VERSAO; backend iOS, x64 igual).
  *   0.1.25 - corte 0.46.0: PERFIL_VERSAO_FORJA 0.46.0 (alinha ao FORJA_VERSAO; backend ARM64, x64 igual).
  *   0.1.24 - corte 0.45.1: PERFIL_VERSAO_FORJA 0.45.1 (alinha ao FORJA_VERSAO; memcpy/memmove SSE2 no runtime).
@@ -50,7 +51,7 @@
 
 #include "rt_sys.h"
 
-#define PERFIL_VERSAO_FORJA "0.47.0"
+#define PERFIL_VERSAO_FORJA "0.48.0"
 #define PERFIL_TABELA_MAGIC 0x31465046u
 #define PERFIL_FIOS_MAX 255u
 #define PERFIL_CASAS 256u

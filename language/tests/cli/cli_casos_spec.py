@@ -9,8 +9,9 @@ Regras:
   - todo diagnostico leva "spec" na 1a vez do codigo e "spec_ref" nas seguintes.
   - a secao RENOMEADOS da migracao.txt sai da tabela de renomeados (common\\renomeados.c) por benchmark\\ia_first\\gerar_migracao_doc.py: arquivo e binario batem com a tabela (IA1-L3a).
 
-Versao: 1.2.1
-Changelog: 1.2.1 - E4: GERADOR_MIGRACAO aponta para benchmark\\ia_first (pasta movida).
+Versao: 1.2.2
+Changelog: 1.2.2 - 0.48.0: o cartao e a spec mostram a linha de comando em ingles; CasoSpecCitaMigrar procura `migrate` neles.
+           1.2.1 - E4: GERADOR_MIGRACAO aponta para benchmark\\ia_first (pasta movida).
            1.2.0 - IA1-L3d1: CasoSpecCitaMigrar (a secao cli do cartao e da spec e a mensagem de uso citam o forja migrar): 9 casos.
            1.1.0 - IA1-L3a: CasoMigracaoRenomeados (gerar_migracao_doc --verificar = igual; forja spec --secao migracao termina na secao gerada da tabela): 8 casos.
            1.0.0 - IA1-b09: primeira versao (7 casos).
@@ -58,12 +59,12 @@ def CasoMigracaoRenomeados(Forja, PastaSaidas):
 
 
 def CasoSpecCitaMigrar(Forja, PastaSaidas):
-    """IA1-L3d1: a secao cli do cartao e da spec (o que o forja devolve) cita `migrar`, e a mensagem de uso do forja lista `forja migrar`."""
+    """IA1-L3d1: a secao cli do cartao e da spec (o que o forja devolve) cita o comando de migracao (`migrate`, forma inglesa), e a mensagem de uso em portugues lista `forja migrar`."""
     Problemas = []
     for Argumentos in (["spec", "--cartao"], ["spec", "--secao", "cli"]):
         Rodada = RodarBytes(Forja, Argumentos)
-        if Rodada.returncode != 0 or b"migrar" not in Rodada.stdout:
-            Problemas.append(f"forja {' '.join(Argumentos)} nao cita migrar (exit {Rodada.returncode})")
+        if Rodada.returncode != 0 or b"migrate" not in Rodada.stdout:
+            Problemas.append(f"forja {' '.join(Argumentos)} nao cita migrate (exit {Rodada.returncode})")
     Uso = Rodar(Forja, [])
     if "forja migrar" not in Uso.stderr:
         Problemas.append("a mensagem de uso do forja nao lista 'forja migrar'")

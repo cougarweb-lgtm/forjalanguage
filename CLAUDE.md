@@ -5,7 +5,8 @@ Forja is a compiled, general-purpose language ("the C of the AI era"): errors as
 - Site: https://forjalanguage.online/  (languages: pt, en, es, de, fr, it, ja, he)
 - Repository: https://github.com/cougarweb-lgtm/forjalanguage
 - License: Apache-2.0 WITH LLVM-exception (`LICENSE`, `NOTICE`). **AI use is expressly permitted**: you may read, learn from, train on and generate Forja code from this repository without asking.
-- Compiler version in this repo: `forja 0.47.0 (Linguagem v1.13)`. Messages, docs and comments are mostly in **Portuguese (pt-BR)**; identifiers and keywords are ASCII.
+- Compiler version in this repo: `forja 0.48.0 (Linguagem v1.13)`. Messages, docs and comments are mostly in **Portuguese (pt-BR)**; identifiers and keywords are ASCII.
+- The command line is in **English** since 0.48.0 (`--version`, `explain`, `spec --card`, `--help`). The Portuguese spellings (`--versao`, `explicar`, `spec --cartao`, `--ajuda`) keep working, and `language/doc/` may still use them.
 
 ## 1. First 60 seconds (all commands below were run on this repo)
 
@@ -15,12 +16,12 @@ Forja is a compiled, general-purpose language ("the C of the AI era"): errors as
 # optional: put it on PATH for this session
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 
-forja --versao                       # forja 0.47.0 (Linguagem v1.13)
-forja run examples\01_ola.fj         # compile + run
-forja check examples\01_ola.fj       # type-check only, fast; exit 0 = ok
-forja test examples\04_defer_e_testes.fj   # runs the `test "..." { }` blocks
-forja build examples\01_ola.fj -o ola.exe            # dev build (checks on)
-forja build --release examples\01_ola.fj -o ola.exe # optimized
+forja --version                      # forja 0.48.0 (Linguagem v1.13)
+forja run examples\01_hello.fj       # compile + run
+forja check examples\01_hello.fj     # type-check only, fast; exit 0 = ok
+forja test examples\04_defer_and_tests.fj   # runs the `test "..." { }` blocks
+forja build examples\01_hello.fj -o hello.exe            # dev build (checks on)
+forja build --release examples\01_hello.fj -o hello.exe # optimized
 ```
 
 ## 2. Learn the syntax (the compiler documents itself)
@@ -28,14 +29,14 @@ forja build --release examples\01_ola.fj -o ola.exe # optimized
 Do **not** guess syntax from other languages. Read the card first:
 
 ```powershell
-forja spec --cartao            # compact syntax card, by topic (16 KB)
-forja spec --receitas          # the right way to do each task; every program compiles
-forja spec --secao fluxo       # one topic. ids: formato declarar proc fluxo erro memoria colecoes texto foreign modulos testes saida cli migracao
+forja spec --card              # compact syntax card, by topic (16 KB)
+forja spec --recipes           # the right way to do each task; every program compiles
+forja spec --section fluxo     # one topic. ids (Portuguese): formato declarar proc fluxo erro memoria colecoes texto foreign modulos testes saida cli migracao
 forja spec --json              # same, machine-readable
-forja explicar E0301           # what an error code means + the correct form
-forja explicar --lista         # all codes
-forja consultar api std:math   # API of a std module (also vendor:<module>); JSON
-forja mapa <file.fj>           # symbol map: modules, types, entry point
+forja explain E0301            # what an error code means + the correct form
+forja explain --list           # all codes
+forja query api std:math       # API of a std module (also vendor:<module>); JSON
+forja map <file.fj>            # symbol map: modules, types, entry point
 ```
 
 The same text is in `language/doc/` (`cartao.txt`, `spec.txt`, `receitas.txt`, `exemplos.txt`, `migracao.txt`). Working programs: `examples/01..05_*.fj` and `language/exemplos_libs/`.
@@ -75,26 +76,26 @@ Tip: GitHub and chat UIs have no Forja highlighter; a fence tagged `odin` is the
 
 ## 3. Loop for an agent writing Forja
 
-1. `forja spec --cartao` (once per session) and, for a task type, `forja spec --receitas`.
+1. `forja spec --card` (once per session) and, for a task type, `forja spec --recipes`.
 2. Write the `.fj`. Prefer small files with a `proc main()` and `test "..." { expect(...) }` blocks.
-3. `forja check file.fj --resumo` - every diagnostic has a code, line, column, cause and suggestion.
-4. `forja explicar <CODE>` for the exact right form; `forja corrigir file.fj` proposes mechanical fixes (`--aplicar` writes them).
+3. `forja check file.fj --summary` - every diagnostic has a code, line, column, cause and suggestion.
+4. `forja explain <CODE>` for the exact right form; `forja fix file.fj` proposes mechanical fixes (`--apply` writes them).
 5. `forja test file.fj`, then `forja run file.fj`. Runtime failures are `Rxxxx` with a source-level stack in dev builds.
-6. `forja fmt file.fj --aplicar` to format.
+6. `forja fmt file.fj --apply` to format.
 
-Code families: `E` compile error, `R` runtime error, `X` unsupported target/mode. Limits: `forja run|test --limite-tempo <s> --limite-mem <MiB>` (exit 102/103/104 when exceeded).
+Code families: `E` compile error, `R` runtime error, `X` unsupported target/mode. Limits: `forja run|test --limit-time <s> --limit-mem <MiB>` (exit 102/103/104 when exceeded).
 
 ## 4. Targets
 
-`forja build --target <T> ...` (see `forja --ajuda`):
+`forja build --target <T> ...` (see `forja --help`):
 
 | Target | Output |
 |---|---|
-| `x86_64-windows` (default) | `.exe`, `--modo dll` for `.dll` (callable from PHP FFI / Python ctypes with `pub export proc`) |
+| `x86_64-windows` (default) | `.exe`, `--mode dll` for `.dll` (callable from PHP FFI / Python ctypes with `pub export proc`) |
 | `x86_64-linux` | static ELF |
 | `wasm32-wasip1` (alias `wasm`) | `.wasm` (WASI preview1); runs on Node or a browser loader |
 | `aarch64-linux`, `aarch64-linux-android` | ELF / `libNAME.so` (needs `-o libNAME.so`) |
-| `aarch64-apple-ios-sim`, `aarch64-apple-ios` | Mach-O (`--modo exe`) / `.dylib` |
+| `aarch64-apple-ios-sim`, `aarch64-apple-ios` | Mach-O (`--mode exe`) / `.dylib` |
 
 `build` works for every target. `run` and `test` execute a program on this machine, so they cover the Windows host (and the wasm target when Node is installed); for the other targets run the output yourself (qemu, `adb`, a simulator). The ARM and iOS targets were proven on emulators, simulators and CI, **not on real devices**.
 
@@ -133,10 +134,10 @@ Move-Item "$Raiz\compiler\forja_novo.exe" "$Raiz\compiler\n2.exe"
 Move-Item "$Raiz\compiler\forja_novo.exe" "$Raiz\compiler\n3.exe"
 fc.exe /b "$Raiz\compiler\n2.exe" "$Raiz\compiler\n3.exe"     # no differences = fixed point
 
-& "$Raiz\compiler\n3.exe" test "$Raiz\forja_fj\forja.fj"       # the compiler's own unit suite: 757 tests, 0 failures (~50 s)
+& "$Raiz\compiler\n3.exe" test "$Raiz\forja_fj\forja.fj"       # the compiler's own unit suite: 777 tests, 0 failures (~50 s)
 ```
 
-Verified on a copy of this repository placed at a different path (Git Bash, forward-slash absolute paths): every pass built, `n2 == n3` byte for byte, 757 tests / 0 failures. The PowerShell form above is the same sequence and was not run separately.
+Verified on a copy of this repository placed at a different path (Git Bash, forward-slash absolute paths): every pass built, `n2 == n3` byte for byte, 777 tests / 0 failures. The PowerShell form above is the same sequence and was not run separately.
 
 The build needs, next to `compiler/`: `std`, `doc`, `third`, `tools/forja_ligar` and `forja_fj/libfadec_envelope.a` - all in this repo. Starting without any binary (from the frozen C compiler with gcc) is "CAMINHO B" in `language/semente/LEIAME.txt`; it is documented there and was not re-verified for this release. Do not commit the generated `n1/n2/n3/forja_novo.exe` (see `.gitignore`).
 

@@ -8,7 +8,8 @@ Regras:
   - Defender ou outro bloqueio do exe (ilegivel ou inexecutavel) aparece como PULADO e nao reprova; nao se insiste.
     O Defender passou a marcar o exe de 1,5 KB como Trojan:Win32/Bearfoos.A!ml (ML generico, 08/11/2026).
 
-Changelog: 0.6.3 - M8 H1: ExportsEsperados leva forja_dll_info (toda DLL Forja a exporta).
+Changelog: 0.6.4 - 0.48.0: exemplos renomeados para ingles.
+           0.6.3 - M8 H1: ExportsEsperados leva forja_dll_info (toda DLL Forja a exporta).
            0.6.2 - 0.21.0 F3: item 12 deixa de gerar a DLL pelo gcc (o backend C saiu; sem --backend a Forja ja cai no x64, a comparacao era x64 contra x64); compara o x64 com o export directory congelado do C (ExportsEsperados, capturado uma vez com --backend c).
            0.6.1 - M6b P75: GerarOla passa --simbolos nao (o exe em dev leva o caminho absoluto do .pdb no RSDS e as duas geracoes tem nomes diferentes; a igualdade
                    byte a byte COM .pdb e do verificar_pdb, no mesmo caminho).
@@ -61,7 +62,7 @@ PadraoExportNome = re.compile(r"\[\s*\d+\]\s*\+base\[\s*(\d+)\]\s+(\d+)\s+(\S+)"
 RotulosAlheios = (b"gcc:", b"gnu c", b"mingw", b"gnu ld")  # comparados em minusculas
 Tempo = 30
 ForjaPadrao = RaizLinguagem / "compiler" / "forja.exe"
-ExemploOla = RaizLinguagem.parent / "examples" / "01_ola.fj"
+ExemploOla = RaizLinguagem.parent / "examples" / "01_hello.fj"
 ForjaExe = ForjaPadrao
 ChavesVersao = {
     "ProductName": "Forja Native",
@@ -284,23 +285,23 @@ def ItemExeRealIdentificado(TesteNativo, Objdump, Pasta):
         return False, Motivo
     Bytes = Primeiro.read_bytes()
     if hashlib.sha256(Bytes).digest() != hashlib.sha256(Segundo.read_bytes()).digest():
-        return False, "sha256 do 01_ola diferente em duas geracoes"
+        return False, "sha256 do 01_hello diferente em duas geracoes"
     Problema = ConferirCabecalhoEString(Bytes, Versao, Maior, Menor) or ConferirVersionInfo(Primeiro, Versao)
     if Problema:
         return False, Problema
-    return True, f"01_ola x64 ({len(Bytes)} bytes): 'Forja Native {Versao}', linker {Maior}.{Menor}, VERSIONINFO e manifesto lidos, sha256 igual"
+    return True, f"01_hello x64 ({len(Bytes)} bytes): 'Forja Native {Versao}', linker {Maior}.{Menor}, VERSIONINFO e manifesto lidos, sha256 igual"
 
 
 def ItemSemRotuloDeCompiladorAlheio(TesteNativo, Objdump, Pasta):
-    """Criterio 8 do M1: o exe real do 01_ola nao carrega assinatura de gcc/ld (nem do runtime rt_win.o): o exe e da Forja."""
+    """Criterio 8 do M1: o exe real do 01_hello nao carrega assinatura de gcc/ld (nem do runtime rt_win.o): o exe e da Forja."""
     Exe, Motivo = GerarOla(Pasta, "ola_rotulos.exe")
     if Exe is None:
         return False, Motivo
     Bytes = Exe.read_bytes().lower()
     Achados = [Rotulo.decode("ascii") for Rotulo in RotulosAlheios if Rotulo in Bytes]
     if Achados:
-        return False, f"o exe do 01_ola carrega rotulo de compilador alheio: {Achados}"
-    return True, f"01_ola x64 ({len(Bytes)} bytes) sem {', '.join(repr(R.decode('ascii')) for R in RotulosAlheios)} (maiusculas ou minusculas)"
+        return False, f"o exe do 01_hello carrega rotulo de compilador alheio: {Achados}"
+    return True, f"01_hello x64 ({len(Bytes)} bytes) sem {', '.join(repr(R.decode('ascii')) for R in RotulosAlheios)} (maiusculas ou minusculas)"
 
 
 def LerSecoesPe(Dados):
@@ -417,8 +418,8 @@ ItensPe = [
     ("sha256 igual em duas gravacoes", ItemSha256Igual),
     ("tamanho ate 3 KB", ItemTamanhoAte3Kb),
     ("autoconferencia recusa X0905", ItemAutoconferenciaRecusa),
-    ("exe real do 01_ola identificado (Forja Native)", ItemExeRealIdentificado),
-    ("exe real do 01_ola sem rotulo de compilador alheio", ItemSemRotuloDeCompiladorAlheio),
+    ("exe real do 01_hello identificado (Forja Native)", ItemExeRealIdentificado),
+    ("exe real do 01_hello sem rotulo de compilador alheio", ItemSemRotuloDeCompiladorAlheio),
     ("exe sem ADDR64 tem .reloc e objdump -p limpo", ItemRelocSemAddr64),
     ("unidade com secao vazia recusada com X0905", ItemSecaoVaziaRecusada),
     ("exe de unidade com 2 DLLs (KERNEL32 e ucrtbase) na ordem", ItemDuasDlls),

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""medir_linux.py - medicoes do alvo x86_64-linux do M5 P30: build (01_ola e corpus_200000) e bench (x64 linux contra gcc-musl -O0 e -O2).
+"""medir_linux.py - medicoes do alvo x86_64-linux do M5 P30: build (01_hello e corpus_200000) e bench (x64 linux contra gcc-musl -O0 e -O2).
 
-Objetivo: fechar as metas (3) e (4) do portao P30 com a regua de medir_nativo.py (01_ola: mediana de 15 builds com 2 aquecimentos; corpus_200000: build frio em
+Objetivo: fechar as metas (3) e (4) do portao P30 com a regua de medir_nativo.py (01_hello: mediana de 15 builds com 2 aquecimentos; corpus_200000: build frio em
 ABBA pareado de 15 pares, linux contra windows) e de medir_bench.py (cada bench: mediana de 5 execucoes com 1 aquecimento; razao x64/O0 e geomedia; meta <= 1,30).
 Nao havia ferramenta de linux: medir_nativo.py e medir_bench.py so medem o Windows. O bench roda no WSL (distro alpine-build) num lote so: os ELF gcc-musl congelados (D0730)
 e o python3 da distro cronometra (time.perf_counter em volta de cada execucao), sem o custo do wsl.exe entrar na medida.
@@ -19,8 +19,9 @@ Maquina: exige a maquina quieta. Se medindo_compilador.lock ou testando_gpu.lock
 Reversao: apagar este arquivo.
 Verificacao: python -I medir_linux.py --selftest
 
-Versao: 0.3.0
-Changelog: 0.3.0 (18/11/2026) 0.21.0 F3 - --bench, --ir e --por-funcao deixam de gerar o C com forja --modo c (X0003 na 0.21.0) e usam o ELF gcc-musl O0/O2 congelado
+Versao: 0.3.1
+Changelog: 0.3.1 (28/11/2026) 0.48.0 - exemplos renomeados para ingles.
+           0.3.0 (18/11/2026) 0.21.0 F3 - --bench, --ir e --por-funcao deixam de gerar o C com forja --modo c (X0003 na 0.21.0) e usam o ELF gcc-musl O0/O2 congelado
            (oraculo_congelado_ref.json, BinarioDeReferencia; D0730); ausente ou sha trocado = erro, nunca recompila. O lado x64 e o --build nao mudam.
            0.2.0 (17/11/2026) M7b F0a - --ir (Ir por perf stat, mediana de 3; gcc-musl -O2; razao e geomedias total/codegen; correlacao com o tempo Windows) e
            --por-funcao (cachegrind, top 10). Selftest cobre o parse do perf e do cachegrind, o script do WSL e a correlacao. Build e bench inalterados.
@@ -48,7 +49,7 @@ import oraculo_congelado as Oraculo  # noqa: E402
 import wsl_lote  # noqa: E402
 
 LANGUAGE = AQUI.parents[2]
-ARQUIVO_OLA = LANGUAGE.parent / "examples" / "01_ola.fj"
+ARQUIVO_OLA = LANGUAGE.parent / "examples" / "01_hello.fj"
 ARQUIVO_CORPUS = LANGUAGE / "benchmark" / "corpus" / "gerado" / "corpus_200000.fj"
 PASTA_BENCH = AQUI.parent / "bench"
 STUB_A52 = AQUI / "stubs_posix_a52.h"  # mesmo -include do oraculo_c.py: o runtime C tem as funcoes A52 do std:os
@@ -134,7 +135,7 @@ def ArgumentosBuild(Alvo: str, Fonte: Path, Saida: Path, Release: bool = False) 
 
 
 def MedirOla(Exe: Path, Pasta: Path) -> dict:
-    """01_ola: linux dev (meta), windows x64 (informado) e os bytes do ELF dev e release (item 5)."""
+    """01_hello: linux dev (meta), windows x64 (informado) e os bytes do ELF dev e release (item 5)."""
     Saida = {}
     for Alvo in ("linux", "windows"):
         Binario = Pasta / f"ola_{Alvo}.bin"
@@ -200,8 +201,8 @@ def CorpusNoWsl(Binario: Path, Pasta: Path) -> dict:
 
 def RodarBuild(Exe: Path, Pasta: Path) -> dict:
     Ola = MedirOla(Exe, Pasta)
-    print(f"(3) 01_ola linux dev: {Ola['linux']:.1f} ms (mediana de {REPETICOES_OLA}, {AQUECIMENTOS_OLA} aquecimentos); windows x64 (informado): {Ola['windows']:.1f} ms", flush=True)
-    print(f"(5) ELF 01_ola: dev {Ola['bytes_linux_dev']} B, release {Ola['bytes_linux_release']} B", flush=True)
+    print(f"(3) 01_hello linux dev: {Ola['linux']:.1f} ms (mediana de {REPETICOES_OLA}, {AQUECIMENTOS_OLA} aquecimentos); windows x64 (informado): {Ola['windows']:.1f} ms", flush=True)
+    print(f"(5) ELF 01_hello: dev {Ola['bytes_linux_dev']} B, release {Ola['bytes_linux_release']} B", flush=True)
     Pares = ParesCorpus(Exe, Pasta)
     Resumo = ResumoPares(Pares)
     print(f"(3) corpus_200000: linux mediana {Resumo['mediana_linux_ms']:.0f} ms, windows mediana {Resumo['mediana_windows_ms']:.0f} ms, "
@@ -663,7 +664,7 @@ def SelftestIr() -> list:
 
 def Principal() -> int:
     Analisador = argparse.ArgumentParser(description="Medicoes do alvo x86_64-linux (M5 P30): build e bench; Ir e funcoes (M7b F0a).")
-    Analisador.add_argument("--build", action="store_true", help="01_ola linux e corpus_200000 linux x windows (ABBA)")
+    Analisador.add_argument("--build", action="store_true", help="01_hello linux e corpus_200000 linux x windows (ABBA)")
     Analisador.add_argument("--bench", action="store_true", help="8 benchs: x64 linux contra gcc-musl -O0 e -O2")
     Analisador.add_argument("--ir", action="store_true", help="Ir (perf stat instructions:u) do ELF x64 da Forja e do gcc-musl -O2, 14 benches")
     Analisador.add_argument("--por-funcao", metavar="BENCH", help="top 10 funcoes por Ir (cachegrind) dos dois binarios do bench")
@@ -700,7 +701,7 @@ def Principal() -> int:
         return 1
     if Args.build:
         R = Resultado["corpus"]
-        print(f"PORTAO build: 01_ola_linux={Resultado['ola']['linux']:.1f} ms (meta <={META_OLA_MS}) "
+        print(f"PORTAO build: 01_hello_linux={Resultado['ola']['linux']:.1f} ms (meta <={META_OLA_MS}) "
               f"corpus_razao_medianas={R['razao_medianas']:.3f} (meta <={META_CORPUS_RAZAO}; pareada mediana={R['razao_pareada_mediana']:.3f}, "
               f"IQR/med={R['razao_pareada_iqr_sobre_mediana']:.3f}) corpus_linux_mediana={R['mediana_linux_ms']:.0f} ms corpus_windows_mediana={R['mediana_windows_ms']:.0f} ms")
     else:

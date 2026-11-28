@@ -2,8 +2,9 @@
 
 Importado pelo motor verificar_cli.py (que monta a lista CASOS na ordem original); as funcoes comuns vem de la.
 
-Versao: 1.32.1
-Changelog: 1.32.1 - 0.25.1: CasoOlaImportaSoOQueUsa passa o 01_ola relativo ao cwd (ExemploOlaRelativo): o exe dev embute o caminho do fonte como veio e o repo atual (72 caracteres) abria 1 bloco de 512 B no .rdata (24618 B > 24 KB); o caso volta a medir codigo e nao caminho (24106 B).
+Versao: 1.32.2
+Changelog: 1.32.2 - 0.48.0: exemplos renomeados para ingles.
+           1.32.1 - 0.25.1: CasoOlaImportaSoOQueUsa passa o 01_ola relativo ao cwd (ExemploOlaRelativo): o exe dev embute o caminho do fonte como veio e o repo atual (72 caracteres) abria 1 bloco de 512 B no .rdata (24618 B > 24 KB); o caso volta a medir codigo e nao caminho (24106 B).
            1.32.0 - G0d: +2 casos (CasoDebugPassesSecao: item passes do --debug-code, uma secao '== passe <nome>' por passe que rodou; CasoDebugPassesDeterministico: 2 builds no mesmo caminho = .debug.txt e exe iguais).
            1.31.0 - R10a (contrato_rede): +1 caso (CasoTargetLinuxRedeLibsDoWindows: http_local.fj liga no x86_64-linux; ws2_32/crypt32/bcrypt/advapi32/secur32/iphlpapi viram "nada a ligar", libcurl.a de vendor\\linux).
            1.30.0 - 0.21.0 F4 passo 3: saem CasoBackendC e CasoTargetLinuxBackendC (pedido --backend c e alvo linux via C); o LEIAME do pacote de relato tem 4 linhas (texto atual de nativo_erro.c, antes 5); o X0001 com ir nao traz mais sugestao (--backend c saiu).
@@ -220,7 +221,7 @@ def CasoDebugCodeSoBuild(Forja, PastaSaidas):
 
 
 def CasoDebugCodeSecoes(Forja, PastaSaidas):
-    """build x64 com todos os itens grava <saida>.debug.txt com as 6 secoes e as 3 funcoes do 01_ola com unwind."""
+    """build x64 com todos os itens grava <saida>.debug.txt com as 6 secoes e as 3 funcoes do 01_hello com unwind."""
     Saida = PastaSaidas / "debug_ola.exe"
     Rodada = Rodar(Forja, ["build", "--backend", "x64", "--debug-code", "bir,asm,quadros,reloc,formato,tempos", str(ExemploOla), "-o", str(Saida)])
     Problemas = ConferirExecucao(Rodada, 0)
@@ -364,7 +365,7 @@ def ConferirElfGerado(Forja, Argumentos, Saida):
 
 
 def CasoTargetLinux(Forja, PastaSaidas):
-    """M5 P27b: --target x86_64-linux implica --backend x64 e grava um ELF64 estatico (sem_teste.fj e o 01_ola, dev); o X0003 'escritor ELF: P27b' do P27a acabou."""
+    """M5 P27b: --target x86_64-linux implica --backend x64 e grava um ELF64 estatico (sem_teste.fj e o 01_hello, dev); o X0003 'escritor ELF: P27b' do P27a acabou."""
     Problemas = []
     for Fonte in ("sem_teste.fj", str(ExemploOla)):
         Problemas += ConferirElfGerado(Forja, ["build", Fonte, "--target", "x86_64-linux", "-o", str(PastaSaidas / "linux.elf")], PastaSaidas / "linux.elf")
@@ -378,7 +379,7 @@ def CasoTargetLinuxRelease(Forja, PastaSaidas):
 
 
 def CasoTargetLinuxDeterministico(Forja, PastaSaidas):
-    """M5 P27b: dois builds do 01_ola para o linux (dev e release) dao bytes iguais; sem o bit x (o Windows nao o tem) e o ELF e menor que 64 KiB."""
+    """M5 P27b: dois builds do 01_hello para o linux (dev e release) dao bytes iguais; sem o bit x (o Windows nao o tem) e o ELF e menor que 64 KiB."""
     Problemas = []
     for Modo in ([], ["--release"]):
         Gerados = []
@@ -842,7 +843,7 @@ def CasoProjetoComSaida(Forja, PastaSaidas):
 
 # FORJA_TESTE_INJETAR: o codigo injetado -> a etapa do pipeline em que o erro nasce (so teste; documentado no nativo_erro.c).
 ETAPA_DO_INJETADO = {"X0901": "isel", "X0902": "codificar", "X0903": "ligar", "X0904": "bir", "X0905": "escrever", "X0906": "layout"}
-ARQUIVOS_DO_RELATO = ("comando.txt", "versao.txt", "bir.txt", "erro.json", "LEIAME.txt", "01_ola.fj")
+ARQUIVOS_DO_RELATO = ("comando.txt", "versao.txt", "bir.txt", "erro.json", "LEIAME.txt", "01_hello.fj")
 
 
 def CasoX0302PastaExistente(Forja, PastaSaidas):
@@ -979,7 +980,7 @@ def LerJsonl(Caminho):
 
 
 def CasoDebugJsonl(Forja, PastaSaidas):
-    """--debug-code json do 01_ola: cada linha valida no esquema 0.2.0, 100% do .text coberto e texto gerado dos mesmos registros."""
+    """--debug-code json do 01_hello: cada linha valida no esquema 0.2.0, 100% do .text coberto e texto gerado dos mesmos registros."""
     try:
         import jsonschema
     except ImportError:
@@ -1054,7 +1055,7 @@ def CasoDebugJsonlDeterministico(Forja, PastaSaidas):
 
 ImportsDeHeap = {"GetProcessHeap", "HeapAlloc", "HeapReAlloc", "HeapFree", "VirtualAlloc", "VirtualFree"}
 ImportsDeTempo = {"QueryPerformanceCounter", "QueryPerformanceFrequency"}
-TamanhoMaximoOla = 24 * 1024  # M6 P69: era 20 KB; o runtime dev leva o rastreio (pilha .fj padrao): o 01_ola dev foi de 17962 B para 23082 B
+TamanhoMaximoOla = 24 * 1024  # M6 P69: era 20 KB; o runtime dev leva o rastreio (pilha .fj padrao): o 01_hello dev foi de 17962 B para 23082 B
 ListaAppend = PastaAqui.parent / "nativo" / "m2" / "memoria" / "lista_append.fj"
 # 0.25.1: o exe dev embute o caminho do fonte COMO VEIO na linha de comando (4x: R-code, rastreio FRT1 e DWARF); o PE e alinhado em 512 B e a partir de 60
 # caracteres o .rdata ganha 1 bloco (24106 -> 24618 B). O caso passa o fonte relativo ao cwd (27 caracteres, fixo pelo layout do repo), entao o tamanho mede o
@@ -1073,7 +1074,7 @@ def ImportsDoExe(Forja, Fonte, Saida, Release):
 
 
 def CasoOlaImportaSoOQueUsa(Forja, PastaSaidas):
-    """P17c (G4): o ligador monta o .idata so dos __imp_ alcancaveis. O 01_ola (dev e release) nao importa heap nem relogio, o nome nem aparece nos bytes
+    """P17c (G4): o ligador monta o .idata so dos __imp_ alcancaveis. O 01_hello (dev e release) nao importa heap nem relogio, o nome nem aparece nos bytes
     do exe e ele cabe em 24 KB (TamanhoMaximoOla); o lista_append, que usa heap, continua importando HeapAlloc."""
     Problemas = []
     for Release in (False, True):

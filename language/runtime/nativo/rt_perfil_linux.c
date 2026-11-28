@@ -1,8 +1,9 @@
 /*
  * rt_perfil_linux.c - a parte Linux x86-64 do perfil (M8 P1, D-M8-5/D-M8-6): id da thread, abrir/gravar/fechar o arquivo de saida, por syscalls cruas.
  *
- * Versao: 0.1.0
+ * Versao: 0.2.0
  * Changelog:
+ *   0.2.0 - A: a base do caminho sai de FORJA_PROFILE_OUTPUT (primeiro); sem ela (ausente ou vazia), FORJA_PERFIL_SAIDA; sem as duas, o argv[0]. Cada nome lido com sys_ambiente no mesmo buffer de PERFIL_CAMINHO_MAX.
  *   0.1.0 - M8 P1: primeira versao. gettid 186 (nova na lista fechada do D-M5-3, auditar_runtime 0.8.0), openat 257, write 1 e close 3; o caminho-base e FORJA_PERFIL_SAIDA
  *           (sys_ambiente) ou o argv[0] do programa (sys_argumentos; o runtime nao le /proc).
  *
@@ -35,13 +36,16 @@ static int64_t perfil_so_anexar(char *destino, int64_t usado, const char *texto)
     return usado + i;
 }
 
-/* A base do caminho: FORJA_PERFIL_SAIDA ou argv[0]. Devolve o tamanho gravado em caminho (sem NUL) ou -1. */
+/* A base do caminho: FORJA_PROFILE_OUTPUT, depois FORJA_PERFIL_SAIDA (ausente ou vazia = proxima), ou argv[0]. Devolve o tamanho gravado em caminho (sem NUL) ou -1. */
 static int64_t perfil_so_base(char *caminho)
 {
-    int64_t n = sys_ambiente("FORJA_PERFIL_SAIDA", caminho, PERFIL_CAMINHO_MAX - 16);
+    int64_t n = sys_ambiente("FORJA_PROFILE_OUTPUT", caminho, PERFIL_CAMINHO_MAX - 16);
     int64_t argc = 0;
     char **argv = NULL;
 
+    if (n > 0)
+        return n;
+    n = sys_ambiente("FORJA_PERFIL_SAIDA", caminho, PERFIL_CAMINHO_MAX - 16);
     if (n > 0)
         return n;
     sys_argumentos(&argc, &argv);

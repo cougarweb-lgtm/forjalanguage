@@ -1,8 +1,9 @@
 /*
  * rt_perfil_win.c - a parte Windows x64 do perfil (M8 P1, D-M8-5/D-M8-6): id da thread, abrir/gravar/fechar o arquivo de saida.
  *
- * Versao: 0.1.0
+ * Versao: 0.2.0
  * Changelog:
+ *   0.2.0 - A: a base do caminho sai de FORJA_PROFILE_OUTPUT (primeiro); sem ela, FORJA_PERFIL_SAIDA; sem as duas, o caminho do proprio exe. Os dois nomes cabem em PERFIL_NOME_AMBIENTE_MAX (20 e 18 caracteres, mais o NUL).
  *   0.1.0 - M8 P1: primeira versao. Id da thread pelo TEB (gs:[0x48], ClientId.UniqueThread; um asm de 1 linha, como rt_fio.h, sem import) e CreateFileW/WriteFile/CloseHandle,
  *           GetEnvironmentVariableW e GetModuleFileNameW de kernel32 (todos ja na tabela fixa do ligador: nenhum import novo).
  *
@@ -44,19 +45,32 @@ static uint32_t perfil_so_ampliar(uint16_t *destino, const char *origem)
     return i;
 }
 
-/* Abre (cria ou zera) "<base><sufixo>" para gravar; a base e FORJA_PERFIL_SAIDA ou, sem ela, o caminho do proprio exe. 0 = falhou. */
+/* Base do caminho: FORJA_PROFILE_OUTPUT, depois FORJA_PERFIL_SAIDA (ausente, vazia ou longa demais = proxima); sem as duas, o caminho do proprio exe. Devolve os caracteres em caminho (sem NUL). */
+static unsigned long perfil_so_base(uint16_t *caminho)
+{
+    uint16_t nome[PERFIL_NOME_AMBIENTE_MAX];
+    unsigned long n;
+
+    perfil_so_ampliar(nome, "FORJA_PROFILE_OUTPUT");
+    n = GetEnvironmentVariableW(nome, caminho, PERFIL_CAMINHO_MAX);
+    if (n == 0 || n >= PERFIL_CAMINHO_MAX) {
+        perfil_so_ampliar(nome, "FORJA_PERFIL_SAIDA");
+        n = GetEnvironmentVariableW(nome, caminho, PERFIL_CAMINHO_MAX);
+    }
+    if (n == 0 || n >= PERFIL_CAMINHO_MAX)
+        n = GetModuleFileNameW(NULL, caminho, PERFIL_CAMINHO_MAX);
+    return n;
+}
+
+/* Abre (cria ou zera) "<base><sufixo>" para gravar; a base vem de perfil_so_base. 0 = falhou. */
 static uintptr_t perfil_so_abrir(const char *sufixo)
 {
     uint16_t caminho[PERFIL_CAMINHO_MAX];
-    uint16_t nome[PERFIL_NOME_AMBIENTE_MAX];
     unsigned long n;
     uint32_t i;
     void *arquivo;
 
-    perfil_so_ampliar(nome, "FORJA_PERFIL_SAIDA");
-    n = GetEnvironmentVariableW(nome, caminho, PERFIL_CAMINHO_MAX);
-    if (n == 0 || n >= PERFIL_CAMINHO_MAX)
-        n = GetModuleFileNameW(NULL, caminho, PERFIL_CAMINHO_MAX);
+    n = perfil_so_base(caminho);
     if (n == 0 || n >= PERFIL_CAMINHO_MAX - 16u)
         return 0;
     i = perfil_so_ampliar(caminho + n, sufixo);

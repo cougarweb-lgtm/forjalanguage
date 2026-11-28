@@ -8,7 +8,7 @@
  * Versao: 0.2.0
  * Changelog: 0.2.0 - M4 P24b: varredura de pilha para o chamador de RIP fora da imagem (call validado; formato com chamador).
  *            0.1.0 - M4 P24b: primeira versao (thread de 1 ms, SuspendThread + GetThreadContext, RIP gravado no atexit).
- * Verificacao: set FORJA_AMOSTRAS=%TEMP%\am.txt && forja build --modo exe examples\01_ola.fj -o %TEMP%\ola.exe --backend x64
+ * Verificacao: set FORJA_AMOSTRAS=%TEMP%\am.txt && forja build --modo exe examples\01_hello.fj -o %TEMP%\ola.exe --backend x64
  *              (o arquivo tem a linha "base ..." e pelo menos 1 par de RIP e chamador).
  */
 #include <windows.h>

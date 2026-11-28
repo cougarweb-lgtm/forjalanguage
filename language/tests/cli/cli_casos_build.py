@@ -2,8 +2,9 @@
 
 Importado pelo motor verificar_cli.py (que monta a lista CASOS na ordem original); as funcoes comuns vem de la.
 
-Versao: 1.5.0
-Changelog: 1.5.0 - 0.21.0 F4 passo 3: saem CasoForjaCcInvalido, CasoLinhaNoC e as 3 sondas do gcc (backend C aposentado); os casos --modo c viram run no x64 (foreign, alias, array, memoria, v1.7, v1.8); +1 caso (CasoX0003: --backend c, --modo c com e sem -o e com --release, --prova-layout = X0003 exit 2).
+Versao: 1.5.1
+Changelog: 1.5.1 - 0.48.0: exemplos renomeados para ingles.
+           1.5.0 - 0.21.0 F4 passo 3: saem CasoForjaCcInvalido, CasoLinhaNoC e as 3 sondas do gcc (backend C aposentado); os casos --modo c viram run no x64 (foreign, alias, array, memoria, v1.7, v1.8); +1 caso (CasoX0003: --backend c, --modo c com e sem -o e com --release, --prova-layout = X0003 exit 2).
            1.4.0 - 0.21.0 F3: CasoPadraoReleaseEhC vira CasoPadraoReleaseEhX64 (build --release sem --backend e x64, com a assinatura Forja Native).
            1.3.0 - Portao Z b1: +1 caso (CasoBuildDivisaoRealZeroE0420: 1.0 / 0.0, 0.0 / 0.0 e -1.0 / 0.0 em f32 e f64 = exit 1 com E0420 e a mensagem com math.inf()/math.nan()).
            1.2.0 - P-IA1-LG: +3 casos da sonda de versao do gcc (CasoSondaGcc16/Gcc15/GccIlegivel; gcc_falso.c feito pelo gcc real): flag -fdisable-tree-widening_mul so com gcc >= 16 e a nota fora do stderr.
@@ -107,7 +108,7 @@ def CasoModulosRun(Forja, PastaSaidas):
 
 
 def ConstruirOlaSemBackend(Forja, Saida, Opcoes):
-    """build do 01_ola SEM --backend (so as Opcoes dadas); devolve (problemas, o exe contem a assinatura do x64)."""
+    """build do 01_hello SEM --backend (so as Opcoes dadas); devolve (problemas, o exe contem a assinatura do x64)."""
     Rodada = Rodar(Forja, ["build"] + Opcoes + [str(ExemploOla), "-o", str(Saida)])
     Problemas = ConferirExecucao(Rodada, 0)
     if not Saida.exists():

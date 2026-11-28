@@ -1,6 +1,6 @@
 """Prova de R2 do contrato A64: os bytes do x86-64 nao mudam.
 
-Compila 01_ola + examples 02-04 + tests\\nativo\\m1 (todos os .fj da raiz) em
+Compila 01_hello + examples 02-04 + tests\\nativo\\m1 (todos os .fj da raiz) em
 x86_64-windows e x86_64-linux, dev e release, e grava o sha256 de cada saida
 (sem os bytes de versao do forja, via mascara_versao).
 
@@ -9,6 +9,7 @@ x86_64-windows e x86_64-linux, dev e release, e grava o sha256 de cada saida
   --forja <exe>       compilador usado (padrao language\\compiler\\forja.exe)
 
 Saida de --conferir: `bytes_x64: N/N iguais` ; exit 0 so com 0 diferencas.
+Versao 0.1.1 (28/11/2026) - 0.48.0: exemplos renomeados para ingles.
 Versao 0.1.0 (22/11/2026) - A1.2 do contrato_a64.txt (secao 6.4).
 """
 import argparse
@@ -25,7 +26,7 @@ LANGUAGE = AQUI.parents[2]
 FORJA_PADRAO = LANGUAGE / "compiler" / "forja.exe"
 ARQUIVO_JSON = AQUI / "bytes_x64.json"
 RAIZ_EXEMPLOS = LANGUAGE.parent / "examples"
-EXEMPLOS = ["01_ola.fj", "02_resultado.fj", "03_unidades_e_faixa.fj", "04_defer_e_testes.fj"]
+EXEMPLOS = ["01_hello.fj", "02_result.fj", "03_units_and_range.fj", "04_defer_and_tests.fj"]
 ALVOS_X64 = ["x86_64-windows", "x86_64-linux"]
 MODOS = {"dev": [], "release": ["--release"]}
 
