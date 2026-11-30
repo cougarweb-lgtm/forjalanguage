@@ -2,7 +2,8 @@
 // sha256 de nativo/optimizer/numeracao.c: 7a13a16ee0913a431259410073e42baf1c05b987ada0077ef7d8d184e8de84f6
 // sha256 de nativo/optimizer/numeracao.h: 8d1e8d816f9868781a89224de4dad8f02dd3c1654c7e028cd0779fed0c962b12
 // gerado por c2forja esqueleto 0.3.2
-// Versao: 0.1.0
+// Versao: 0.2.0
+// Changelog: 0.2.0 - passe encaminhar (--no-opt encaminhar): gravacao->carga em efeito_na_memoria; so com encaminhar ligado.
 
 import "common"
 import "nativo/bir"
@@ -381,6 +382,40 @@ proc matar_cargas(c: ^NumCtx, v: ^Visita, escrita: ?^NumChave) {
     }
 }
 
+// Encaminhar: so gravacao de vreg I64/F32/F64, sem tam nem extensao, com endereco em vreg I64 (senao nao encaminha).
+proc gravacao_encaminhavel(c: ^NumCtx, i: ^bir.BirInstr) -> bool {
+    let classes = (c.f as ^bir.BirFuncao).classe_vreg or_else {}
+    let classe_b: u8 = i.b.classe
+    let classe_ok: bool = (classe_b == (bir.BC_I64 as u8)) or (classe_b == (bir.BC_F32 as u8)) or (classe_b == (bir.BC_F64 as u8))
+    if not classe_ok {
+        return false
+    }
+    if (i.b.tipo != (bir.BO_VREG as u8)) or (i.b.id >= c.nvregs) or (i.b.tam != 0) or (i.b.extensao != (bir.BE_NENHUMA as u8)) or (classes[i.b.id] != classe_b) {
+        return false
+    }
+    return (i.a.tipo == (bir.BO_VREG as u8)) and (i.a.id < c.nvregs) and (i.a.tam == 0) and (i.a.extensao == (bir.BE_NENHUMA as u8)) and (i.a.classe == (bir.BC_I64 as u8))
+}
+
+// Encaminhar: depois da gravacao (ja com as cargas mortas), um fato de carga com a chave do CARREGA equivalente; o valor gravado
+// e o resultado. Depende do valor e do endereco (a versao de cada um invalida o fato); global = 0 (so na mesma EBB).
+proc encaminhar_gravacao(c: ^NumCtx, v: ^Visita, i: ^bir.BirInstr) {
+    if not gravacao_encaminhavel(c, i) {
+        return
+    }
+    if (c.cargas.n - v.carga_base) >= NUM_CARGAS_EBB {
+        return
+    }
+    var carga: bir.BirInstr = bir.BirInstr{op = (bir.BIR_CARREGA as u8), classe = i.b.classe, a = i.a, desloc = i.desloc}
+    var fato: NumFato = NumFato{res = i.b.id, ebb = v.ebb, seq = c.seq}
+    fato.chave = chave_de(&carga)
+    fato.dep[0] = i.b.id
+    fato.dep[1] = i.a.id
+    fato.dep[2] = NUM_SEM
+    fato.ver[0] = (c.ver or_else {})[i.b.id]
+    fato.ver[1] = (c.ver or_else {})[i.a.id]
+    num_inserir(c, fato)
+}
+
 // C: nativo/optimizer/numeracao.c:307
 proc efeito_na_memoria(c: ^NumCtx, v: ^Visita, i: ^bir.BirInstr) {
     var escrita: NumChave = NumChave{}
@@ -388,6 +423,9 @@ proc efeito_na_memoria(c: ^NumCtx, v: ^Visita, i: ^bir.BirInstr) {
     if sw_1 == bir.BIR_GRAVA or sw_1 == bir.BIR_COPIA_MEM or sw_1 == bir.BIR_ZERA_MEM {
         escrita = chave_da_escrita(i)
         matar_cargas(c, v, &escrita)
+        if (sw_1 == bir.BIR_GRAVA) and c.encaminhar {
+            encaminhar_gravacao(c, v, i)
+        }
     } else if sw_1 == bir.BIR_CHAMA or sw_1 == bir.BIR_CHAMA_IND {
         matar_cargas(c, v, none)
     } else {
@@ -695,7 +733,7 @@ proc numeracao_funcao(c: ^NumCtx, p: ^bir.BirPrograma, f: ^bir.BirFuncao, relato
 
 // C: nativo/optimizer/numeracao.c:581
 proc otim_numeracao_aplicar(programa: ^bir.BirPrograma, relato: ^[dynamic]u8) {
-    var contexto: NumCtx = NumCtx{f = none}
+    var contexto: NumCtx = NumCtx{f = none, encaminhar = programa.encaminhar_ligado}
     for i in (0 as u32)..<programa.nfuncoes {
         numeracao_funcao(&contexto, programa, &(programa.funcoes or_else {})[i], relato)
     }

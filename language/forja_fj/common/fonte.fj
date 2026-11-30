@@ -15,6 +15,7 @@ pub struct FonteTrecho {
     fim: u32
     linha_base: u32
     caminho: ?str
+    publico: ?str = none
 }
 
 pub struct Fonte {
@@ -28,12 +29,17 @@ pub struct Fonte {
     dono_texto: [dynamic]u8
     dono_linhas: [dynamic]u32
     dono_trechos: [dynamic]FonteTrecho
+    pasta_base: ?str
+    prefixo_publico: ?str
+    publico_de_build: bool
+    publico: ?str
 }
 
 pub struct FontePosicao {
     caminho: ?str
     linha: u32
     coluna: u32
+    publico: ?str = none
 }
 
 struct NomesAtomicos {
@@ -188,6 +194,7 @@ proc adotar_texto(f: ^Fonte, caminho: ?str, dados: []u8, tam: i64) {
     append(&f.dono_texto, items = dados[0..<(tam as int)])
     resize(&f.dono_texto, (tam as int) + 4)
     f.caminho = caminho
+    f.publico = publico_de_opcional(f, caminho)
     f.texto = f.dono_texto[..]
     f.tam = c2f_s2u_64(tam)
     f.inicio_linha = none
@@ -294,6 +301,7 @@ proc fonte_de_texto(caminho: str, texto: str) -> Fonte {
     append(&f.dono_texto, items = as_bytes(texto))
     resize(&f.dono_texto, len(texto) + 4)
     f.caminho = caminho
+    f.publico = caminho
     f.texto = f.dono_texto[..]
     f.tam = len(texto) as u64
     return f
@@ -405,7 +413,7 @@ proc anexar_bytes(f: ^Fonte, caminho: str, dados: []u8, tam: u64) -> bool {
         return false
     }
     if f.ntrechos == 0 {
-        append(&f.dono_trechos, item = FonteTrecho{inicio = 0, fim = tam_velho as u32, linha_base = 0, caminho = f.caminho})
+        append(&f.dono_trechos, item = FonteTrecho{inicio = 0, fim = tam_velho as u32, linha_base = 0, caminho = f.caminho, publico = f.publico})
         f.ntrechos = 1
     }
     let nova: u64 = (tam_velho + 1) + tam
@@ -423,7 +431,7 @@ proc anexar_bytes(f: ^Fonte, caminho: str, dados: []u8, tam: u64) -> bool {
     f.ninicios = len(f.dono_linhas) as u32
     let inicio: u32 = (tam_velho as u32) + 1
     let linha_base: u32 = linha_do_offset_2(f, inicio)
-    append(&f.dono_trechos, item = FonteTrecho{inicio = inicio, fim = inicio + (tam as u32), linha_base = linha_base, caminho = caminho})
+    append(&f.dono_trechos, item = FonteTrecho{inicio = inicio, fim = inicio + (tam as u32), linha_base = linha_base, caminho = caminho, publico = publico_do_caminho(f, caminho)})
     f.ntrechos += 1
     f.trechos = f.dono_trechos[..]
     return true
@@ -465,15 +473,152 @@ pub proc fonte_trecho_do_offset(f: ?^Fonte, off: u32) -> u32 {
 
 // C: common/fonte.c:319
 pub proc fonte_localizar_no_arquivo(f: ?^Fonte, off: u32) -> FontePosicao {
-    var pos: FontePosicao = FontePosicao{caminho = (f as ^Fonte).caminho, linha = 0, coluna = 0}
+    var pos: FontePosicao = FontePosicao{caminho = (f as ^Fonte).caminho, linha = 0, coluna = 0, publico = (f as ^Fonte).publico}
     fonte_localizar(f, off, &pos.linha, &pos.coluna)
     if (f as ^Fonte).ntrechos <= 1 {
         return pos
     }
     let achado: ^FonteTrecho = &((f as ^Fonte).trechos or_else {})[fonte_trecho_do_offset(f, off)]
     pos.caminho = achado.caminho
+    pos.publico = achado.publico
     pos.linha -= achado.linha_base
     return pos
+}
+
+// B2 (caminho publico): o que entra no binario nao leva o caminho do disco. A forma normal troca '\' por '/', tira '.' e 'x/..' e
+// deixa o '..' que sobra (caminho fora da pasta, ou relativo que sobe). O texto novo sai no alocador frame (vive ate o fim do processo).
+proc empilhar_pedaco_publico(pilha: ^[dynamic]str, pedaco: str, absoluto: bool) {
+    if (len(pedaco) == 0) or (pedaco == ".") {
+        return
+    }
+    if pedaco == ".." {
+        if len(pilha^) > 0 {
+            if not (pilha^[len(pilha^) - 1] == "..") {
+                _ = pop(pilha)
+                return
+            }
+        } else if absoluto {
+            return
+        }
+    }
+    append(pilha, item = pedaco)
+}
+
+// junta os pedacos com '/' (e a '/' inicial se o caminho era absoluto)
+proc montar_forma_normal(pedacos: []str, absoluto: bool) -> str {
+    var saida = make([dynamic]u8, alloc = heap)
+    defer delete(saida)
+    if absoluto {
+        append(&saida, item = 47)
+    }
+    for k in 0..<len(pedacos) {
+        if k > 0 {
+            append(&saida, item = 47)
+        }
+        append(&saida, items = as_bytes(pedacos[k]))
+    }
+    return from_bytes(saida[..], alloc = frame)
+}
+
+// '\' e '/' separam; o caminho absoluto comeca com um deles (ou com a letra de unidade, que vira um pedaco)
+proc caminho_forma_normal(texto: str) -> str {
+    var pedacos = make([dynamic]str, alloc = heap)
+    defer delete(pedacos)
+    let absoluto: bool = (len(texto) > 0) and ((texto[0] == 47) or (texto[0] == 92))
+    var ini: int = 0
+    for i in 0..=len(texto) {
+        if (i == len(texto)) or (texto[i] == 47) or (texto[i] == 92) {
+            empilhar_pedaco_publico(&pedacos, texto[ini..<i], absoluto)
+            ini = i + 1
+        }
+    }
+    return montar_forma_normal(pedacos[..], absoluto)
+}
+
+// a pasta-base (normal, sem '/' final, exceto a raiz "/") contem o arquivo? base vazia nunca contem
+proc dentro_da_pasta_publica(normal: str, base: str) -> bool {
+    let n: int = len(base)
+    if (n == 0) or (len(normal) <= n) {
+        return false
+    }
+    if not (normal[0..<n] == base) {
+        return false
+    }
+    return (base == "/") or (normal[n] == 47)
+}
+
+// o caminho depois da pasta-base, sem a '/' que os separa
+proc relativo_a_pasta(normal: str, base: str) -> str {
+    var ini: int = len(base) + 1
+    if base == "/" {
+        ini = 1
+    }
+    return normal[ini..<len(normal)]
+}
+
+// o ultimo pedaco da forma normal (o nome do arquivo)
+proc nome_do_arquivo_publico(normal: str) -> str {
+    var k: int = len(normal)
+    while (k > 0) and (normal[k - 1] != 47) {
+        k -= 1
+    }
+    return normal[k..<len(normal)]
+}
+
+// a pasta da raiz como digitada, na forma normal e com '/' no fim ("" se a raiz nao tem pasta)
+proc prefixo_da_raiz_publica(raiz: str) -> str {
+    let normal: str = caminho_forma_normal(raiz)
+    var k: int = len(normal)
+    while (k > 0) and (normal[k - 1] != 47) {
+        k -= 1
+    }
+    return normal[0..<k]
+}
+
+// build: relativo a pasta da raiz (sempre '/'); fora dela, so o nome do arquivo. run/test: prefixo (a pasta da raiz como digitada) + relativo;
+// fora dela, o caminho como esta (o campo "arquivo" tem de abrir a partir do cwd)
+proc caminho_publico(caminho: str, pasta: str, prefixo: str, de_build: bool) -> str {
+    let normal: str = caminho_forma_normal(caminho)
+    let base: str = caminho_forma_normal(pasta)
+    if dentro_da_pasta_publica(normal, base) {
+        let rel: str = relativo_a_pasta(normal, base)
+        if de_build {
+            return rel
+        }
+        return format(f"{prefixo}{rel}", alloc = frame)
+    }
+    if de_build {
+        return nome_do_arquivo_publico(normal)
+    }
+    return caminho
+}
+
+// sem fonte_definir_publico a fonte fica como antes: o caminho e o publico (testes e comandos que nao vao ao binario)
+proc publico_do_caminho(f: ^Fonte, caminho: str) -> str {
+    if f.pasta_base == none {
+        return caminho
+    }
+    return caminho_publico(caminho, f.pasta_base or_else "", f.prefixo_publico or_else "", f.publico_de_build)
+}
+
+proc publico_de_opcional(f: ^Fonte, caminho: ?str) -> ?str {
+    if caminho == none {
+        return none
+    }
+    return publico_do_caminho(f, caminho or_else "")
+}
+
+// B2: liga o caminho publico da fonte. pasta = pasta absoluta da raiz (driver: pasta_do_fonte); de_build = forja build (relativo a pasta).
+// Chamar logo depois de ler a raiz e antes de anexar modulos; recalcula o publico da raiz (no run/test ela fica como digitada).
+pub proc fonte_definir_publico(f: ^Fonte, pasta: str, de_build: bool) {
+    f.pasta_base = caminho_forma_normal(pasta)
+    f.publico_de_build = de_build
+    f.prefixo_publico = prefixo_da_raiz_publica(f.caminho or_else "")
+    if de_build {
+        f.publico = publico_de_opcional(f, f.caminho)
+    } else {
+        f.publico = f.caminho
+    }
 }
 
 // C: common/fonte.c:330
@@ -867,6 +1012,49 @@ test "fonte_trechos" {
     p = fonte_localizar_no_arquivo(&g, 4)
     expect((p.caminho or_else "") == "a.fj" and p.linha == 2 and p.coluna == 2) // (6)
     fonte_liberar(&g)
+}
+
+test "caminho_publico_forma_normal" {
+    expect(caminho_forma_normal("C:\\proj\\a\\..\\b\\./x.fj") == "C:/proj/b/x.fj")
+    expect(caminho_forma_normal("/../x") == "/x")
+    expect(caminho_forma_normal("../x") == "../x")
+    expect(caminho_forma_normal("/") == "/")
+    expect(prefixo_da_raiz_publica("sub\\main.fj") == "sub/")
+    expect(prefixo_da_raiz_publica("main.fj") == "")
+    expect(prefixo_da_raiz_publica("C:\\abs\\m.fj") == "C:/abs/")
+}
+
+test "caminho_publico_build_e_run" {
+    expect(caminho_publico("C:\\proj\\sub\\x.fj", "C:\\proj", "", true) == "sub/x.fj")
+    expect(caminho_publico("C:/proj/./vendor/a/b.fj", "C:\\proj", "", true) == "vendor/a/b.fj")
+    expect(caminho_publico("D:\\eng\\fisica\\corpo.fj", "C:\\proj", "", true) == "corpo.fj")
+    expect(caminho_publico("C:\\proj\\..\\outro\\y.fj", "C:\\proj", "", true) == "y.fj")
+    expect(caminho_publico("/a/b.fj", "/", "", true) == "a/b.fj")
+    expect(caminho_publico("C:\\proj\\sub\\m\\x.fj", "C:\\proj\\sub", "sub/", false) == "sub/m/x.fj")
+    expect(caminho_publico("D:\\eng\\x.fj", "C:\\proj", "", false) == "D:\\eng\\x.fj")
+}
+
+test "fonte_publico_do_binario" {
+    var f: Fonte = fonte_de_texto("C:\\proj\\main.fj", "ab\ncd\n")
+    fonte_definir_publico(&f, "C:\\proj", true)
+    expect((f.publico or_else "") == "main.fj")
+    expect(fonte_indexar_linhas(&f))
+    expect(fonte_anexar_texto(&f, "C:\\proj\\sub\\x.fj", "x\nyy\n", 5) and f.ntrechos == 2)
+    var p: FontePosicao = fonte_localizar_no_arquivo(&f, 7)
+    expect((p.publico or_else "") == "sub/x.fj" and (p.caminho or_else "") == "C:\\proj\\sub\\x.fj")
+    fonte_liberar(&f)
+    var g: Fonte = fonte_de_texto("sub/main.fj", "ab\ncd\n")
+    fonte_definir_publico(&g, "C:\\proj\\sub", false)
+    expect((g.publico or_else "") == "sub/main.fj")
+    expect(fonte_indexar_linhas(&g))
+    expect(fonte_anexar_texto(&g, "C:\\proj\\sub\\m\\x.fj", "x\nyy\n", 5) and g.ntrechos == 2)
+    p = fonte_localizar_no_arquivo(&g, 7)
+    expect((p.publico or_else "") == "sub/m/x.fj")
+    fonte_liberar(&g)
+    var h: Fonte = fonte_de_texto("C:\\proj\\main.fj", "ab\n")
+    fonte_definir_publico(&h, "C:\\proj", false)
+    expect((h.publico or_else "") == "C:\\proj\\main.fj")
+    fonte_liberar(&h)
 }
 
 // fonte_adotar_texto copia o texto; fonte_anexar_arquivo le o arquivo; arquivo que nao abre nao escreve nada e devolve false

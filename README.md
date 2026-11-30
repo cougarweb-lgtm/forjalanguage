@@ -172,6 +172,37 @@ proc main() {
 }
 ```
 
+### Counting words with a map
+
+```forja
+proc count_words(words: []str, total: ^map[str]int) {
+    for w in words {
+        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+    }
+}
+
+proc main() {
+    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    let order: [3]str = {"sun", "moon", "sea"}
+    for name in order {
+        print(f"{name}={get(total, key = name) or_else 0}")
+    }
+}
+
+// run with: forja test file.fj
+test "count_words adds repeated words" {
+    var words: [3]str = {"sun", "sea", "sun"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    expect((get(total, key = "sun") or_else 0) == 2)
+    expect(get(total, key = "moon") == none)
+}
+```
+
 ## Documentation / Documentação
 
 The documents below are written in Portuguese (pt-BR); code, keywords and identifiers are ASCII.
@@ -221,5 +252,5 @@ Bibliotecas de terceiros mantêm as próprias licenças: [`THIRD_PARTY_NOTICES.t
 
 ## Status / Estado
 
-Compiler **0.48.0**, language **v1.13**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256.
-Compilador **0.48.0**, linguagem **v1.13**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256.
+Compiler **0.48.2**, language **v1.13**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256.
+Compilador **0.48.2**, linguagem **v1.13**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256.

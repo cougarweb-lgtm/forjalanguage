@@ -66,12 +66,57 @@ proc gerar_bloco(c: ^X64Ctx, bloco: ^bir.BirBloco) -> bool {
     return true
 }
 
+// Formas de NOP multibyte recomendadas pela Intel, de 1 a 9 bytes; a forma de tamanho n comeca em (n-1)*n/2.
+const NOP_INTEL: [45]u8 = {0x90, 0x66, 0x90, 0x0F, 0x1F, 0x00, 0x0F, 0x1F, 0x40, 0x00, 0x0F, 0x1F, 0x44, 0x00, 0x00, 0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00, 0x0F, 0x1F, 0x80, 0x00, 0x00, 0x00, 0x00, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00, 0x66, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00}
+
+// Acima disto o enchimento ate 16 custa mais do que rende: alinha so a 8 (o '.p2align 4,,10' seguido de '.p2align 3' do gcc).
+const X64_ENCHIMENTO_LACO_MAX: u32 = 10
+
+// Bytes de enchimento antes do cabecalho de um laco que comeca no offset dado.
+proc x64_enchimento_laco(offset: u32) -> u32 {
+    let falta: u32 = (X64_ALINHAMENTO_FUNCAO - (offset % X64_ALINHAMENTO_FUNCAO)) % X64_ALINHAMENTO_FUNCAO
+    if falta > X64_ENCHIMENTO_LACO_MAX {
+        return falta % 8
+    }
+    return falta
+}
+
+// Enche com NOPs antes do cabecalho do laco, medido no offset do .text (cada funcao termina alinhada a 16, entao vale o mesmo dentro dela).
+proc x64_alinhar_bloco(c: ^X64Ctx) {
+    let texto = secao_texto(c)
+    var falta: u32 = x64_enchimento_laco(x64_offset(c))
+    while falta > 0 {
+        var tam: u32 = falta
+        if tam > 9 {
+            tam = 9
+        }
+        let inicio: u32 = ((tam - 1) * tam) / 2
+        for k in 0..<(tam as int) {
+            append(&texto.bytes, item = NOP_INTEL[(inicio as int) + k])
+        }
+        falta -= tam
+    }
+}
+
+test "x64_enchimento_laco_vai_a_16_ate_10_bytes_e_senao_a_8" {
+    expect(x64_enchimento_laco(0) == 0)
+    expect(x64_enchimento_laco(6) == 10)
+    expect(x64_enchimento_laco(15) == 1)
+    expect(x64_enchimento_laco(5) == 3)
+    expect(x64_enchimento_laco(1) == 7)
+}
+
 // C: nativo/x64/x64_gerar.c:75
 proc gerar_corpo(c: ^X64Ctx) -> bool {
     let f = c.f as ^bir.BirFuncao
     c.pos_ordem = 0
     while c.pos_ordem < c.nordem {
         let bloco: u32 = (c.ordem or_else {})[c.pos_ordem]
+        if bloco < f.nblocos {
+            if f.blocos[bloco].alinhar {
+                x64_alinhar_bloco(c)
+            }
+        }
         var bo_off: []u32 = c.bloco_off or_else {}
         bo_off[bloco] = x64_offset(c)
         c.instr = c.instr[0..<0]

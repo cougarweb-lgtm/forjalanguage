@@ -14,6 +14,7 @@ struct LicmGlobal {
     constante: [dynamic]u8
     nconstante: u32
     vivo_pendente: bool
+    afundar_ligado: bool
 }
 
 // Listas donas (heap), liberadas em tentar_laco. sobem: instrucoes que sobem para o pre-cabecalho, em ordem.
@@ -35,6 +36,8 @@ struct LacoCtx {
 
 const LICM_CONST_REAL_MAX: u32 = 4
 const LICM_GPR_LIVRES: u32 = 6
+// So com afundar ligado: 16 xmm do x64 menos folga de 8 para o alocador e o isel (orcamento de xmm por laco).
+const LICM_XMM_LIVRES: u32 = 8
 
 // C: nativo/optimizer/licm.c:52
 proc operando_simples_2(o: ^bir.BirOperando) -> bool {
@@ -420,32 +423,87 @@ proc icar_imediatos_reais(c: ^LacoCtx, f: ^bir.BirFuncao) {
     let g: ^LicmGlobal = c.g as ^LicmGlobal
     let lc: ^bir.LacoBir = c.laco as ^bir.LacoBir
     var feitos: u32 = 0
+    var xmm_livres: u32 = 0
+    if g.afundar_ligado {
+        xmm_livres = orcamento_de_xmm(c)
+    }
     var k: u32 = 0
     while (k < lc.ncorpo) and (feitos < LICM_CONST_REAL_MAX) {
         let b: ^bir.BirBloco = &f.blocos[(lc.corpo or_else {})[k]]
         var m: u32 = 0
         while (m < b.n) and (not b.frio) and (feitos < LICM_CONST_REAL_MAX) {
             let i: ^bir.BirInstr = &b.instrs[m]
-            if (i.op == (bir.BIR_CMP as u8)) and bir.bir_classe_eh_real(i.a.classe as i32) and (i.b.tipo == (bir.BO_IMED as u8)) and (i.b.tam == 0) and (i.b.sysv == none) {
-                let classe_imed: u8 = i.b.classe
-                let v: u32 = novo_vreg_2(g.prog as ^bir.BirPrograma, f, classe_imed)
-                var konst = bir.BirInstr{}
-                konst.op = (bir.BIR_CONST as u8)
-                konst.classe = classe_imed
-                konst.dst = v
-                konst.a = i.b
-                konst.pos = i.pos
-                konst.alvo[0] = bir.BIR_SEM_BLOCO
-                konst.alvo[1] = bir.BIR_SEM_BLOCO
-                konst.simbolo = bir.BIR_SEM_SIMBOLO
-                append(&c.sobem, item = konst)
-                i.b = bir.BirOperando{tipo = (bir.BO_VREG as u8), classe = classe_imed, id = v}
+            if icar_cmp_real_imediato(i) {
+                icar_um_imediato(c, f, i)
                 feitos += 1
+            } else if g.afundar_ligado and (xmm_livres > 0) and icar_aritm_real_imediato(i) {
+                icar_um_imediato(c, f, i)
+                feitos += 1
+                xmm_livres -= 1
             }
             m += 1
         }
         k += 1
     }
+}
+
+// CMP real com imediato (o caso que o licm ja levava ao pre-cabecalho).
+proc icar_cmp_real_imediato(i: ^bir.BirInstr) -> bool {
+    return (i.op == (bir.BIR_CMP as u8)) and bir.bir_classe_eh_real(i.a.classe as i32) and icar_b_imediato(i)
+}
+
+// ADD/SUB/MUL/DIV real com imediato no segundo operando (so com afundar ligado; o orcamento de xmm limita quantos).
+proc icar_aritm_real_imediato(i: ^bir.BirInstr) -> bool {
+    let op: i32 = i.op as i32
+    let aritmetica: bool = (op == bir.BIR_ADD) or (op == bir.BIR_SUB) or (op == bir.BIR_MUL) or (op == bir.BIR_DIV)
+    return aritmetica and bir.bir_classe_eh_real(i.classe as i32) and icar_b_imediato(i)
+}
+
+// O segundo operando e um imediato sem deslocamento nem sysv.
+proc icar_b_imediato(i: ^bir.BirInstr) -> bool {
+    return (i.b.tipo == (bir.BO_IMED as u8)) and (i.b.tam == 0) and (i.b.sysv == none)
+}
+
+// Imediato da instrucao vira CONST vreg no pre-cabecalho (a instrucao passa a ler o vreg).
+proc icar_um_imediato(c: ^LacoCtx, f: ^bir.BirFuncao, i: ^bir.BirInstr) {
+    let g: ^LicmGlobal = c.g as ^LicmGlobal
+    let classe_imed: u8 = i.b.classe
+    let v: u32 = novo_vreg_2(g.prog as ^bir.BirPrograma, f, classe_imed)
+    var konst = bir.BirInstr{}
+    konst.op = (bir.BIR_CONST as u8)
+    konst.classe = classe_imed
+    konst.dst = v
+    konst.a = i.b
+    konst.pos = i.pos
+    konst.alvo[0] = bir.BIR_SEM_BLOCO
+    konst.alvo[1] = bir.BIR_SEM_BLOCO
+    konst.simbolo = bir.BIR_SEM_SIMBOLO
+    append(&c.sobem, item = konst)
+    i.b = bir.BirOperando{tipo = (bir.BO_VREG as u8), classe = classe_imed, id = v}
+}
+
+// Pressao de xmm: quantos reais novos cabem vivos no laco (LICM_XMM_LIVRES menos os que ja atravessam o cabecalho).
+proc orcamento_de_xmm(c: ^LacoCtx) -> u32 {
+    let f: ^bir.BirFuncao = c.f as ^bir.BirFuncao
+    let an: ^bir.AnalisesBir = c.an as ^bir.AnalisesBir
+    let lc: ^bir.LacoBir = c.laco as ^bir.LacoBir
+    let vivos_entra: []bir.ConjuntoVivo = an.vivo_entra or_else {}
+    let entra: ^bir.ConjuntoVivo = &vivos_entra[lc.cabecalho]
+    let lista: []u32 = entra.v or_else {}
+    let classes: []u8 = f.classe_vreg or_else {}
+    var xmm_vivos: u32 = 0
+    var k: u32 = 0
+    while k < entra.n {
+        let v: u32 = lista[k]
+        if (v < f.nvregs) and bir.bir_classe_eh_xmm(classes[v] as i32) {
+            xmm_vivos += 1
+        }
+        k += 1
+    }
+    if xmm_vivos >= LICM_XMM_LIVRES {
+        return 0
+    }
+    return LICM_XMM_LIVRES - xmm_vivos
 }
 
 // C: nativo/optimizer/licm.c:383
@@ -536,7 +594,7 @@ proc licm_funcao(p: ^bir.BirPrograma, f: ^bir.BirFuncao) -> u32 {
         return 0
     }
     var usos = EnderecoUsos{}
-    var g = LicmGlobal{prog = p, vivo_pendente = true}
+    var g = LicmGlobal{prog = p, vivo_pendente = true, afundar_ligado = p.afundar_ligado}
     if p.endereco_ligado {
         g.usos = &usos
         otim_endereco_usos_calcular(f, &usos)

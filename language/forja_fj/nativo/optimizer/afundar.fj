@@ -1,0 +1,428 @@
+// nativo/optimizer/afundar.fj - passe afundar (B): tira 'd = copia s' e 'd = const' do corpo de um laco e recria na aresta de saida.
+// Versao: 0.1.1 (o desvio de estouro das contas checadas conta como aresta e prende o vreg que o destino le)
+// Condicoes (todas): laco so com saidas SALTA/DESVIA (RETORNA/ARMADILHA nao tem aresta e nao leem d); s invariante no laco (ou imediato);
+// d com uma so definicao no laco e nenhuma leitura no laco nem no destino de um desvio de estouro dele; o bloco da definicao domina a
+// origem de toda saida.
+// Prova: tests\nativo\otim\afundar\ (verificar_otim.py --contra <base> --sem-passe afundar). Desliga com --sem-otim afundar.
+// Roda depois do licm (aplicar_programa = 10); cada rodada afunda uma instrucao e refaz as analises.
+
+import "nativo/bir"
+
+// Teto de seguranca por funcao: cada rodada tira uma instrucao do laco.
+const AFUNDAR_RODADAS_MAX: u32 = 1000
+
+// no_laco[b] = 1 se b esta no corpo. saidas_de/saidas_para: arestas (origem no laco, destino fora).
+// achou_bloco/achou_instr: a instrucao candidata achada por afundar_procurar.
+struct AfundarLaco {
+    f: ?^bir.BirFuncao
+    an: ?^bir.AnalisesBir
+    laco: ?^bir.LacoBir
+    no_laco: [dynamic]u8
+    saidas_de: [dynamic]u32
+    saidas_para: [dynamic]u32
+    achou_bloco: u32
+    achou_instr: u32
+}
+
+// Um argumento de chamada le o vreg?
+proc afundar_args_leem(i: ^bir.BirInstr, vreg: u32) -> bool {
+    if i.nargs == 0 {
+        return false
+    }
+    let args: []bir.BirOperando = i.args or_else {}
+    var k: u32 = 0
+    while k < i.nargs {
+        if le_vreg(&args[k], vreg) {
+            return true
+        }
+        k += 1
+    }
+    return false
+}
+
+// A instrucao le o vreg (a, b ou argumento)?
+proc afundar_instr_le(i: ^bir.BirInstr, vreg: u32) -> bool {
+    return le_vreg(&i.a, vreg) or le_vreg(&i.b, vreg) or afundar_args_leem(i, vreg)
+}
+
+// Conta checada (ADD_OV..NEG_OV): o alvo[0] dela e uma aresta no meio do bloco, para o bloco frio do estouro.
+proc afundar_eh_conta_ov(op: u8) -> bool {
+    return ((op as i32) >= bir.BIR_ADD_OV) and ((op as i32) <= bir.BIR_NEG_OV)
+}
+
+// O desvio de estouro impede afundar o vreg? Sim se o destino le o vreg ou nao termina em ARMADILHA (dali o fluxo seguiria e poderia ler).
+proc afundar_estouro_prende(f: ^bir.BirFuncao, i: ^bir.BirInstr, vreg: u32) -> bool {
+    if (not afundar_eh_conta_ov(i.op)) or (i.alvo[0] >= f.nblocos) {
+        return false
+    }
+    let destino: ^bir.BirBloco = &f.blocos[i.alvo[0]]
+    if (destino.n == 0) or (terminador_2(f, i.alvo[0]).op != (bir.BIR_ARMADILHA as u8)) {
+        return true
+    }
+    var m: u32 = 0
+    while m < destino.n {
+        if afundar_instr_le(&destino.instrs[m], vreg) {
+            return true
+        }
+        m += 1
+    }
+    return false
+}
+
+// Algum bloco do corpo, ou o destino de um desvio de estouro dele, le o vreg?
+proc afundar_laco_le(c: ^AfundarLaco, vreg: u32) -> bool {
+    let f: ^bir.BirFuncao = c.f as ^bir.BirFuncao
+    let lc: ^bir.LacoBir = c.laco as ^bir.LacoBir
+    var k: u32 = 0
+    while k < lc.ncorpo {
+        let blk: ^bir.BirBloco = &f.blocos[(lc.corpo or_else {})[k]]
+        var m: u32 = 0
+        while m < blk.n {
+            let i: ^bir.BirInstr = &blk.instrs[m]
+            if afundar_instr_le(i, vreg) or afundar_estouro_prende(f, i, vreg) {
+                return true
+            }
+            m += 1
+        }
+        k += 1
+    }
+    return false
+}
+
+// Quantas instrucoes do corpo definem o vreg (dst).
+proc afundar_defs_laco(c: ^AfundarLaco, vreg: u32) -> u32 {
+    let f: ^bir.BirFuncao = c.f as ^bir.BirFuncao
+    let lc: ^bir.LacoBir = c.laco as ^bir.LacoBir
+    var n: u32 = 0
+    var k: u32 = 0
+    while k < lc.ncorpo {
+        let blk: ^bir.BirBloco = &f.blocos[(lc.corpo or_else {})[k]]
+        var m: u32 = 0
+        while m < blk.n {
+            if blk.instrs[m].dst == vreg {
+                n += 1
+            }
+            m += 1
+        }
+        k += 1
+    }
+    return n
+}
+
+// Registra a aresta x -> y se y esta fora do corpo.
+proc afundar_registra_saida(c: ^AfundarLaco, x: u32, y: u32) {
+    if c.no_laco[y] == 0 {
+        append(&c.saidas_de, item = x)
+        append(&c.saidas_para, item = y)
+    }
+}
+
+// Saidas de um bloco do corpo. false = laco recusado (terminador fora de SALTA/DESVIA/RETORNA/ARMADILHA, ou DESVIA com os dois alvos fora).
+proc afundar_saidas_do_bloco(c: ^AfundarLaco, x: u32) -> bool {
+    let f: ^bir.BirFuncao = c.f as ^bir.BirFuncao
+    let t: ^bir.BirInstr = terminador_2(f, x)
+    if (t.op == (bir.BIR_RETORNA as u8)) or (t.op == (bir.BIR_ARMADILHA as u8)) {
+        return true
+    }
+    if t.op == (bir.BIR_SALTA as u8) {
+        afundar_registra_saida(c, x, t.alvo[0])
+        return true
+    }
+    if t.op != (bir.BIR_DESVIA as u8) {
+        return false
+    }
+    if (t.alvo[0] == t.alvo[1]) and (c.no_laco[t.alvo[0]] == 0) {
+        return false
+    }
+    afundar_registra_saida(c, x, t.alvo[0])
+    afundar_registra_saida(c, x, t.alvo[1])
+    return true
+}
+
+// Marca o corpo e lista as saidas. false = laco recusado ou sem saida (laco infinito: nada a afundar).
+proc afundar_preparar(c: ^AfundarLaco) -> bool {
+    let lc: ^bir.LacoBir = c.laco as ^bir.LacoBir
+    var k: u32 = 0
+    while k < lc.ncorpo {
+        c.no_laco[(lc.corpo or_else {})[k]] = 1
+        k += 1
+    }
+    k = 0
+    while k < lc.ncorpo {
+        if not afundar_saidas_do_bloco(c, (lc.corpo or_else {})[k]) {
+            return false
+        }
+        k += 1
+    }
+    return len(c.saidas_de) > 0
+}
+
+// B domina a origem de toda saida: nesta entrada do laco, toda saida passou pela definicao.
+proc afundar_domina_saidas(c: ^AfundarLaco, b: u32) -> bool {
+    let an: ^bir.AnalisesBir = c.an as ^bir.AnalisesBir
+    let total: u32 = len(c.saidas_de) as u32
+    var k: u32 = 0
+    while k < total {
+        if not bir.analises_domina(an, b, c.saidas_de[k]) {
+            return false
+        }
+        k += 1
+    }
+    return true
+}
+
+// A instrucao m do bloco b e 'd = copia s' ou 'd = const' que pode ir para a saida?
+proc afundar_candidata(c: ^AfundarLaco, b: u32, m: u32) -> bool {
+    let f: ^bir.BirFuncao = c.f as ^bir.BirFuncao
+    let i: ^bir.BirInstr = &f.blocos[b].instrs[m]
+    let copia: bool = i.op == (bir.BIR_COPIA as u8)
+    let constante: bool = i.op == (bir.BIR_CONST as u8)
+    if (not copia) and (not constante) {
+        return false
+    }
+    if (i.dst == bir.BIR_SEM_VREG) or (i.dst >= f.nvregs) or (i.nargs != 0) {
+        return false
+    }
+    if not operando_simples_2(&i.a) {
+        return false
+    }
+    if i.a.tipo == (bir.BO_VREG as u8) {
+        if constante or (i.a.id >= f.nvregs) or (afundar_defs_laco(c, i.a.id) != 0) {
+            return false
+        }
+    }
+    if (afundar_defs_laco(c, i.dst) != 1) or afundar_laco_le(c, i.dst) {
+        return false
+    }
+    return afundar_domina_saidas(c, b)
+}
+
+// Procura a 1a candidata do corpo (blocos frios ficam de fora); guarda em achou_bloco/achou_instr.
+proc afundar_procurar(c: ^AfundarLaco) -> bool {
+    let f: ^bir.BirFuncao = c.f as ^bir.BirFuncao
+    let lc: ^bir.LacoBir = c.laco as ^bir.LacoBir
+    var k: u32 = 0
+    while k < lc.ncorpo {
+        let b: u32 = (lc.corpo or_else {})[k]
+        var m: u32 = 0
+        while (m < f.blocos[b].n) and (not f.blocos[b].frio) {
+            if afundar_candidata(c, b, m) {
+                c.achou_bloco = b
+                c.achou_instr = m
+                return true
+            }
+            m += 1
+        }
+        k += 1
+    }
+    return false
+}
+
+// Bloco novo com a copia e SALTA ao destino y; a aresta x -> y passa a ir para ele (costura faz o mesmo com o bloco duplicado).
+proc afundar_dividir_saida(f: ^bir.BirFuncao, x: u32, y: u32, copia: bir.BirInstr) {
+    let nova: u32 = f.nblocos
+    append(&f.blocos, item = bir.BirBloco{})
+    let nb: ^bir.BirBloco = &f.blocos[nova]
+    nb.instrs = make([dynamic]bir.BirInstr, alloc = heap, cap = (2 as int))
+    append(&nb.instrs, item = copia)
+    var salta = bir.BirInstr{}
+    salta.op = (bir.BIR_SALTA as u8)
+    salta.classe = (bir.BC_NADA as u8)
+    salta.dst = bir.BIR_SEM_VREG
+    salta.simbolo = bir.BIR_SEM_SIMBOLO
+    salta.alvo[0] = y
+    salta.alvo[1] = bir.BIR_SEM_BLOCO
+    salta.pos = copia.pos
+    salta.ir = copia.ir
+    append(&nb.instrs, item = salta)
+    nb.n = 2
+    nb.cap = 2
+    nb.frio = false
+    f.nblocos = nova + 1
+    f.cap_blocos = nova + 1
+    redirecionar_aresta(f, x, y, nova)
+}
+
+// Tira a candidata do bloco (as seguintes andam uma casa) e a recria em cada aresta de saida.
+proc afundar_mover(f: ^bir.BirFuncao, c: ^AfundarLaco) {
+    let b: u32 = c.achou_bloco
+    let m: u32 = c.achou_instr
+    let copia: bir.BirInstr = f.blocos[b].instrs[m]
+    var x: u32 = m
+    while x + 1 < f.blocos[b].n {
+        f.blocos[b].instrs[x] = f.blocos[b].instrs[x + 1]
+        x += 1
+    }
+    f.blocos[b].n -= 1
+    let total: u32 = len(c.saidas_de) as u32
+    var k: u32 = 0
+    while k < total {
+        afundar_ate_saida(f, c.saidas_de[k], c.saidas_para[k], copia)
+        k += 1
+    }
+}
+
+// A saida y so tem a aresta x -> y? Entao a copia entra no inicio de y (sem bloco novo); senao divide a aresta.
+proc afundar_ate_saida(f: ^bir.BirFuncao, x: u32, y: u32, copia: bir.BirInstr) {
+    if afundar_entradas(f, y) == 1 {
+        afundar_insere_no_inicio(f, y, copia)
+    } else {
+        afundar_dividir_saida(f, x, y, copia)
+    }
+}
+
+// Arestas deste bloco que chegam a y: SALTA, os ramos do DESVIA e o desvio de estouro de cada conta checada.
+proc afundar_entradas_do_bloco(blk: ^bir.BirBloco, y: u32) -> u32 {
+    var n: u32 = 0
+    var m: u32 = 0
+    while m < blk.n {
+        let i: ^bir.BirInstr = &blk.instrs[m]
+        let desvia: bool = i.op == (bir.BIR_DESVIA as u8)
+        if (desvia or (i.op == (bir.BIR_SALTA as u8)) or afundar_eh_conta_ov(i.op)) and (i.alvo[0] == y) {
+            n += 1
+        }
+        if desvia and (i.alvo[1] == y) {
+            n += 1
+        }
+        m += 1
+    }
+    return n
+}
+
+// Quantas arestas chegam ao bloco y, de qualquer bloco da funcao.
+proc afundar_entradas(f: ^bir.BirFuncao, y: u32) -> u32 {
+    var n: u32 = 0
+    var b: u32 = 0
+    while b < f.nblocos {
+        n += afundar_entradas_do_bloco(&f.blocos[b], y)
+        b += 1
+    }
+    return n
+}
+
+// Poe a copia na posicao 0 do bloco y (empurra o resto uma casa; o bloco tem so essa entrada, entao roda sempre antes de tudo).
+proc afundar_insere_no_inicio(f: ^bir.BirFuncao, y: u32, copia: bir.BirInstr) {
+    let n: u32 = f.blocos[y].n
+    garantir_capacidade(&f.blocos[y], n + 1)
+    var j: u32 = n
+    while j > 0 {
+        f.blocos[y].instrs[j] = f.blocos[y].instrs[j - 1]
+        j -= 1
+    }
+    f.blocos[y].instrs[0] = copia
+    f.blocos[y].n = n + 1
+}
+
+// Um laco (indice k de an.lacos): prepara, procura e move. true = afundou uma instrucao.
+proc afundar_tentar_laco(f: ^bir.BirFuncao, an: ^bir.AnalisesBir, k: u32) -> bool {
+    let lacos: []bir.LacoBir = an.lacos or_else {}
+    let laco: ^bir.LacoBir = &lacos[k]
+    var c = AfundarLaco{f = f, an = an, laco = laco}
+    c.no_laco = make([dynamic]u8, alloc = heap, cap = ((f.nblocos as int) + 1))
+    zeros_u8(&c.no_laco, f.nblocos + 1)
+    c.saidas_de = make([dynamic]u32, alloc = heap, cap = 4)
+    c.saidas_para = make([dynamic]u32, alloc = heap, cap = 4)
+    var achou: bool = false
+    if afundar_preparar(&c) and afundar_procurar(&c) {
+        afundar_mover(f, &c)
+        achou = true
+    }
+    delete(c.no_laco)
+    delete(c.saidas_de)
+    delete(c.saidas_para)
+    return achou
+}
+
+// Uma rodada: analises novas, primeiro laco com candidata. false = nada mais a afundar.
+proc afundar_rodada(f: ^bir.BirFuncao) -> bool {
+    var an = bir.AnalisesBir{}
+    bir.analises_calcular_lacos_apenas(f, &an)
+    var k: u32 = 0
+    var achou: bool = false
+    while (k < an.nlacos) and (not achou) {
+        achou = afundar_tentar_laco(f, &an, k)
+        k += 1
+    }
+    bir.analises_liberar(&an)
+    return achou
+}
+
+// Funcao inteira: rodadas ate nao haver mais candidata (ou o teto). Devolve quantas instrucoes afundaram.
+proc afundar_funcao(f: ^bir.BirFuncao) -> u32 {
+    var total: u32 = 0
+    while total < AFUNDAR_RODADAS_MAX {
+        if not afundar_rodada(f) {
+            return total
+        }
+        total += 1
+    }
+    return total
+}
+
+// C: nativo/optimizer/afundar.c (passe de programa, tag 10 em chamar_passe_otim_aplicar_programa)
+proc otim_afundar_aplicar(programa: ^bir.BirPrograma, relato: ^[dynamic]u8) {
+    var i: u32 = 0
+    while i < programa.nfuncoes {
+        let f: ^bir.BirFuncao = &(programa.funcoes or_else {})[i]
+        if cfg_elegivel(programa, f) {
+            let n: u32 = afundar_funcao(f)
+            if n > 0 {
+                let txt_1 = programa.simbolos[f.simbolo].nome or_else "(null)"
+                format(f"afundar {txt_1}: {n} instrucoes afundaram\n", into = relato)
+            }
+        }
+        i += 1
+    }
+}
+
+test "afundar_estouro_prende_o_vreg_lido_no_destino_e_conta_como_entrada" {
+    var f = bir.BirFuncao{}
+    f.blocos = make([dynamic]bir.BirBloco, alloc = heap, cap = 2)
+    append(&f.blocos, item = bir.BirBloco{})
+    append(&f.blocos, item = bir.BirBloco{})
+    f.blocos[0].instrs = make([dynamic]bir.BirInstr, alloc = heap, cap = 1)
+    f.blocos[1].instrs = make([dynamic]bir.BirInstr, alloc = heap, cap = 2)
+    var conta = bir.BirInstr{op = (bir.BIR_ADD_OV as u8), dst = 1}
+    conta.alvo[0] = 1
+    append(&f.blocos[0].instrs, item = conta)
+    var leitura = bir.BirInstr{op = (bir.BIR_COPIA as u8), dst = 2}
+    leitura.a = bir.BirOperando{tipo = (bir.BO_VREG as u8), id = 7}
+    append(&f.blocos[1].instrs, item = leitura)
+    append(&f.blocos[1].instrs, item = bir.BirInstr{op = (bir.BIR_ARMADILHA as u8)})
+    f.blocos[0].n = 1
+    f.blocos[1].n = 2
+    f.nblocos = 2
+    f.cap_blocos = 2
+    expect(afundar_estouro_prende(&f, &f.blocos[0].instrs[0], 7))
+    expect(not afundar_estouro_prende(&f, &f.blocos[0].instrs[0], 9))
+    expect(afundar_entradas(&f, 1) == 1)
+    f.blocos[1].instrs[1].op = (bir.BIR_RETORNA as u8)
+    expect(afundar_estouro_prende(&f, &f.blocos[0].instrs[0], 9))
+    delete(f.blocos[0].instrs)
+    delete(f.blocos[1].instrs)
+    delete(f.blocos)
+}
+
+test "afundar_dividir_saida_cria_bloco_na_aresta" {
+    var f = bir.BirFuncao{}
+    f.blocos = make([dynamic]bir.BirBloco, alloc = heap, cap = 4)
+    append(&f.blocos, item = bir.BirBloco{})
+    append(&f.blocos, item = bir.BirBloco{})
+    f.blocos[0].instrs = make([dynamic]bir.BirInstr, alloc = heap, cap = 2)
+    var salta = bir.BirInstr{op = (bir.BIR_SALTA as u8)}
+    salta.alvo[0] = 1
+    append(&f.blocos[0].instrs, item = salta)
+    f.blocos[0].n = 1
+    f.nblocos = 2
+    f.cap_blocos = 2
+    let copia = bir.BirInstr{op = (bir.BIR_CONST as u8), dst = 7}
+    afundar_dividir_saida(&f, 0, 1, copia)
+    expect(f.nblocos == 3)
+    expect(f.blocos[0].instrs[0].alvo[0] == 2)
+    expect(f.blocos[2].n == 2)
+    expect(f.blocos[2].instrs[0].dst == 7)
+    expect(f.blocos[2].instrs[1].alvo[0] == 1)
+    delete(f.blocos[0].instrs)
+    delete(f.blocos[2].instrs)
+    delete(f.blocos)
+}

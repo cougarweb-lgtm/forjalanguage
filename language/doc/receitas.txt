@@ -205,6 +205,236 @@ proc main() {
     print(dobro)
 }
 
+@@ desempenho_copia | desempenho_copia copia_bloco copia_memmove
+# Copiar um bloco: copy embutido x append item a item x memmove de foreign
+- forma recomendada: copy(destino[..], origem[..]) (embutido e portavel); append item a item saiu 3,1x mais caro.
+- medido em 29/11/2026, forja 0.48.0, --release, x86_64-windows, 2M copias de 64 u16 (melhor de 3): copy 53,6 ms x append 166,4 ms.
+- memmove de foreign (link "c") mediu 17,2 ms, 3,1x mais rapido que copy; so vale no trecho quente e exige foreign.
+foreign {
+    link "c"
+    proc memmove(destino: rawptr, origem: rawptr, bytes: uint) -> rawptr
+}
+
+proc copia_copy(n: int) -> int {
+    var origem: [64]u16 = {}
+    var destino: [64]u16 = {}
+    var acc = 0
+    for i in 0..<n {
+        origem[i % 64] = (i % 65521) as u16
+        _ = copy(destino[..], origem[..])
+        acc += destino[63] as int
+    }
+    return acc
+}
+
+proc copia_append(n: int) -> int {
+    var origem: [64]u16 = {}
+    var lista = make([dynamic]u16, alloc = heap, cap = 64)
+    var acc = 0
+    for i in 0..<n {
+        origem[i % 64] = (i % 65521) as u16
+        clear(&lista)
+        for x in origem[..] {
+            append(&lista, item = x)
+        }
+        acc += lista[63] as int
+    }
+    delete(lista)
+    return acc
+}
+
+proc copia_memmove(n: int) -> int {
+    var origem: [64]u16 = {}
+    var destino: [64]u16 = {}
+    var acc = 0
+    for i in 0..<n {
+        origem[i % 64] = (i % 65521) as u16
+        _ = memmove(&destino[0] as rawptr, &origem[0] as rawptr, 128)
+        acc += destino[63] as int
+    }
+    return acc
+}
+
+proc main() {
+    let copy_ok = copia_copy(200000)
+    let append_ok = copia_append(200000)
+    let memmove_ok = copia_memmove(200000)
+    print(copy_ok)
+    print(copy_ok == append_ok and append_ok == memmove_ok)
+}
+
+@@ desempenho_filtro | desempenho_filtro filtro_candidatos
+# Procurar uma palavra em 16 MiB: conferir toda posicao x filtrar por tabela [256]bool
+- sem recomendacao de forma: nao ha ganho medido. O filtro por tabela [256]bool de 1o e 2o byte ficou 1,28x mais lento que conferir toda posicao.
+- medido em 29/11/2026, forja 0.48.0, --release, x86_64-windows, 16 MiB (melhor de 3): ingenua 37,7 ms x filtro 48,2 ms. Diferenca < 1,3x, abaixo do limiar.
+- o ganho que a conferencia ingenua perde so aparece quando cada posicao custa decodificacao (caso das lições de s7); aqui a conferencia era 1 comparacao de byte.
+proc monta_texto(tam: int) -> [dynamic]u8 {
+    let agulha: [6]u8 = {97, 103, 117, 108, 104, 97}
+    var buf = make([dynamic]u8, alloc = heap, cap = tam)
+    for i in 0..<tam {
+        append(&buf, item = (97 + (i * 31 + i / 7) % 26) as u8)
+    }
+    for k in 0..<8 {
+        for j in 0..<6 {
+            buf[k * 400003 + 17 + j] = agulha[j]
+        }
+    }
+    return buf
+}
+
+proc busca_ingenua(buf: []u8, agulha: [6]u8) -> int {
+    var achados = 0
+    let m = 6
+    for i in 0..<len(buf) - m + 1 {
+        var j = 0
+        while j < m {
+            if buf[i + j] != agulha[j] {
+                break
+            }
+            j += 1
+        }
+        if j == m {
+            achados += 1
+        }
+    }
+    return achados
+}
+
+proc busca_filtro(buf: []u8, agulha: [6]u8) -> int {
+    var inicial: [256]bool = {}
+    var segundo: [256]bool = {}
+    inicial[agulha[0] as int] = true
+    segundo[agulha[1] as int] = true
+    var achados = 0
+    let m = 6
+    for i in 0..<len(buf) - m + 1 {
+        if inicial[buf[i] as int] and segundo[buf[i + 1] as int] {
+            var j = 0
+            while j < m {
+                if buf[i + j] != agulha[j] {
+                    break
+                }
+                j += 1
+            }
+            if j == m {
+                achados += 1
+            }
+        }
+    }
+    return achados
+}
+
+proc main() {
+    let agulha: [6]u8 = {97, 103, 117, 108, 104, 97}
+    var texto = monta_texto(4000000)
+    let ts = texto[..]
+    print(busca_ingenua(ts, agulha))
+    print(busca_ingenua(ts, agulha) == busca_filtro(ts, agulha))
+    delete(texto)
+}
+
+@@ desempenho_laco | desempenho_laco laco_fatia tabela_u8
+# Percorrer fatia: for x in s x for por indice x while; indice u8 em [256]
+- forma recomendada: for x in s; o for por indice saiu 1,7x mais caro e o while 1,2x mais caro. Tabela [256] indexada por u8 direto (t[s[i]]) saiu 1,9x mais rapido que t[s[i] as int].
+- medido em 29/11/2026, forja 0.48.0, --release, x86_64-windows, fatia de 16 MiB x 4 passadas (melhor de 3): for x in s 19,9 ms; for indice 34,5 ms; while 23,8 ms; u8 direto 51,0 ms; as int 98,4 ms.
+- a causa do ganho da indexacao u8 nao foi verificada (sem assembly); so o numero foi medido.
+proc soma_indice(s: []u8) -> int {
+    var soma = 0
+    for i in 0..<len(s) {
+        soma += s[i] as int
+    }
+    return soma
+}
+
+proc soma_while(s: []u8) -> int {
+    var soma = 0
+    var i = 0
+    while i < len(s) {
+        soma += s[i] as int
+        i += 1
+    }
+    return soma
+}
+
+proc soma_item(s: []u8) -> int {
+    var soma = 0
+    for x in s {
+        soma += x as int
+    }
+    return soma
+}
+
+proc soma_tab_u8(s: []u8, t: ^[256]u8) -> int {
+    var soma = 0
+    for i in 0..<len(s) {
+        soma += t[s[i]] as int
+    }
+    return soma
+}
+
+proc soma_tab_int(s: []u8, t: ^[256]u8) -> int {
+    var soma = 0
+    for i in 0..<len(s) {
+        soma += t[s[i] as int] as int
+    }
+    return soma
+}
+
+proc main() {
+    var buf = make([dynamic]u8, alloc = heap, cap = 100000)
+    for i in 0..<100000 {
+        append(&buf, item = ((i * 7 + i / 8) % 256) as u8)
+    }
+    var tab: [256]u8 = {}
+    for i in 0..<256 {
+        tab[i] = ((i * 37 + 11) % 256) as u8
+    }
+    let s = buf[..]
+    print(soma_indice(s) == soma_while(s) and soma_while(s) == soma_item(s))
+    print(soma_item(s))
+    print(soma_tab_u8(s, &tab) == soma_tab_int(s, &tab))
+    print(soma_tab_u8(s, &tab))
+    delete(buf)
+}
+
+@@ desempenho_tabela | desempenho_tabela tabela_const tabela_local
+# Tabela fixa de 32 u32: const de modulo x literal local dentro da proc
+- forma recomendada: const de modulo (TAB: [32]u32 = {...}); o literal local dentro da proc foi 14,4x mais lento.
+- medido em 29/11/2026, forja 0.48.0, --release, x86_64-windows, 20M consultas (melhor de 3): literal local 222,0 ms x const 15,4 ms.
+const TAB_CONST: [32]u32 = {3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3, 8, 3, 2, 7, 9, 5}
+
+proc tab_literal(i: int) -> u32 {
+    let tabela: [32]u32 = {3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3, 8, 3, 2, 7, 9, 5}
+    return tabela[i % 32]
+}
+
+proc tab_constante(i: int) -> u32 {
+    return TAB_CONST[i % 32]
+}
+
+proc soma_local(n: int) -> int {
+    var acc = 0
+    for i in 0..<n {
+        acc += tab_literal(i) as int
+    }
+    return acc
+}
+
+proc soma_const(n: int) -> int {
+    var acc = 0
+    for i in 0..<n {
+        acc += tab_constante(i) as int
+    }
+    return acc
+}
+
+proc main() {
+    let local_soma = soma_local(200000)
+    let const_soma = soma_const(200000)
+    print(local_soma)
+    print(local_soma == const_soma)
+}
+
 @@ dynamic | dynamic lista make append cap
 # Lista dinamica dona com make, append por endereco e delete
 - make([dynamic]T, alloc = heap, cap = N) cria lista vazia; precisa de var; append recebe o ENDERECO: append(&l, item = x).

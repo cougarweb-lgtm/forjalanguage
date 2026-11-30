@@ -1,7 +1,8 @@
 // nativo/optimizer/numeracao_alias.fj - porte de compiler/nativo/optimizer/numeracao_alias.c
 // sha256 de nativo/optimizer/numeracao_alias.c: ae62f49d106536cec8b6bb0744b82e16367cfaf9d531c1fcaf41563b619bbd4c
 // gerado por c2forja esqueleto 0.3.2
-// Versao: 0.1.0
+// Versao: 0.2.0
+// Changelog: 0.2.0 - colunas disjuntas estritas (campos_colunas_estritas) so com encaminhar ligado; sem ele, a regra antiga.
 
 import "common"
 import "nativo/bir"
@@ -49,7 +50,7 @@ proc produto_com_passo(c: ^NumCtx, vreg: u32, passo: ^i64) -> bool {
 }
 
 // C: nativo/optimizer/numeracao_alias.c:49
-proc forma_de_array(c: ^NumCtx, p: u32, base: ^NumBase, passo: ^i64) -> bool {
+proc forma_de_array(c: ^NumCtx, p: u32, f: ^NumForma) -> bool {
     let soma: ?^bir.BirInstr = definicao_unica(c, p)
     if ((((soma == none) or ((soma as ^bir.BirInstr).op != (bir.BIR_ADD as u8))) or ((soma as ^bir.BirInstr).classe != (bir.BC_I64 as u8))) or ((soma as ^bir.BirInstr).a.tipo != (bir.BO_VREG as u8))) or ((soma as ^bir.BirInstr).b.tipo != (bir.BO_VREG as u8)) {
         return false
@@ -65,13 +66,52 @@ proc forma_de_array(c: ^NumCtx, p: u32, base: ^NumBase, passo: ^i64) -> bool {
             tern_2 = &(soma as ^bir.BirInstr).b
         }
         let prod: ^bir.BirOperando = tern_2
-        if not produto_com_passo(c, prod.id, passo) {
+        if not produto_com_passo(c, prod.id, &f.passo) {
             continue
         }
-        base^ = num_base_de(c, raiz.id)
-        return ((base.slot as i32) != 0) or ((c.ndefs or_else {})[raiz.id] == 1)
+        f.prod = prod.id
+        f.base = num_base_de(c, raiz.id)
+        f.soma_bloco = (c.def_b or_else {})[p]
+        f.soma_indice = (c.def_k or_else {})[p]
+        return ((f.base.slot as i32) != 0) or ((c.ndefs or_else {})[raiz.id] == 1)
     }
     return false
+}
+
+// Encaminhar: a raiz pode ser `vetor + K2` (a constante da coluna fica numa soma a parte): desce ate o vetor e soma K2 em extra.
+// So anda por definicao unica de I64 com um operando imediato; a soma dos K tem de caber em i32 (diferenca exata entre colunas).
+proc desce_constante_da_raiz(c: ^NumCtx, f: ^NumForma) {
+    var passos: u32 = 0
+    while (f.base.slot == 0) and (passos < NUM_CADEIA_MAX) {
+        let m: ?^bir.BirInstr = definicao_unica(c, f.base.id)
+        if (m == none) or ((m as ^bir.BirInstr).op != (bir.BIR_ADD as u8)) or ((m as ^bir.BirInstr).classe != (bir.BC_I64 as u8)) {
+            return
+        }
+        let soma_k: ^bir.BirInstr = m as ^bir.BirInstr
+        var reg: ^bir.BirOperando = &soma_k.a
+        var constante: ^bir.BirOperando = &soma_k.b
+        if soma_k.a.tipo == (bir.BO_IMED as u8) {
+            reg = &soma_k.b
+            constante = &soma_k.a
+        }
+        if (reg.tipo != (bir.BO_VREG as u8)) or (constante.tipo != (bir.BO_IMED as u8)) or (reg.id >= (c.nvregs)) or ((c.ndefs or_else {})[reg.id] != 1) {
+            return
+        }
+        let novo_extra: i64 = f.extra + constante.imed
+        if (novo_extra > 2147483647) or (novo_extra < -2147483648) {
+            return
+        }
+        f.extra = novo_extra
+        f.base.id = reg.id
+        passos += 1
+    }
+}
+
+// Encaminhar: o produto (indice * passo) tem de ser definido no mesmo bloco da soma e antes dela.
+proc produto_antes_da_soma(c: ^NumCtx, f: ^NumForma) -> bool {
+    let bloco_do_produto: u32 = (c.def_b or_else {})[f.prod]
+    let indice_do_produto: u32 = (c.def_k or_else {})[f.prod]
+    return (bloco_do_produto == f.soma_bloco) and (indice_do_produto < f.soma_indice)
 }
 
 // C: nativo/optimizer/numeracao_alias.c:67
@@ -81,22 +121,48 @@ proc faixa_no_elemento(desloc: i64, tam: u32, passo: i64) -> bool {
 
 // C: nativo/optimizer/numeracao_alias.c:73
 proc campos_disjuntos_do_array(c: ^NumCtx, x: ^NumChave, y: ?^NumChave) -> bool {
+    if c.encaminhar {
+        return campos_colunas_estritas(c, x, y)
+    }
     let tam_x: u32 = num_tamanho_da_classe(x.classe)
     let tam_y: u32 = (y as ^NumChave).vb as u32
-    var bx: NumBase = NumBase{}
-    var by: NumBase = NumBase{}
-    var sx: i64 = 0
-    var sy: i64 = 0
-    if (not forma_de_array(c, x.va as u32, &bx, &sx)) or (not forma_de_array(c, (y as ^NumChave).va as u32, &by, &sy)) {
+    var fx: NumForma = NumForma{}
+    var fy: NumForma = NumForma{}
+    if (not forma_de_array(c, x.va as u32, &fx)) or (not forma_de_array(c, (y as ^NumChave).va as u32, &fy)) {
         return false
     }
-    if ((sx != sy) or ((bx.slot as i32) != (by.slot as i32))) or (bx.id != by.id) {
+    if ((fx.passo != fy.passo) or ((fx.base.slot as i32) != (fy.base.slot as i32))) or (fx.base.id != fy.base.id) {
         return false
     }
-    if (not faixa_no_elemento(x.desloc as i64, tam_x, sx)) or (not faixa_no_elemento((y as ^NumChave).desloc as i64, tam_y, sx)) {
+    if (not faixa_no_elemento(x.desloc as i64, tam_x, fx.passo)) or (not faixa_no_elemento((y as ^NumChave).desloc as i64, tam_y, fx.passo)) {
         return false
     }
     return (((x.desloc as i64) + (tam_x as i64)) <= ((y as ^NumChave).desloc as i64)) or ((((y as ^NumChave).desloc as i64) + (tam_y as i64)) <= (x.desloc as i64))
+}
+
+// Com encaminhar, duas colunas so sao disjuntas se: mesma raiz, MESMO vreg do produto (definicao unica, no mesmo bloco e antes
+// das duas somas) e faixas [K+desloc, +tamanho) disjuntas. Qualquer outro caso: pode sobrepor (false).
+proc campos_colunas_estritas(c: ^NumCtx, x: ^NumChave, y: ?^NumChave) -> bool {
+    let tam_x: u32 = num_tamanho_da_classe(x.classe)
+    let tam_y: u32 = (y as ^NumChave).vb as u32
+    var fx: NumForma = NumForma{}
+    var fy: NumForma = NumForma{}
+    if (not forma_de_array(c, x.va as u32, &fx)) or (not forma_de_array(c, (y as ^NumChave).va as u32, &fy)) {
+        return false
+    }
+    desce_constante_da_raiz(c, &fx)
+    desce_constante_da_raiz(c, &fy)
+    if ((fx.passo != fy.passo) or ((fx.base.slot as i32) != (fy.base.slot as i32))) or (fx.base.id != fy.base.id) or (fx.prod != fy.prod) {
+        return false
+    }
+    if (fx.soma_bloco != fy.soma_bloco) or (not produto_antes_da_soma(c, &fx)) or (not produto_antes_da_soma(c, &fy)) {
+        return false
+    }
+    // Mesmo vetor e mesmo produto: a diferenca dos enderecos e so K_y - K_x (K = desloc da instrucao + constante da raiz),
+    // entao basta K disjunto (nao precisa caber dentro do passo: as colunas de um SoA ficam em K grande).
+    let kx: i64 = (x.desloc as i64) + fx.extra
+    let ky: i64 = ((y as ^NumChave).desloc as i64) + fy.extra
+    return ((kx + (tam_x as i64)) <= ky) or ((ky + (tam_y as i64)) <= kx)
 }
 
 // C: nativo/optimizer/numeracao_alias.c:89
@@ -144,4 +210,92 @@ test "num_pode_sobrepor_mesma_base_do_c" {
     grava.vb = 0
     expect(num_pode_sobrepor(&c, &carga, &grava))
     num_fatos_liberar(&c)
+}
+
+// Encaminhar: funcao de 1 bloco; v1 = indice e v2 = raiz (parametros). d3 = v1 * 16; d4 = v2 + d3. A 2a soma usa d3 (produto_igual)
+// ou um produto novo d6 = v1 * 16 (indice recalculado).
+proc alias_instr_mul(dst: u32, idx: u32) -> bir.BirInstr {
+    return bir.BirInstr{op = (bir.BIR_MUL as u8), classe = (bir.BC_I64 as u8), dst = dst, a = bir.BirOperando{tipo = (bir.BO_VREG as u8), id = idx}, b = bir.BirOperando{tipo = (bir.BO_IMED as u8), imed = 16}}
+}
+
+proc alias_instr_soma(dst: u32, raiz: u32, prod: u32) -> bir.BirInstr {
+    return bir.BirInstr{op = (bir.BIR_ADD as u8), classe = (bir.BC_I64 as u8), dst = dst, a = bir.BirOperando{tipo = (bir.BO_VREG as u8), id = raiz}, b = bir.BirOperando{tipo = (bir.BO_VREG as u8), id = prod}}
+}
+
+proc alias_colunas_funcao(f: ^bir.BirFuncao, produto_igual: bool) {
+    f.blocos = make([dynamic]bir.BirBloco, alloc = heap, cap = 1)
+    append(&f.blocos, item = bir.BirBloco{})
+    f.nblocos = 1
+    f.nparams = 3
+    f.nvregs = 7
+    let b: ^bir.BirBloco = &f.blocos[0]
+    b.instrs = make([dynamic]bir.BirInstr, alloc = heap, cap = 4)
+    append(&b.instrs, item = alias_instr_mul(3, 1))
+    append(&b.instrs, item = alias_instr_soma(4, 2, 3))
+    if produto_igual {
+        append(&b.instrs, item = alias_instr_soma(5, 2, 3))
+    } else {
+        append(&b.instrs, item = alias_instr_mul(6, 1))
+        append(&b.instrs, item = alias_instr_soma(5, 2, 6))
+    }
+    b.n = (len(b.instrs) as u32)
+    b.cap = (cap(b.instrs) as u64) as u32
+}
+
+proc alias_prepara_colunas(c: ^NumCtx, f: ^bir.BirFuncao, produto_igual: bool) {
+    alias_colunas_funcao(f, produto_igual)
+    c.f = f
+    c.nvregs = 7
+    num_preparar(c, 64)
+    c.ndefs = num_temp(c, 8, 0)
+    c.def_b = num_temp(c, 8, 255)
+    c.def_k = num_temp(c, 8, 255)
+    let nd = c.ndefs or_else {}
+    let db = c.def_b or_else {}
+    let dk = c.def_k or_else {}
+    var v: u32 = 0
+    while v < 7 {
+        nd[v] = 1
+        v += 1
+    }
+    db[3] = 0
+    dk[3] = 0
+    db[4] = 0
+    dk[4] = 1
+    db[5] = 0
+    if produto_igual {
+        dk[5] = 2
+    } else {
+        dk[5] = 3
+        db[6] = 0
+        dk[6] = 2
+    }
+}
+
+test "num_colunas_estritas_mesmo_produto_disjuntas" {
+    var f = bir.BirFuncao{}
+    var c = NumCtx{encaminhar = true}
+    alias_prepara_colunas(&c, &f, true)
+    var x = NumChave{op = (bir.BIR_CARREGA as u8), classe = (bir.BC_I64 as u8), ta = (bir.BO_VREG as u8), va = 4, desloc = 0}
+    var y = NumChave{op = (bir.BIR_GRAVA as u8), ta = (bir.BO_VREG as u8), va = 5, desloc = 8, vb = 8}
+    expect(not num_pode_sobrepor(&c, &x, &y))
+    y.desloc = 4
+    expect(num_pode_sobrepor(&c, &x, &y))
+    num_fatos_liberar(&c)
+    delete(f.blocos[0].instrs)
+    delete(f.blocos)
+}
+
+test "num_colunas_produto_distinto_recusa_so_com_encaminhar" {
+    var f = bir.BirFuncao{}
+    var c = NumCtx{encaminhar = true}
+    alias_prepara_colunas(&c, &f, false)
+    var x = NumChave{op = (bir.BIR_CARREGA as u8), classe = (bir.BC_I64 as u8), ta = (bir.BO_VREG as u8), va = 4, desloc = 0}
+    var y = NumChave{op = (bir.BIR_GRAVA as u8), ta = (bir.BO_VREG as u8), va = 5, desloc = 8, vb = 8}
+    expect(num_pode_sobrepor(&c, &x, &y))
+    c.encaminhar = false
+    expect(not num_pode_sobrepor(&c, &x, &y))
+    num_fatos_liberar(&c)
+    delete(f.blocos[0].instrs)
+    delete(f.blocos)
 }

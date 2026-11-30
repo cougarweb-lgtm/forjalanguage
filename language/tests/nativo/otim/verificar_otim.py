@@ -23,8 +23,11 @@ cujo desligamento elimina a divergencia (um passe ou uma combinacao); o diferenc
 
 --semente N: numero da FATIA do rodizio (D0696): gira a amostra do tests\\lowering (--amostra) em N posicoes; 0 = a amostra de sempre. Fatia 0..3 cobre 4 conjuntos diferentes.
 
-Versao: 1.10.0
-Changelog: 1.10.0 - C1-B (origem): fixtures do passe origem (tests\\nativo\\otim\\origem\\: aceite e recusa) entram em ListarAlvos.
+Versao: 1.13.0
+Changelog: 1.13.0 - C (alinhar): fixtures do alinhamento dos cabecalhos de laco interno (tests\\nativo\\otim\\alinhar\\: aceite e recusa) entram em ListarAlvos.
+           1.12.0 - B (afundar): fixtures do passe afundar (tests\\nativo\\otim\\afundar\\: aceite e recusa) entram em ListarAlvos.
+           1.11.0 - A (encaminhar): fixtures do encaminhamento gravacao->carga e das colunas disjuntas (tests\\nativo\\otim\\encaminhar\\: aceite e recusa) entram em ListarAlvos.
+           1.10.0 - C1-B (origem): fixtures do passe origem (tests\\nativo\\otim\\origem\\: aceite e recusa) entram em ListarAlvos.
            1.9.0 - C1-A (curto): fixtures do passe curto (tests\\nativo\\otim\\curto\\: aceite e recusa) entram em ListarAlvos.
            1.8.1 -portao LG do G3: --contra mascara a versao (mascara_versao) tambem quando o forja novo e o base tem versoes diferentes, sem precisar de --checagem-*; antes o dev dos benches falhava por SHA so por "Forja Native <versao>", StringFileInfo e GUID do RSDS (.text igual). 1.8.0 - S4 (costura): fixtures do passe costura (tests\\nativo\\otim\\costura\\: aceite e recusa) entram em ListarAlvos.
            1.7.0 - M7b F2b: fixtures da guarda de retorno antecipado (tests\\nativo\\otim\\guarda\\: aceite e recusa) entram em ListarAlvos.
@@ -58,6 +61,9 @@ PastaBench = PastaTestes / "nativo" / "bench"
 PastaGuarda = PastaAqui / "guarda"
 PastaCostura = PastaAqui / "costura"
 PastaCurto = PastaAqui / "curto"
+PastaEncaminhar = PastaAqui / "encaminhar"
+PastaAfundar = PastaAqui / "afundar"
+PastaAlinhar = PastaAqui / "alinhar"
 PastaOrigem = PastaAqui / "origem"
 FORJA_PADRAO = "C:/Users/USUARIO/Documents/TEMPO/DESENVOLVIMENTO/FORJA/language/compiler/forja.exe"
 AMOSTRA_PADRAO = 40
@@ -89,7 +95,10 @@ def ListarAlvos(Amostra, Semente=0):
     Costura = sorted(str(C) for C in PastaCostura.glob("*.fj"))  # S4: aceite e recusa do passe costura (jump threading)
     Curto = sorted(str(C) for C in PastaCurto.glob("*.fj"))  # C1-A: aceite e recusa do passe curto (curto-circuito and/or)
     Origem = sorted(str(C) for C in PastaOrigem.glob("*.fj"))  # C1-B: aceite e recusa do passe origem (copia de agregado lido so por cargas)
-    return AmostrarCasos(Lowering, Amostra, Semente) + Benches + Guarda + Costura + Curto + Origem
+    Encaminhar = sorted(str(C) for C in PastaEncaminhar.glob("*.fj"))  # A: aceite e recusa do encaminhamento gravacao->carga e das colunas disjuntas
+    Afundar = sorted(str(C) for C in PastaAfundar.glob("*.fj"))  # B: aceite e recusa do passe afundar (copia/const saindo do laco)
+    Alinhar = sorted(str(C) for C in PastaAlinhar.glob("*.fj"))  # C: aceite e recusa do alinhamento dos cabecalhos de laco interno
+    return AmostrarCasos(Lowering, Amostra, Semente) + Benches + Guarda + Costura + Curto + Origem + Encaminhar + Afundar + Alinhar
 
 
 def LerPassesDaMensagem(Texto):
@@ -349,7 +358,7 @@ def Principal(Args):
     return 0 if not Falhas else 1
 
 
-VERSAO = "1.8.1"
+VERSAO = "1.13.0"
 
 
 def Afirmar(Condicao, Mensagem):

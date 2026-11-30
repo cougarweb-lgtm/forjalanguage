@@ -6,6 +6,9 @@
 import "common"
 import "nativo/bir"
 
+const LACO_ALINHAR_PESO_MAX: u32 = 64
+const LACO_ALINHAR_PESO_DIVISAO: u32 = 10
+
 struct Layout {
     f: ?^bir.BirFuncao
     a: ?^bir.AnalisesBir
@@ -286,10 +289,125 @@ proc otim_layout_aplicar(programa: ^bir.BirPrograma, funcao: ^bir.BirFuncao) {
         }
         k += 1
     }
+    var marca = make([dynamic]u8, alloc = heap, cap = (funcao.nblocos as int) + 1)
+    defer delete(marca)
+    var b: u32 = 0
+    while b < funcao.nblocos {
+        append(&marca, item = (0 as u8))
+        b += 1
+    }
+    let mv: []u8 = marca[..]
+    if programa.alinhar_ligado {
+        marcar_laco_interno(funcao, &a, &l, mv)
+    }
     if mudou or ordem_mudou(&l) {
         cfg_aplicar_ordem(funcao, (l.ordem or_else {})[0..<(l.nordem as int)])
     }
+    let ordem: []u32 = l.ordem or_else {}
+    var p: u32 = 0
+    while p < funcao.nblocos {
+        funcao.blocos[p].alinhar = (mv[ordem[p]] != 0)
+        p += 1
+    }
     bir.analises_liberar(&a)
+}
+
+// Laco interno = nenhum outro laco tem o cabecalho dentro do seu corpo.
+proc laco_eh_interno(a: ^bir.AnalisesBir, k: u32) -> bool {
+    let lacos: []bir.LacoBir = a.lacos or_else {}
+    var j: u32 = 0
+    while j < a.nlacos {
+        if (j != k) and cabecalho_em_corpo(&lacos[k], lacos[j].cabecalho) {
+            return false
+        }
+        j += 1
+    }
+    return true
+}
+
+proc cabecalho_em_corpo(laco: ^bir.LacoBir, cabecalho: u32) -> bool {
+    let corpo: []u32 = laco.corpo or_else {}
+    var m: u32 = 0
+    while m < laco.ncorpo {
+        if corpo[m] == cabecalho {
+            return true
+        }
+        m += 1
+    }
+    return false
+}
+
+// Corpo contiguo na ordem final: as posicoes ocupam exatamente um intervalo de ncorpo blocos.
+proc corpo_contiguo(l: ^Layout, laco: ^bir.LacoBir) -> bool {
+    if laco.ncorpo == 0 {
+        return false
+    }
+    let corpo: []u32 = laco.corpo or_else {}
+    var menor: u32 = l.pos[corpo[0]]
+    var maior: u32 = menor
+    var m: u32 = 0
+    while m < laco.ncorpo {
+        let p: u32 = l.pos[corpo[m]]
+        if p < menor {
+            menor = p
+        }
+        if p > maior {
+            maior = p
+        }
+        m += 1
+    }
+    return (maior - menor + 1) == laco.ncorpo
+}
+
+// Peso do laco: instrucoes do corpo; cada DIV/REM inteiro conta LACO_ALINHAR_PESO_DIVISAO (divisao por constante vira ~11 instrucoes).
+proc peso_laco_alinhar(f: ^bir.BirFuncao, laco: ^bir.LacoBir) -> u32 {
+    var peso: u32 = instrucoes_do_laco(f, laco)
+    var k: u32 = 0
+    while k < laco.ncorpo {
+        let blk: ^bir.BirBloco = &f.blocos[(laco.corpo or_else {})[k]]
+        var i: u32 = 0
+        while i < blk.n {
+            let op: u8 = blk.instrs[i].op
+            let inteiro: bool = not bir.bir_classe_eh_real(blk.instrs[i].classe as i32)
+            if ((op == (bir.BIR_DIV as u8)) or (op == (bir.BIR_REM as u8))) and inteiro {
+                peso += LACO_ALINHAR_PESO_DIVISAO - 1
+            }
+            i += 1
+        }
+        k += 1
+    }
+    return peso
+}
+
+// So marca laco curto: o ganho do alinhamento vem de laco de poucos ciclos; em laco longo o enchimento so sorteia outro layout.
+proc laco_alinhar_curto(f: ^bir.BirFuncao, laco: ^bir.LacoBir) -> bool {
+    return peso_laco_alinhar(f, laco) <= LACO_ALINHAR_PESO_MAX
+}
+
+// Alvo do salto para tras de um laco interno contiguo = o primeiro bloco do laco na ordem final. Nunca frio nem armadilha.
+proc marcar_laco_interno(f: ^bir.BirFuncao, a: ^bir.AnalisesBir, l: ^Layout, marca: []u8) {
+    let lacos: []bir.LacoBir = a.lacos or_else {}
+    let ordem: []u32 = l.ordem or_else {}
+    var k: u32 = 0
+    while k < a.nlacos {
+        let laco: ^bir.LacoBir = &lacos[k]
+        if laco_eh_interno(a, k) and corpo_contiguo(l, laco) and laco_alinhar_curto(f, laco) {
+            var inicio: u32 = l.pos[(laco.corpo or_else {})[0]]
+            var m: u32 = 0
+            while m < laco.ncorpo {
+                let p: u32 = l.pos[(laco.corpo or_else {})[m]]
+                if p < inicio {
+                    inicio = p
+                }
+                m += 1
+            }
+            let alvo: u32 = ordem[inicio]
+            if not eh_frio_ou_armadilha(f, alvo) {
+                marca[alvo] = (1 as u8)
+            }
+        }
+        k += 1
+    }
 }
 
 test "layout_nota_e_melhor_que" {
@@ -311,5 +429,34 @@ test "layout_nota_e_melhor_que" {
     expect(melhor_que(&l, 0, 1))
     expect(not melhor_que(&l, 1, 0))
     delete(prof)
+    cfgt_libera(&f)
+}
+
+test "layout_marca_so_laco_curto" {
+    var f = bir.BirFuncao{}
+    f.blocos = make([dynamic]bir.BirBloco, alloc = heap, cap = 2)
+    cfgt_novo_bloco(&f, bir.BIR_SALTA, 1)
+    cfgt_novo_bloco(&f, bir.BIR_RETORNA, bir.BIR_SEM_BLOCO)
+    let b: ^bir.BirBloco = &f.blocos[0]
+    var k: u32 = 0
+    while k < 19 {
+        append(&b.instrs, item = bir.BirInstr{op = (bir.BIR_ADD as u8), classe = (bir.BC_I64 as u8)})
+        b.n += 1
+        k += 1
+    }
+    var corpo = make([dynamic]u32, alloc = heap, cap = 2)
+    append(&corpo, item = 0)
+    var laco = bir.LacoBir{}
+    laco.ncorpo = 1
+    laco.corpo = corpo[..]
+    expect(laco_alinhar_curto(&f, &laco))
+    k = 0
+    while k < 18 {
+        append(&b.instrs, item = bir.BirInstr{op = (bir.BIR_REM as u8), classe = (bir.BC_I64 as u8)})
+        b.n += 1
+        k += 1
+    }
+    expect(not laco_alinhar_curto(&f, &laco))
+    delete(corpo)
     cfgt_libera(&f)
 }
