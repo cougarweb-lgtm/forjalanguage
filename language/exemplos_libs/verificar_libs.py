@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-# verificar_libs.py 0.11.0 - (0.11.0: compressao_fluxo na lista (API de fluxo do vendor:compression 0.3.0, PREPARO F5); 0.10.0: --backend padrao x64, porque o backend c da Forja virou X0003 (backend unico x64); 0.9.0: marco rede R8, imap_local e pop3_local contra servidor_mail.py --imap/--pop3 (plain + TLS implicito); o esquema da base sai de --smtp/--imap/--pop3 (+ s com --tls); 0.8.0: marco rede R7, smtp_local: servidor_mail.py (tests\rede) com 4 servidores; "{SAIDA}" num argumento do servidor vira um arquivo temporario do verificador, e os caminhos vao ao exemplo depois das bases; 0.7.0: marco rede R6, mail_mime (vendor:net/mail) entra na lista e ProvarMimePython roda o email da stdlib sobre os dourados em tests\rede\mime; 0.6.0: marco rede R5, https_local: um exemplo pode ter VARIOS servidores de mentira (ServidoresDeTeste = lista de argumentos por servidor), todas as bases vao como argumentos 1..N, depois ArgsDoExemplo (o ca.pem); 0.5.0: marco rede R4, http_local: o verificador sobe tests\rede\servidor_http.py (127.0.0.1, porta efemera), passa a base ao exemplo e derruba o servidor;0.4.0: IA1-L8, db_e_json e json_e_net (pares de vendor no mesmo programa); 0.3.0: M3b P23g, --backend c|x64; no x64 o exe importa a ucrtbase.dll e os 8 exemplos passam, sem pulo: printf, strcasecmp, hypotf, opendir etc. vem do rt_win_legado.o; 0.2.0: + fisica2d_basico, raylib_basico, gltf_basico, audio_basico; DllsExtras por exemplo) prova de TODOS os pacotes de lib padrao da Forja (language\vendor) pelos exemplos desta pasta.
+# verificar_libs.py 0.12.0 - (0.12.0: no repositorio publico o forja.exe padrao e o de bin\windows-x64, e sem objdump no PATH a conferencia das DLLs e pulada com aviso; 0.11.0:compressao_fluxo na lista (API de fluxo do vendor:compression 0.3.0, PREPARO F5); 0.10.0: --backend padrao x64, porque o backend c da Forja virou X0003 (backend unico x64); 0.9.0: marco rede R8, imap_local e pop3_local contra servidor_mail.py --imap/--pop3 (plain + TLS implicito); o esquema da base sai de --smtp/--imap/--pop3 (+ s com --tls); 0.8.0: marco rede R7, smtp_local: servidor_mail.py (tests\rede) com 4 servidores; "{SAIDA}" num argumento do servidor vira um arquivo temporario do verificador, e os caminhos vao ao exemplo depois das bases; 0.7.0: marco rede R6, mail_mime (vendor:net/mail) entra na lista e ProvarMimePython roda o email da stdlib sobre os dourados em tests\rede\mime; 0.6.0: marco rede R5, https_local: um exemplo pode ter VARIOS servidores de mentira (ServidoresDeTeste = lista de argumentos por servidor), todas as bases vao como argumentos 1..N, depois ArgsDoExemplo (o ca.pem); 0.5.0: marco rede R4, http_local: o verificador sobe tests\rede\servidor_http.py (127.0.0.1, porta efemera), passa a base ao exemplo e derruba o servidor;0.4.0: IA1-L8, db_e_json e json_e_net (pares de vendor no mesmo programa); 0.3.0: M3b P23g, --backend c|x64; no x64 o exe importa a ucrtbase.dll e os 8 exemplos passam, sem pulo: printf, strcasecmp, hypotf, opendir etc. vem do rt_win_legado.o; 0.2.0: + fisica2d_basico, raylib_basico, gltf_basico, audio_basico; DllsExtras por exemplo) prova de TODOS os pacotes de lib padrao da Forja (language\vendor) pelos exemplos desta pasta.
 # Uso: python language\exemplos_libs\verificar_libs.py [--forja <forja.exe>] [--so <nome_do_exemplo>] [--backend c|x64]
 # Para cada exemplo: forja run contra <nome>.esperado; forja build --release e confere que o .exe nao importa DLL da lib
 # (so KERNEL32 e api-ms-win-crt-*, que sao do Windows); para teste_json.fj roda tambem forja test.
-# Saida 0 = tudo certo; 1 = alguma prova falhou. Depende de: objdump no PATH (MinGW).
+# Saida 0 = tudo certo; 1 = alguma prova falhou. Usa o objdump (MinGW), se estiver no PATH, para conferir as DLLs importadas.
 import argparse
 import contextlib
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 
 PastaExemplos = os.path.dirname(os.path.abspath(__file__))
-ForjaPadrao = os.path.normpath(os.path.join(PastaExemplos, "..", "compiler", "forja.exe"))
+# A arvore de desenvolvimento tem o compilador em compiler\; o repositorio publico, so em bin\windows-x64\.
+ForjasPossiveis = [os.path.normpath(os.path.join(PastaExemplos, *Partes, "forja.exe"))
+                   for Partes in (("..", "compiler"), ("..", "..", "bin", "windows-x64"))]
+ForjaPadrao = next((Caminho for Caminho in ForjasPossiveis if os.path.isfile(Caminho)), ForjasPossiveis[0])
 DllsPermitidas = ("kernel32.dll", "api-ms-win-crt-")
 # Exemplos com saida fixa (.esperado) e a lib que eles provam.
 Exemplos = ["json_basico", "json_manifesto", "banco_basico", "compressao_basico", "compressao_fluxo", "zip_basico", "win32_basico",
@@ -125,11 +129,13 @@ def ProvarExe(Forja: str, Nome: str, Backend: str) -> bool:
             print(f"[{Nome}] build FALHOU:", Saida.stderr[-300:])
             return False
         Permitidas = (DllsPermitidasX64 if Backend == "x64" else DllsPermitidas) + DllsExtras.get(Nome, ())
-        Estranhas = [D for D in DllsImportadas(Exe) if not D.startswith(Permitidas)]
+        TemObjdump = shutil.which("objdump") is not None
+        Estranhas = [D for D in DllsImportadas(Exe) if not D.startswith(Permitidas)] if TemObjdump else []
+        Prova = "exe sem DLL de lib" if TemObjdump else "exe (DLLs nao conferidas: sem objdump no PATH)"
         with ComServidores(Nome) as Bases:
             Roda = subprocess.run([Exe] + ArgumentosDoExemplo(Nome, Bases), cwd=PastaExemplos, capture_output=True, text=True, encoding="utf-8", errors="replace")
         Ok = not Estranhas and Roda.returncode == 0 and Roda.stdout.replace("\r\n", "\n") == LerEsperado(Nome)
-        print(f"[{Nome}] exe sem DLL de lib", "OK" if Ok else f"FALHOU dlls_estranhas={Estranhas} exit={Roda.returncode}")
+        print(f"[{Nome}] {Prova}", "OK" if Ok else f"FALHOU dlls_estranhas={Estranhas} exit={Roda.returncode}")
         return Ok
 
 

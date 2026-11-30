@@ -107,14 +107,14 @@ Code families: `E` compile error, `R` runtime error, `X` unsupported target/mode
 | `examples/` | 7 small programs |
 | `language/doc/` | spec, syntax card, recipes, examples, migration guide |
 | `language/std/`, `language/std_wip/` | standard library (`import "std:math"`...) |
-| `language/vendor/` | wrappers for C libraries (`import "vendor:db/db"`...). The `.a`/`.dll` binaries are **not in git**: they are in the GitHub Release of the same version (unzip into `language/vendor/`) |
+| `language/vendor/` | wrappers for C libraries (`import "vendor:db/db"`...). The `.a`/`.dll` binaries (and the musl files for Linux builds) are **not in git**: get `forja-vendor-libs-<version>.zip` from the GitHub Release of the same version and unzip it **at the repository root** (steps in `README.md`) |
 | `language/forja_fj/` | **the compiler's source, in Forja** (entry point `forja.fj`; ~400 files) |
 | `language/compiler/` | the original C compiler source and the runtime objects `rt_*.o` the compiler embeds |
 | `language/runtime/`, `language/third/` | runtime sources (C) and small third-party sources |
 | `language/semente/`, `language/semente_c/` | bootstrap: the seed compiler + `rt/`, and the frozen C compiler (0.23.0) |
 | `language/tests/` | fixtures and runners (syntax, semantics, golden outputs, lowering, native, wasm...) |
 | `language/benchmark/ia_first/` | a benchmark of how well AI agents write Forja (tasks, references, metrics) |
-| `language/exemplos_libs/` | examples using the vendor libraries (SQLite, curl, zlib, HarfBuzz...) |
+| `language/exemplos_libs/` | examples using the vendor libraries (SQLite, curl, zlib, HarfBuzz...). `vendor:` is searched next to the main file: first create the junction `exemplos_libs\vendor` -> `language\vendor` (`README.md`) |
 | `language/tools/` | `forja_ligar` (C header -> wrapper), tree-sitter grammar |
 | `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.txt` | licensing |
 

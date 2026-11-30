@@ -260,8 +260,43 @@ Os documentos abaixo estão em português.
 | `language/tests/`, `language/benchmark/` | tests and AI benchmark / testes e benchmark de IA |
 | `language/semente/`, `language/semente_c/` | compiler bootstrap / bootstrap do compilador |
 
-The prebuilt C libraries (`.a`/`.dll`, used by `vendor:*`) are in the **Releases** page, not in git.
-As bibliotecas C pré-compiladas (`.a`/`.dll`, usadas por `vendor:*`) estão na página de **Releases**, não no git.
+## Libraries and their examples / Bibliotecas e seus exemplos
+
+The prebuilt C libraries (`.a`/`.dll`, used by `vendor:*`) and the musl C library used by Linux builds are in the **Releases** page, not in git. After cloning, run this once in PowerShell, in the repository folder:
+As bibliotecas C pré-compiladas (`.a`/`.dll`, usadas por `vendor:*`) e a biblioteca C musl usada nos builds para Linux estão na página de **Releases**, não no git. Depois de clonar, rode isto uma vez no PowerShell, na pasta do repositório:
+
+```powershell
+$env:PATH = "$PWD\bin\windows-x64;$env:PATH"
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.3/forja-vendor-libs-0.48.3.zip
+Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
+New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs
+forja run json_basico.fj
+forja run shaping_basico.fj -- oraculos\dados
+```
+
+`import "vendor:..."` looks for a `vendor` folder next to the main file. That is why the junction is needed; do the same (or copy `language\vendor`) in your own project. Run the examples from inside `language\exemplos_libs`; the comment at the top of each one says how to build it and where the expected output is.
+O `import "vendor:..."` procura uma pasta `vendor` ao lado do arquivo principal. Por isso a junção; faça o mesmo (ou copie `language\vendor`) no seu projeto. Rode os exemplos de dentro de `language\exemplos_libs`; o comentário no topo de cada um diz como compilar e onde está a saída esperada.
+
+**Local test servers and e-mail (Python 3).** `http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local` and `mail_mime` run through a script that starts the test server for you. The TLS ones (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) need test certificates first: run `language/tests/rede/certs/gerar_certs.sh` in Git Bash (see its header). From the repository folder:
+**Servidores de teste locais e e-mail (Python 3).** Esses seis exemplos rodam por um script que sobe o servidor de teste sozinho. Os que usam TLS precisam antes dos certificados de teste: rode o `gerar_certs.sh` no Git Bash (veja o cabeçalho dele). Na pasta do repositório:
+
+```powershell
+python language\exemplos_libs\verificar_libs.py --so mail_mime
+```
+
+`rede_https` and `baixar_https` need internet. `mariadb_conexao` and `postgres_conexao` also run without a database server (they report the failed connection); to run their `.exe`, copy the DLLs listed in their comments next to it.
+`rede_https` e `baixar_https` precisam de internet. `mariadb_conexao` e `postgres_conexao` rodam também sem servidor de banco (informam a falha de conexão); para rodar o `.exe` deles, copie ao lado as DLLs listadas nos comentários.
+
+**Linux.** Build on Windows and run on Linux (here through WSL), from inside `language\exemplos_libs`:
+**Linux.** Compile no Windows e rode no Linux (aqui pelo WSL), de dentro de `language\exemplos_libs`:
+
+```powershell
+forja build --target x86_64-linux json_basico.fj -o json_basico.elf
+wsl ./json_basico.elf
+```
+
+Windows only today / só no Windows por enquanto: `raylib_basico`, `audio_basico`, `fisica2d_basico`, `win32_basico`, `mariadb_conexao`, `postgres_conexao`, `baixar_https`, and the DLL of / e a DLL do `hot_reload`.
 
 ## For AI agents / Para agentes de IA
 
