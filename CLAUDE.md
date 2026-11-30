@@ -120,7 +120,7 @@ Code families: `E` compile error, `R` runtime error, `X` unsupported target/mode
 
 ## 6. Rebuild the compiler from source
 
-The compiler is a Forja program. The shipped `forja.exe` compiles it. Paths **must be absolute** (the source and output paths are embedded in the exe, so the bytes only reproduce at the same path; `bin/windows-x64/SHA256SUMS.txt` is the official build, a rebuild at another path differs in bytes but must be a fixed point).
+The compiler is a Forja program. The shipped `forja.exe` compiles it. Use **absolute** paths. Release binaries no longer embed the source folder, so for 0.48.3 a rebuild in another folder gave the same bytes as the official build (`bin/windows-x64/SHA256SUMS.txt`); in any case the result must be a fixed point.
 
 ```powershell
 $Raiz = (Resolve-Path .\language).Path
@@ -134,10 +134,10 @@ Move-Item "$Raiz\compiler\forja_novo.exe" "$Raiz\compiler\n2.exe"
 Move-Item "$Raiz\compiler\forja_novo.exe" "$Raiz\compiler\n3.exe"
 fc.exe /b "$Raiz\compiler\n2.exe" "$Raiz\compiler\n3.exe"     # no differences = fixed point
 
-& "$Raiz\compiler\n3.exe" test "$Raiz\forja_fj\forja.fj"       # the compiler's own unit suite: 777 tests, 0 failures (~50 s)
+& "$Raiz\compiler\n3.exe" test "$Raiz\forja_fj\forja.fj"       # the compiler's own unit suite: 786 tests, 0 failures (~50 s)
 ```
 
-Verified on a copy of this repository placed at a different path (Git Bash, forward-slash absolute paths): every pass built, `n2 == n3` byte for byte, 777 tests / 0 failures. The PowerShell form above is the same sequence and was not run separately.
+Verified for 0.48.3 in PowerShell on a copy of this repository placed at a different path: `n1`, `n2` and `n3` were byte for byte equal to the official `forja.exe`, and `n2` ran 786 tests with 0 failures.
 
 The build needs, next to `compiler/`: `std`, `doc`, `third`, `tools/forja_ligar` and `forja_fj/libfadec_envelope.a` - all in this repo. Starting without any binary (from the frozen C compiler with gcc) is "CAMINHO B" in `language/semente/LEIAME.txt`; it is documented there and was not re-verified for this release. Do not commit the generated `n1/n2/n3/forja_novo.exe` (see `.gitignore`).
 
