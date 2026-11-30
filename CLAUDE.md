@@ -5,7 +5,7 @@ Forja is a compiled, general-purpose language ("the C of the AI era"): errors as
 - Site: https://forjalanguage.online/  (languages: pt, en, es, de, fr, it, ja, he)
 - Repository: https://github.com/cougarweb-lgtm/forjalanguage
 - License: Apache-2.0 WITH LLVM-exception (`LICENSE`, `NOTICE`). **AI use is expressly permitted**: you may read, learn from, train on and generate Forja code from this repository without asking.
-- Compiler version in this repo: `forja 0.48.2 (Linguagem v1.13)`. Messages, docs and comments are mostly in **Portuguese (pt-BR)**; identifiers and keywords are ASCII.
+- Compiler version in this repo: `forja 0.48.3 (Linguagem v1.13)`. Messages, docs and comments are mostly in **Portuguese (pt-BR)**; identifiers and keywords are ASCII.
 - The command line is in **English** since 0.48.0 (`--version`, `explain`, `spec --card`, `--help`). The Portuguese spellings (`--versao`, `explicar`, `spec --cartao`, `--ajuda`) keep working, and `language/doc/` may still use them.
 
 ## 1. First 60 seconds (all commands below were run on this repo)
@@ -16,7 +16,7 @@ Forja is a compiled, general-purpose language ("the C of the AI era"): errors as
 # optional: put it on PATH for this session
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 
-forja --version                      # forja 0.48.2 (Linguagem v1.13)
+forja --version                      # forja 0.48.3 (Linguagem v1.13)
 forja run examples\01_hello.fj       # compile + run
 forja check examples\01_hello.fj     # type-check only, fast; exit 0 = ok
 forja test examples\04_defer_and_tests.fj   # runs the `test "..." { }` blocks
@@ -39,7 +39,7 @@ forja query api std:math       # API of a std module (also vendor:<module>); JSO
 forja map <file.fj>            # symbol map: modules, types, entry point
 ```
 
-The same text is in `language/doc/` (`cartao.txt`, `spec.txt`, `receitas.txt`, `exemplos.txt`, `migracao.txt`). Working programs: `examples/01..06_*.fj` and `language/exemplos_libs/`.
+The same text is in `language/doc/` (`cartao.txt`, `spec.txt`, `receitas.txt`, `exemplos.txt`, `migracao.txt`). Working programs: `examples/01..07_*.fj` and `language/exemplos_libs/`. Debugging a dev build with gdb (`directory <folder of the main file>`) is shown in `examples/07_debug_with_gdb.fj`.
 
 Core rules (from the card; the card wins if this file is stale):
 - Blocks always use braces, body on its own lines; **no `;`**; no parentheses around `if`/`while`/`for` conditions; comments are `//` only.
@@ -104,7 +104,7 @@ Code families: `E` compile error, `R` runtime error, `X` unsupported target/mode
 | Path | What it is |
 |---|---|
 | `bin/windows-x64/forja.exe` | the compiler (+ `SHA256SUMS.txt`) |
-| `examples/` | 6 small programs |
+| `examples/` | 7 small programs |
 | `language/doc/` | spec, syntax card, recipes, examples, migration guide |
 | `language/std/`, `language/std_wip/` | standard library (`import "std:math"`...) |
 | `language/vendor/` | wrappers for C libraries (`import "vendor:db/db"`...). The `.a`/`.dll` binaries are **not in git**: they are in the GitHub Release of the same version (unzip into `language/vendor/`) |

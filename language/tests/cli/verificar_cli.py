@@ -10,8 +10,9 @@ Regras:
 Este arquivo e o MOTOR (Rodar, comparacao, contagem, laco e a ordem dos casos). Os casos moram em
 cli_casos_frontend.py, cli_casos_build.py, cli_casos_ffi.py, cli_casos_nativo.py, cli_casos_estatica.py, cli_casos_run_args.py, cli_casos_layout.py, cli_casos_higiene.py, cli_casos_spec.py, cli_casos_limites.py, cli_casos_ast.py, cli_casos_consultar.py, cli_casos_mapa.py, cli_casos_editar.py e cli_casos_ingles.py (mesma pasta).
 
-Versao: 1.103.1
-Changelog: 1.103.1 - 0.48.0: exemplos renomeados para ingles.
+Versao: 1.104.0
+Changelog: 1.104.0 - 0.48.3: +1 caso (cli_casos_nativo.py 1.33.0: build dev sem o caminho do disco): 319 -> 320 casos.
+           1.103.1 - 0.48.0: exemplos renomeados para ingles.
            1.103.0 - 0.48.0: +9 casos (cli_casos_ingles.py 1.0.0: versao, ajuda, comando desconhecido, pares ingles x portugues, build --checks, --debug-code, run -- args, forja.proj em ingles e FORJA_PROFILE_OUTPUT): 310 -> 319 casos.
            1.102.1 - 0.25.1: P79 E1001 lista todos os modulos agora aceita o corte com marca ' (+N)' e conta fechada (cli_casos_consultar.py 1.2.0); mesmo numero de casos (310). 1.102.0 - 0.25.1: +2 casos (cli_casos_ast.py 1.1.0: CasoAstLoadAusente; cli_casos_fmt.py 1.4.0: CasoCheckCanonicoResumo): 308 -> 310 casos.
            1.101.2 - PREPARO 0.24.1: o rotulo de std:text passa a 58 testes (cli_casos_s4.py 1.8.4).
@@ -459,6 +460,7 @@ CASOS = [
     ("padrao do backend: build em dev sem --backend e x64 (assinatura Forja Native)", Build.CasoPadraoDevEhX64),
     ("padrao do backend: build --release sem --backend e x64 (com a assinatura)", Build.CasoPadraoReleaseEhX64),
     ("debug-code: so vale em build (uso, exit 2)", Nativo.CasoDebugCodeSoBuild),
+    ("caminho: o exe de dev (windows e linux) sem o caminho do disco; o RSDS leva so o nome do .pdb", Nativo.CasoBuildDevSemCaminhoDoDisco),
     ("debug-code: 6 secoes no .debug.txt do 01_hello", Nativo.CasoDebugCodeSecoes),
     ("tempos: build x64 traz as 10 etapas e o outros_ns", Nativo.CasoDebugCodeTemposJson),
     ("tempos: registro do .debug.jsonl com os 14 campos e outros_ns >= 0", Nativo.CasoTemposRegistroJsonl),

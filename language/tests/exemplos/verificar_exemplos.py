@@ -1,15 +1,16 @@
 """Verifica os exemplos de examples\\*.fj: cada um compila, roda (forja run) e imprime a saida esperada.
 
 Regras:
-  - 01..06: `forja run` sai com exit 0 e o stdout e exatamente o da tabela CASOS.
-  - 04 e 06 tambem passam em `forja test` (ultima linha da tabela CASOS_TESTE).
+  - 01..07: `forja run` sai com exit 0 e o stdout e exatamente o da tabela CASOS.
+  - 04, 06 e 07 tambem passam em `forja test` (ultima linha da tabela CASOS_TESTE).
   - Todo examples\\NN_*.fj precisa estar na tabela (exemplo novo sem saida esperada falha).
 
   - modulos_l8 (IA1-L8): dois_modulos.fj (raiz + 2 modulos com os mesmos nomes de topo) imprime dois_modulos.esperado.txt em x64, dev e release;
     panic_modulo.fj com --rastreio sai com 101 e mostra o proc "close" (nome puro, sem a chave por modulo) no backend x64.
 
-Versao: 1.1.3
-Changelog: 1.1.3 - 0.48.2: exemplo 06_map_word_count (run e test).
+Versao: 1.1.4
+Changelog: 1.1.4 - 0.48.3: exemplo 07_debug_with_gdb (run e test).
+           1.1.3 - 0.48.2: exemplo 06_map_word_count (run e test).
            1.1.2 - 0.48.0: exemplos renomeados para ingles.
            1.1.1 - 0.21.0 F3: padrao x64, backend C aposentado (run, test e modulos_l8 sem --backend c).
            1.1.0 - IA1-L8: casos de modulos_l8 (nomes de topo iguais em modulos diferentes, rastro com o nome puro).
@@ -37,11 +38,13 @@ CASOS = {
     "04_defer_and_tests.fj": "55\nalmost done\nend\n",
     "05_c_array.fj": "5\n30\n",
     "06_map_word_count.fj": "sun=3\nmoon=2\nsea=1\n",
+    "07_debug_with_gdb.fj": "30\n",
 }
 # arquivo -> ultima linha esperada do `forja test`
 CASOS_TESTE = {
     "04_defer_and_tests.fj": "2 testes, 0 falharam",
     "06_map_word_count.fj": "1 testes, 0 falharam",
+    "07_debug_with_gdb.fj": "1 testes, 0 falharam",
 }
 
 

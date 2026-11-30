@@ -2,8 +2,9 @@
 
 Importado pelo motor verificar_cli.py (que monta a lista CASOS na ordem original); as funcoes comuns vem de la.
 
-Versao: 1.32.2
-Changelog: 1.32.2 - 0.48.0: exemplos renomeados para ingles.
+Versao: 1.33.0
+Changelog: 1.33.0 - 0.48.3: +1 caso (CasoBuildDevSemCaminhoDoDisco: o exe dev de windows e linux sem o caminho do disco, RSDS so com o nome do .pdb): 319 -> 320.
+           1.32.2 - 0.48.0: exemplos renomeados para ingles.
            1.32.1 - 0.25.1: CasoOlaImportaSoOQueUsa passa o 01_ola relativo ao cwd (ExemploOlaRelativo): o exe dev embute o caminho do fonte como veio e o repo atual (72 caracteres) abria 1 bloco de 512 B no .rdata (24618 B > 24 KB); o caso volta a medir codigo e nao caminho (24106 B).
            1.32.0 - G0d: +2 casos (CasoDebugPassesSecao: item passes do --debug-code, uma secao '== passe <nome>' por passe que rodou; CasoDebugPassesDeterministico: 2 builds no mesmo caminho = .debug.txt e exe iguais).
            1.31.0 - R10a (contrato_rede): +1 caso (CasoTargetLinuxRedeLibsDoWindows: http_local.fj liga no x86_64-linux; ws2_32/crypt32/bcrypt/advapi32/secur32/iphlpapi viram "nada a ligar", libcurl.a de vendor\\linux).
@@ -199,7 +200,7 @@ def CasoDebugPassesDeterministico(Forja, PastaSaidas):
     for Modo in ([], ["--release"]):
         Gerados = []
         for _ in (1, 2):
-            Saida = PastaSaidas / "debug_passes_det.exe"  # mesmo caminho nas 2 builds: o RSDS do exe em dev leva o caminho do .pdb
+            Saida = PastaSaidas / "debug_passes_det.exe"  # mesmo nome nas 2 builds: o RSDS do exe em dev leva o nome do .pdb
             Rodada = Rodar(Forja, ["build"] + Modo + ["--debug-code", Itens, str(ExemploOla), "-o", str(Saida)])
             Problemas += ConferirExecucao(Rodada, 0)
             Debug = Path(str(Saida) + ".debug.txt")
@@ -1039,7 +1040,7 @@ def CasoDebugJsonlDeterministico(Forja, PastaSaidas):
     Gerados = []
     Problemas = []
     for N in (1, 2):
-        Saida = PastaSaidas / "det.exe"  # mesmo caminho nas 2 builds: o RSDS do exe em dev leva o caminho absoluto do .pdb (M6b P75)
+        Saida = PastaSaidas / "det.exe"  # mesmo nome nas 2 builds: o RSDS do exe em dev leva o nome do .pdb (M6b P75)
         Rodada = Rodar(Forja, ["build", "--backend", "x64", "--debug-code", "json", str(ExemploOla), "-o", str(Saida)])
         Problemas += ConferirExecucao(Rodada, 0)
         Jsonl = Path(str(Saida) + ".debug.jsonl")
@@ -1050,6 +1051,36 @@ def CasoDebugJsonlDeterministico(Forja, PastaSaidas):
         Problemas.append("os dois exes diferem")
     if Gerados[0][1] != Gerados[1][1]:
         Problemas.append("os dois jsonl diferem alem do registro tempos")
+    return Problemas
+
+
+def CasoBuildDevSemCaminhoDoDisco(Forja, PastaSaidas):
+    """B2 em dev (0.48.3): o exe (windows e linux) de um projeto com modulo nao traz o caminho do disco, nem no DWARF nem no registro do PDB, que leva so o
+    nome do arquivo; o .pdb ao lado continua com o caminho inteiro, para o depurador na maquina de quem compilou."""
+    Marca = "marca_disco_7391"
+    Projeto = PastaSaidas / Marca
+    (Projeto / "geo").mkdir(parents=True, exist_ok=True)
+    (Projeto / "geo" / "conta.fj").write_text("pub proc dobro(n: int) -> int {\n    return n * 2\n}\n", encoding="utf-8", newline="\n")
+    Raiz = Projeto / "raiz.fj"
+    Raiz.write_text('import "geo"\n\nproc main() {\n    print(geo.dobro(21))\n}\n', encoding="utf-8", newline="\n")
+    Problemas = []
+    for Nome, Alvo in (("dev.exe", []), ("dev_linux", ["--target", "x86_64-linux"])):
+        Saida = Projeto / Nome
+        Problemas += ConferirExecucao(Rodar(Forja, ["build", str(Raiz), "-o", str(Saida), *Alvo]), 0)
+        if not Saida.exists():
+            return Problemas + [f"{Nome}: o build nao gravou a saida"]
+        Dados = Saida.read_bytes()
+        if Marca.encode("ascii") in Dados:
+            Problemas.append(f"{Nome}: o binario de dev leva o caminho do disco")
+        if b"geo/conta.fj" not in Dados:
+            Problemas.append(f"{Nome}: sem o caminho relativo do modulo no binario")
+    Exe = (Projeto / "dev.exe").read_bytes()
+    Registro = Exe.find(b"RSDS")
+    if Registro < 0 or not Exe[Registro + 24:].startswith(b"dev.pdb\0"):
+        Problemas.append("dev.exe: o registro RSDS nao leva so o nome dev.pdb")
+    Pdb = Projeto / "dev.pdb"
+    if not Pdb.exists() or Marca.encode("ascii") not in Pdb.read_bytes():
+        Problemas.append("dev.pdb: ausente ou sem o caminho inteiro do fonte")
     return Problemas
 
 

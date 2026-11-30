@@ -203,6 +203,36 @@ test "count_words adds repeated words" {
 }
 ```
 
+### Debugging with gdb
+
+A build without `--release` keeps debug information. The full program is in [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj):
+
+```forja
+proc square(n: int) -> int {
+    let result = n * n
+    return result
+}
+
+proc main() {
+    var total = 0
+    for i in 1..=4 {
+        total += square(i)
+    }
+    print(total)
+}
+```
+
+Save it as `squares.fj`, then build it and open it in `gdb`, replacing the folder with yours:
+
+```powershell
+forja build squares.fj -o demo.exe
+gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.exe
+```
+
+The executable records source paths relative to the folder of the main file, never the full path on your disk. When `gdb` starts in another folder, point it at that folder with `directory`; started inside that folder, it needs nothing. A path with spaces goes between quotes when typed inside `gdb`: `directory "C:/my projects/app"`. On Windows the build also writes `demo.pdb`, which does keep the full path for debuggers on your own machine: do not ship it. To give a program to other people, build it with `--release`.
+
+O executável guarda os caminhos dos fontes em relação à pasta do arquivo principal, nunca o caminho completo do seu disco. Se o `gdb` for aberto em outra pasta, indique a pasta do projeto com `directory` (entre aspas, dentro do `gdb`, se tiver espaço); aberto dentro dela, não precisa de nada. No Windows o build também grava o `demo.pdb`, que mantém o caminho completo para depurar na sua máquina: não o distribua. Para entregar um programa a outra pessoa, compile com `--release`.
+
 ## Documentation / Documentação
 
 The documents below are written in Portuguese (pt-BR); code, keywords and identifiers are ASCII.
@@ -252,5 +282,5 @@ Bibliotecas de terceiros mantêm as próprias licenças: [`THIRD_PARTY_NOTICES.t
 
 ## Status / Estado
 
-Compiler **0.48.2**, language **v1.13**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256.
-Compilador **0.48.2**, linguagem **v1.13**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256.
+Compiler **0.48.3**, language **v1.13**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256.
+Compilador **0.48.3**, linguagem **v1.13**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256.
