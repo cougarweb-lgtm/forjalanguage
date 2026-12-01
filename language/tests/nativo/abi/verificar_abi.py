@@ -298,7 +298,7 @@ def Principal():
         print(f"X0801 {Problema}")
         return 2
     Forja = str(Path(Opcoes.forja).resolve())
-    Trabalho = tempfile.mkdtemp(prefix="verificar_abi_")
+    Trabalho = tempfile.mkdtemp(prefix="fj_prova_abi_")
     try:
         Diferentes = 0
         if Opcoes.lado in ("import", "ambos"):

@@ -202,7 +202,7 @@ def Principal() -> int:
         print("wsl.exe fora do PATH")
         return 2
     Falhas = 0
-    with tempfile.TemporaryDirectory(prefix="verificar_mem_") as Tmp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_mem_") as Tmp:
         for Alvo in Alvos:
             for Fixture in FIXTURES:
                 if Args.fixture and Args.fixture != Fixture[0]:

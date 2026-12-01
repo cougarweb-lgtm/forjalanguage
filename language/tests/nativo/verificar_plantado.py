@@ -122,7 +122,7 @@ def Principal():
     Parser.add_argument("--forja", default=None, help="exe da Forja (padrao: copia em TEMP)")
     Args = Parser.parse_args()
 
-    PastaTmp = tempfile.mkdtemp(prefix="verificar_plantado_")
+    PastaTmp = tempfile.mkdtemp(prefix="fj_prova_plantado_")
     try:
         Forja = Args.forja or Diferencial.CopiarForja(PastaTmp)
         Localizadas = sum(Localizou(Forja, K, PastaTmp) for K in range(1, QuantidadePlantios + 1))

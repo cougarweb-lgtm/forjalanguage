@@ -286,7 +286,7 @@ def LerManifesto():
 def VerificarCaso(Forja, Fonte, Checagem, Manifesto):
     """(falha, impressao, pulou): falha None se igual; impressao = {exe, entradas} do release (None se nao compilou); pulou True quando o exe e igual ao aprovado.
     Passe sroa ausente vira falha com a mensagem certa, sem quebrar."""
-    with tempfile.TemporaryDirectory(prefix="verificar_alocador_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_alocador_") as Temp:
         Com, Sem = Path(Temp) / "com.exe", Path(Temp) / "sem.exe"
         Passe = PasseDo(Fonte)
         Extra = ExtraPorFixture.get(Fonte.name, ())
@@ -310,7 +310,7 @@ def VerificarCaso(Forja, Fonte, Checagem, Manifesto):
 
 def ConferirNeutralidade(Forja, Base, Fonte, Checagem):
     """O forja novo com --sem-otim numeracao tem de gerar, byte a byte (mascara_versao.HashSemVersao tira a versao de cada forja), o mesmo exe release que o forja de antes da fatia. None se igual."""
-    with tempfile.TemporaryDirectory(prefix="verificar_alocador_n_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_alocador_n_") as Temp:
         ExeBase, ExeNovo = Path(Temp) / "base.exe", Path(Temp) / "novo.exe"
         Compilar(Base, Fonte, ExeBase, Checagem, PasseNeutro[0] if PasseNeutro[1] else None)
         Compilar(Forja, Fonte, ExeNovo, Checagem, PasseNeutro[0])

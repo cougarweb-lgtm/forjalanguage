@@ -113,7 +113,7 @@ class CopiaDe(Copia):
     """Copia de uma fixture qualquer (a Copia do I4 so copia a proj)."""
 
     def __init__(self, Fixture, Crlf=False):
-        self.Raiz = Path(tempfile.mkdtemp(prefix="verificar_editar_i5_"))
+        self.Raiz = Path(tempfile.mkdtemp(prefix="fj_prova_editar_i5_"))
         self.Pasta = self.Raiz / "proj"
         shutil.copytree(Fixture, self.Pasta)
         if Crlf:

@@ -429,7 +429,7 @@ ItensPe = [
 
 
 def Verificar(TesteNativo, Objdump):
-    Pasta = Path(tempfile.mkdtemp(prefix="verificar_pe_"))
+    Pasta = Path(tempfile.mkdtemp(prefix="fj_prova_pe_"))
     Passou = 0
     Pulados = 0
     for Indice, (Nome, Funcao) in enumerate(ItensPe, 1):

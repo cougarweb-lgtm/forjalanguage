@@ -197,7 +197,7 @@ def Principal() -> int:
     if not Forja.exists():
         print("FALHOU: compilador nao encontrado: " + str(Forja))
         return 1
-    with tempfile.TemporaryDirectory(prefix="verificar_apk_") as Pasta:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_apk_") as Pasta:
         try:
             if Args.selftest:
                 return Selftest(Forja, Args.serial, Path(Pasta))

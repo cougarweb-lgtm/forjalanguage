@@ -203,7 +203,7 @@ def ChecarMatriz(Casos: list) -> list:
 
 def ChecarComparacao() -> list:
     Problemas = []
-    with tempfile.TemporaryDirectory(prefix="verificar_lowering_cmp_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_lowering_cmp_") as Temp:
         Esperado = Path(Temp) / "x.esperado"
         Esperado.write_bytes(b"1\n")
         Caso = CasoLowering("x", Path("x.fj"), Esperado, None, "R0002", None)
@@ -220,7 +220,7 @@ def ChecarComparacao() -> list:
 
 
 def ChecarCompiladorFalso(Casos: list) -> list:
-    with tempfile.TemporaryDirectory(prefix="verificar_lowering_selftest_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_lowering_selftest_") as Temp:
         Script = Path(Temp) / "compilador_falso.py"
         Script.write_text(FalsoCompilador, encoding="utf-8")
         Resultados = RodarCasos([sys.executable, str(Script)], Path(Temp) / "saida", Casos[:3], 3)
@@ -273,7 +273,7 @@ def Main(Argumentos: list | None = None) -> int:
     if not Casos:
         print(f"ERRO de entrada: nenhum caso em {PastaAqui} com --so={Args.so!r}", file=sys.stderr)
         return 2
-    Pasta = Path(Args.saida).resolve() if Args.saida else Path(tempfile.mkdtemp(prefix="verificar_lowering_"))
+    Pasta = Path(Args.saida).resolve() if Args.saida else Path(tempfile.mkdtemp(prefix="fj_prova_lowering_"))
     return Relatar(RodarCasos([str(Path(Args.forja).resolve())], Pasta, Casos, Args.jobs, Backend=Args.backend))
 
 

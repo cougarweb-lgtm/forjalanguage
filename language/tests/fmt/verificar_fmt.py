@@ -221,7 +221,7 @@ def MedirCorpus(Forja):
     Itens = ListarCorpus()
     Espelhos = {}
     Trava = threading.Lock()
-    with tempfile.TemporaryDirectory(prefix="verificar_fmt_") as Raiz:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_fmt_") as Raiz:
         def Espelho(Pasta):
             """Copia (uma vez) a pasta do original para %TEMP%; so le o repositorio."""
             with Trava:
@@ -348,7 +348,7 @@ def VerificarProgramaCaso(Forja, Caso, Raiz, Indice):
 def VerificarExecucao(Forja):
     """Prova (d): roda a amostra no original e na copia formatada. Devolve {total, ok, pulados (Counter por motivo), falhas}."""
     Amostra = ListarAmostraExecucao()
-    with tempfile.TemporaryDirectory(prefix="verificar_fmt_exec_") as Raiz:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_fmt_exec_") as Raiz:
         with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as Pool:
             Resultados = list(Pool.map(lambda Par: VerificarProgramaCaso(Forja, Par[1], Raiz, Par[0]), enumerate(Amostra)))
     Resumo = {"total": len(Amostra), "ok": 0, "pulados": collections.Counter(), "falhas": []}

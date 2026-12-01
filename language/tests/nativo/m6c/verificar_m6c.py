@@ -361,7 +361,7 @@ def Principal() -> int:
         print("wsl.exe fora do PATH")
         return 2
     Falhas = 0
-    with tempfile.TemporaryDirectory(prefix="verificar_m6c_") as Diretorio:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_m6c_") as Diretorio:
         PastaTemporaria = Path(Diretorio)
         if Args.grupo in ("clong", "tudo"):
             Falhas += ExecutarRuntime(Forja, Alvos, ParaExecutar(FIXTURES_CLONG, Args.fixture), PASTA_CLONG, Args.repetir, PastaTemporaria)

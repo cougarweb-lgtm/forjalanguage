@@ -123,7 +123,7 @@ class Copia:
     """Uma copia da fixture em pasta temporaria (com a pasta do ops.json ao lado, fora do projeto)."""
 
     def __init__(self):
-        self.Raiz = Path(tempfile.mkdtemp(prefix="verificar_editar_"))
+        self.Raiz = Path(tempfile.mkdtemp(prefix="fj_prova_editar_"))
         self.Pasta = self.Raiz / "proj"
         shutil.copytree(PROJ, self.Pasta)
 

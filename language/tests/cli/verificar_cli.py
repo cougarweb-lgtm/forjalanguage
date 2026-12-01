@@ -592,7 +592,7 @@ def Verificar(Forja, Parte=(1, 1)):
     """Roda os casos da parte K de N (o caso i cai na parte i % N + 1); (1, 1) roda todos."""
     K, N = Parte
     Escolhidos = [Caso for I, Caso in enumerate(CASOS) if I % N == K - 1]
-    PastaSaidas = Path(tempfile.mkdtemp(prefix="verificar_cli_"))
+    PastaSaidas = Path(tempfile.mkdtemp(prefix="fj_prova_cli_"))
     Passou = 0
     try:
         for Nome, Caso in Escolhidos:

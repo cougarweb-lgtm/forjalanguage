@@ -31,12 +31,20 @@ Regras:
     O piso de iguais por pasta medido na rodada completa vai para o cabecalho do banco.
   - Padrao desde 0.21.0 F3 (sem flag): nao compila nem roda o backend C (nada de gcc): compila so o x64 e compara com o lado C congelado; chave ausente = falha
     (tipo congelado-ausente); o piso vem do cabecalho do banco. Sem o nivel 2 (X0802 precisa do C). --contra-congelado segue aceita, como no-op.
+  - Campo "arquivo" da linha R (0.48.2), modos dev e release: o exe do x64 grava so o nome do fonte; o lado C congelado tem a raiz tokenizada (<LANG>\\...
+    ou <TRAB>\\...). SO o lado congelado e reduzido ao nome, na leitura; o x64 e comparado cru, entao a volta do caminho completo no binario e divergencia.
+    No modo teste o 'forja test' segue gravando o caminho e nada e reduzido. O banco nao muda.
+  - A pasta "exemplos" e nativo\\exemplos_selados: os 5 exemplos anteriores a traducao para o ingles (0.48.0) e o teste.fj, com os bytes (LF) que o banco
+    selou (a chave e o sha da fonte: nao editar nem reformatar). Os examples\\ atuais nasceram depois do selo e sao conferidos pela suite "exemplos".
 
 Uso:
-    python -I verificar_nativo.py [--forja <exe>] [--so <trecho>] [--grupo lowering|corpus|escopo] [--congelar] [--contra-congelado (no-op)]
+    python -I verificar_nativo.py [--forja <exe>] [--so <trecho>] [--grupo lowering|corpus|escopo] [--congelar] [--contra-congelado (no-op)] [--selftest]
 
-Versao: 1.20.4
-Changelog: 1.20.4 - PREPARO 0.24.1: PreparoEstatica de compressao_basico leva compression/zlib_ponte.fj (cola zlib_ponte do libz.a; compression.fj importa vendor:compression/zlib_ponte).
+Versao: 1.21.0
+Changelog: 1.21.0 - 01/12/2026: nativo_corpus e nativo_escopo voltam ao verde: o "arquivo" do lado C congelado e reduzido ao nome do fonte em dev e release (71 divergencias, forja 0.48.2+);
+                    "exemplos" passa a ler nativo\\exemplos_selados (13 comparacoes de volta, piso intacto); ok_alias_n_mesmo_simbolo e ok_transmute_rawptr_inteiro64
+                    entram em POSTERIORES_AO_SELO; --selftest com os casos negativos da reducao.
+           1.20.4 - PREPARO 0.24.1: PreparoEstatica de compressao_basico leva compression/zlib_ponte.fj (cola zlib_ponte do libz.a; compression.fj importa vendor:compression/zlib_ponte).
            1.20.3 - L4b: ok_l4b_load_bytes_crus (#load binario com 0x5C) entra em POSTERIORES_AO_SELO.
            1.20.2 - G3 L2a (bloco D): FileError.locked tornou diferente o switch exaustivo de ok_l3c_file_novo (sem o case novo: E0607); a fixture, editada depois do selo, entra em POSTERIORES_AO_SELO (a chave do banco e o sha da fonte) e em EDITADAS_APOS_O_SELO, cujos modos o piso do banco desconta; o .esperado.txt dela segue valendo na suite semantica.
            1.20.1 - G3 L1a: ok_g3_pacote_basico e ok_g3_subpasta_ignorada (modulo de pasta) entram em POSTERIORES_AO_SELO.
@@ -109,7 +117,7 @@ sys.path.insert(0, str(PastaAqui.parent))  # tests\: rcode_normalizar (P69)
 from rcode_normalizar import NormalizarLinhasR  # noqa: E402
 sys.path.insert(0, str(PastaAqui / "rapido"))  # oraculo_congelado (0.21.0 F1)
 import oraculo_congelado as Oraculo  # noqa: E402
-PastaExemplos = PastaLanguage.parent / "examples"
+PastaExemplosSelados = PastaAqui / "exemplos_selados"  # fontes com chave no banco selado; examples\ e da suite "exemplos"
 ArquivoForjaOrigem = PastaLanguage / "compiler" / "forja.exe"
 TentativasCopia = 5
 EsperaCopiaSegundos = 30
@@ -146,6 +154,8 @@ CabecalhoModoTeste = b"// modos: teste"
 ModoTeste = "teste"
 RegexBlocoTeste = re.compile(rb'^\s*test\s+"', re.MULTILINE)
 RegexResumoTeste = re.compile(rb"^\d+ testes, \d+ falharam", re.MULTILINE)
+# "arquivo": "<LANG>\\tests\\...\\x.fj" do lado C congelado (barras dobradas do JSON): o grupo 1 fica, o caminho sai e sobra o nome do fonte.
+RegexCaminhoCongelado = re.compile(rb'("arquivo": ")<(?:LANG|TRAB)>(?:\\\\[^"\\]+)*\\\\')
 # Piso de 'iguais' (arquivo x modo) medido na rodada do M2 P15b (forja 0.17.0); nativo/m1 e m2 nao tem piso fixo: exigem todas as fixtures nos 2 modos.
 PisoIguaisDourado = 34
 PisoIguaisLowering = 383
@@ -161,6 +171,8 @@ POSTERIORES_AO_SELO = {
     "ok_curto_and_or.fj",          # fixture de 20/11/2026 posterior ao selo (sem lado C congelado, X0801 congelado-ausente)
     "ok_origem_campos.fj",         # idem
     "ok_wasm_rt_pacote_usuario.fj",  # idem (runtime wasm como pacote de usuario)
+    "ok_alias_n_mesmo_simbolo.fj",   # 0.45.0, posterior ao selo; o .esperado.txt vale na suite semantica
+    "ok_transmute_rawptr_inteiro64.fj",  # idem
 }
 EDITADAS_APOS_O_SELO = {"ok_l3c_file_novo.fj"}  # estavam no piso selado do banco: o piso desconta os modos delas
 PisosIguais = {
@@ -176,7 +188,7 @@ def ListarPastas():
     return [
         ("dourado", Testes / "dourado", "*.fj"),
         ("lowering", Testes / "lowering", "*.fj"),
-        ("exemplos", PastaExemplos, "*.fj"),
+        ("exemplos", PastaExemplosSelados, "*.fj"),
         ("semantica ok_*", Testes / "semantica", "ok_*.fj"),
         ("nativo/m1", Testes / "nativo" / "m1", "*.fj"),
         ("nativo/m2", Testes / "nativo" / "m2", "*.fj"),
@@ -401,6 +413,12 @@ def GravarPulado(Fonte, Modo, Traco, Motivo):
         BancoCongelado.Itens[ChaveCongelado(Fonte, Modo, Traco)] = {"invalido": False, "origem": BancoCongelado.Referencia.name, "pulado": True, "motivo": Motivo, "exit": 0, "stdout": "", "stderr": []}
 
 
+def CaminhoCongeladoSoNome(Bytes, Modo):
+    """Lado C congelado, modos de build (dev, release): o campo "arquivo" com raiz tokenizada vira so o nome do fonte (o que o exe grava desde a 0.48.2).
+    No modo teste o 'forja test' segue gravando o caminho: o lado C fica como foi selado. Nunca aplicar no lado x64."""
+    return Bytes if Modo == ModoTeste else RegexCaminhoCongelado.sub(rb"\1", Bytes)
+
+
 def LerCongelado(Arquivo, Fonte, Modo, Traco):
     """CONTRA: (SaidaC, None) ou (None, resultado pronto) quando a chave falta (diferente) ou o registro e um pulado."""
     Registro = BancoCongelado.Itens.get(ChaveCongelado(Fonte, Modo, Traco))
@@ -408,7 +426,7 @@ def LerCongelado(Arquivo, Fonte, Modo, Traco):
         return None, ("diferente", None, {"codigo": "X0801", "tipo": "congelado-ausente", "arquivo": Arquivo, "modo": Modo, "campo": "chave", "byte": 0})
     if Registro.get("pulado"):
         return None, ("pulado", Registro["motivo"], None)
-    return {"stdout": base64.b64decode(Registro["stdout"]), "stderr": base64.b64decode(Registro["stderr_b64"]), "codigo": Registro["exit"]}, None
+    return {"stdout": base64.b64decode(Registro["stdout"]), "stderr": CaminhoCongeladoSoNome(base64.b64decode(Registro["stderr_b64"]), Modo), "codigo": Registro["exit"]}, None
 
 
 def Compilar(Forja, Arquivo, Release, Saida, Backend64, Cwd, Traco=False):
@@ -759,6 +777,32 @@ def FecharCongelamento(Falhas):
     print(f"congelado: {len(Banco.Itens)} itens em {Banco.Caminho.name}" + (f" (ATENCAO: {Falhas} falha(s) nao gravadas)" if Falhas else ""))
 
 
+def Selftest():
+    """A reducao do lado C so pode igualar o nome do fonte: caminho de volta no x64, outro arquivo, outra linha ou raiz fora do campo "arquivo" seguem acusando."""
+    Linha = b'{"codigo": "R0002", "tipo": "runtime", "arquivo": "%s", "linha": %d, "causa": "%s"}\r\n'
+    NaRaiz, NoTrabalho = rb"<LANG>\\tests\\nativo\\a.fj", rb"<TRAB>\\a.fj"
+    Selada, SoNome = Linha % (NaRaiz, 4, b"c"), Linha % (b"a.fj", 4, b"c")
+    Casos = (  # (nome, modo, linha congelada, linha do x64, tem de acusar divergencia)
+        ("so o nome (LANG)", "dev", Selada, SoNome, False),
+        ("so o nome (TRAB)", "release", Linha % (NoTrabalho, 4, b"c"), SoNome, False),
+        ("caminho completo de volta", "dev", Selada, Selada, True),
+        ("outro arquivo", "dev", Selada, Linha % (b"b.fj", 4, b"c"), True),
+        ("outra linha", "release", Selada, Linha % (b"a.fj", 5, b"c"), True),
+        ("raiz na causa fica", "dev", Linha % (NaRaiz, 4, NaRaiz), Linha % (b"a.fj", 4, b"a.fj"), True),
+        ("modo teste: caminho igual ao selado", ModoTeste, Selada, Selada, False),
+        ("modo teste: so o nome acusa", ModoTeste, Selada, SoNome, True),
+    )
+    Falhas = 0
+    for Nome, Modo, Congelada, DoX64, TemDeAcusar in Casos:
+        SaidaC = {"stdout": b"", "stderr": CaminhoCongeladoSoNome(Congelada, Modo), "codigo": 101}
+        SaidaX = {"stdout": b"", "stderr": DoX64, "codigo": 101}
+        if (Comparar("a.fj", Modo, SaidaC, SaidaX) is not None) != TemDeAcusar:
+            Falhas += 1
+            print(f"falhou: {Nome}")
+    print(f"verificar_nativo selftest: {len(Casos) - Falhas}/{len(Casos)}")
+    return 1 if Falhas else 0
+
+
 def Principal():
     Parser = argparse.ArgumentParser(description="Compara backend C e x64 da Forja em bytes crus.")
     Parser.add_argument("--forja", default=None, help="exe da Forja (padrao: copia em TEMP)")
@@ -770,7 +814,10 @@ def Principal():
                         help="roda so as pastas deste grupo (os pisos seguem valendo por pasta); a uniao dos 3 grupos e a rodada inteira")
     Parser.add_argument("--congelar", action="store_true", help="grava o lado C (onde C == x64) em rapido\\oraculo_congelado_g1.json; use --forja gaveta\\g1\\forja_g1.exe")
     Parser.add_argument("--contra-congelado", action="store_true", help="no-op desde a 0.21.0 F3: o padrao ja compara o x64 com o lado C congelado")
+    Parser.add_argument("--selftest", action="store_true", help="casos negativos da reducao do campo 'arquivo' do lado C; nao compila nada")
     Args = Parser.parse_args()
+    if Args.selftest:
+        return Selftest()
     if Args.congelar and Args.contra_congelado:
         print("--congelar e --contra-congelado sao excludentes")
         return 2
@@ -779,7 +826,7 @@ def Principal():
     else:
         IniciarCongelado(CONTRA)  # 0.21.0 F3: padrao
 
-    PastaTmp = tempfile.mkdtemp(prefix="verificar_nativo_")
+    PastaTmp = tempfile.mkdtemp(prefix="fj_prova_nativo_")
     Falhas = 0
     try:
         Forja = Args.forja or (str(Oraculo.FORJA_G1) if Args.congelar else CopiarForja(PastaTmp))

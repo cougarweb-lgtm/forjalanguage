@@ -217,7 +217,7 @@ def BisseccaoPasses(Forja, Fonte, Pasta, Passes, Checagem=None, Rodar=RodarCompl
 
 def VerificarAlvo(Forja, Fonte, Passes, PasseUnico):
     """None se o alvo passa; senao o texto da falha."""
-    with tempfile.TemporaryDirectory(prefix="verificar_otim_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_otim_") as Temp:
         Pasta = Path(Temp)
         Padrao, Desligado = Pasta / "padrao.exe", Pasta / "tudo.exe"
         Ligados = [PasseUnico] if PasseUnico else Passes
@@ -252,7 +252,7 @@ SemPasseNoBase = [False]  # --sem-passe-base: o --sem-passe vale tambem no forja
 def VerificarContraAlvo(Forja, Base, Fonte, Release, ReleaseMuda=False, SemOtim=None, Checagem=(None, None)):
     """None se o exe do forja novo e o do base tem o mesmo SHA256; senao o texto da falha. Checagem = (--checagem do novo, --checagem do base) no release (F9a).
     ReleaseMuda (fatia que muda o codigo do release): o release PODE diferir do base, mas stdout e exit tem de ser iguais; o dev segue exigindo SHA igual."""
-    with tempfile.TemporaryDirectory(prefix="verificar_otim_contra_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_otim_contra_") as Temp:
         Saida = Path(Temp) / "alvo.exe"  # o caminho de saida entra no exe dev: os dois builds usam o MESMO, um depois do outro
         Novo = Path(Temp) / "novo.exe"
         Compilar(Forja, Fonte, Saida, SemOtim if Release else [], Release, Checagem[0])
@@ -294,7 +294,7 @@ def PrincipalContra(Args):
 
 def VerificarDeterminismoAlvo(Forja, Fonte):
     """None se 2 builds release do mesmo alvo (com --checagem sim e com nao) saem iguais byte a byte (versao do forja e GUID mascarados)."""
-    with tempfile.TemporaryDirectory(prefix="verificar_otim_det_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_otim_det_") as Temp:
         for Checagem in ("sim", "nao"):
             Bytes = []
             for Rodada in ("a", "b"):
@@ -324,7 +324,7 @@ def PrincipalBisseccao(Args):
     if not os.path.isfile(Fonte):
         raise ErroOtim(f"--bisseccao: arquivo nao encontrado: {Fonte}")
     Passes = DescobrirPasses(Args.forja, Fonte)
-    with tempfile.TemporaryDirectory(prefix="verificar_otim_bis_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_otim_bis_") as Temp:
         Conjunto = BisseccaoPasses(Args.forja, Fonte, Path(Temp), Passes, Args.checagem)
     if Conjunto is None:
         print(f"OK: {Path(Fonte).name} sem divergencia (passes: {', '.join(Passes)})")
@@ -406,7 +406,7 @@ def TesteConjuntoCulpado():
 
 def TesteBisseccaoReal():
     """Passe culpado injetado: um forja falso (script) so adultera o exe quando o passe 'alocador' esta ligado; a bissecao tem de apontar so ele."""
-    with tempfile.TemporaryDirectory(prefix="verificar_otim_bis_st_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_otim_bis_st_") as Temp:
         Falso = Path(Temp) / "forja_falso.py"
         Falso.write_text(FORJA_FALSO, encoding="utf-8")
         Bat = Path(Temp) / "forja_falso.bat"
@@ -446,7 +446,7 @@ def TesteContra():
     Fonte = str(PastaBench / "fib_rec.fj")
     Falha = VerificarContraAlvo(Forja, Forja, Fonte, True) or VerificarContraAlvo(Forja, Forja, Fonte, False)
     Afirmar(Falha is None, f"o forja contra ele mesmo deveria dar exe igual: {Falha}")
-    with tempfile.TemporaryDirectory(prefix="verificar_otim_st_") as Temp:
+    with tempfile.TemporaryDirectory(prefix="fj_prova_otim_st_") as Temp:
         A, B = Path(Temp) / "a.bin", Path(Temp) / "b.bin"
         A.write_bytes(b"abc")
         B.write_bytes(b"abd")

@@ -1,15 +1,16 @@
 """Verifica os exemplos de examples\\*.fj: cada um compila, roda (forja run) e imprime a saida esperada.
 
 Regras:
-  - 01..07: `forja run` sai com exit 0 e o stdout e exatamente o da tabela CASOS.
+  - 01..07: `forja run`, em dev e com --release, sai com exit 0 e o stdout e exatamente o da tabela CASOS.
   - 04, 06 e 07 tambem passam em `forja test` (ultima linha da tabela CASOS_TESTE).
   - Todo examples\\NN_*.fj precisa estar na tabela (exemplo novo sem saida esperada falha).
 
   - modulos_l8 (IA1-L8): dois_modulos.fj (raiz + 2 modulos com os mesmos nomes de topo) imprime dois_modulos.esperado.txt em x64, dev e release;
     panic_modulo.fj com --rastreio sai com 101 e mostra o proc "close" (nome puro, sem a chave por modulo) no backend x64.
 
-Versao: 1.1.4
-Changelog: 1.1.4 - 0.48.3: exemplo 07_debug_with_gdb (run e test).
+Versao: 1.2.0
+Changelog: 1.2.0 - 01/12/2026: cada exemplo roda tambem com --release (o diferencial nativo nao os cobre: nasceram depois do selo do oraculo congelado).
+           1.1.4 - 0.48.3: exemplo 07_debug_with_gdb (run e test).
            1.1.3 - 0.48.2: exemplo 06_map_word_count (run e test).
            1.1.2 - 0.48.0: exemplos renomeados para ingles.
            1.1.1 - 0.21.0 F3: padrao x64, backend C aposentado (run, test e modulos_l8 sem --backend c).
@@ -56,12 +57,14 @@ def Rodar(Forja, Argumentos):
 
 
 def ConferirRun(Forja, Nome, Esperado):
-    Rodada = Rodar(Forja, ["run", f"examples/{Nome}"])
     Problemas = []
-    if Rodada.returncode != 0:
-        Problemas.append(f"run: exit {Rodada.returncode}; stdout={Rodada.stdout.strip()[:200]!r}")
-    elif Rodada.stdout.replace("\r\n", "\n") != Esperado:
-        Problemas.append(f"run: stdout {Rodada.stdout!r}, esperado {Esperado!r}")
+    for Release in ([], ["--release"]):
+        Rotulo = " ".join(["run", *Release])
+        Rodada = Rodar(Forja, ["run", *Release, f"examples/{Nome}"])
+        if Rodada.returncode != 0:
+            Problemas.append(f"{Rotulo}: exit {Rodada.returncode}; stdout={Rodada.stdout.strip()[:200]!r}")
+        elif Rodada.stdout.replace("\r\n", "\n") != Esperado:
+            Problemas.append(f"{Rotulo}: stdout {Rodada.stdout!r}, esperado {Esperado!r}")
     return Problemas
 
 
