@@ -1,0 +1,53 @@
+// DLL com threads proprias (std:thread + std:atomic), chamada por threads do host: verificar_dll_threads.py.
+import "std:atomic"
+import "std:thread"
+
+struct Soma {
+    limite: int = 0
+    proxima: atomic.AtomicI64
+    total: atomic.AtomicI64
+    quantas: atomic.AtomicI64
+}
+
+proc trabalhar(q: rawptr) -> u32 {
+    let s = q as ^Soma
+    _ = atomic.add_i64(&s.quantas, valor = 1, ordem = atomic.Ordem.relaxed)
+    while true {
+        let i = atomic.add_i64(&s.proxima, valor = 1, ordem = atomic.Ordem.relaxed)
+        if i >= s.limite {
+            break
+        }
+        _ = atomic.add_i64(&s.total, valor = i, ordem = atomic.Ordem.relaxed)
+    }
+    return 0
+}
+
+// Soma 0..<limite usando a thread do export mais ate 15 filhas; negativo = faltou thread.
+pub export proc somar_ate(limite: u64, threads: u32) -> i64 {
+    var s = Soma{limite = limite as int}
+    var filhas: [15]thread.Thread = {}
+    var criadas = 0
+    for k in 1..<(threads as int) {
+        if k > len(filhas) {
+            break
+        }
+        switch t in thread.spawn(trabalhar, arg = (&s) as rawptr) {
+        case thread.Thread:
+            filhas[criadas] = t
+            criadas += 1
+        case thread.ThreadError:
+            break
+        }
+    }
+    _ = trabalhar((&s) as rawptr)
+    for i in 0..<criadas {
+        _ = thread.join(filhas[i])
+    }
+    if atomic.load_i64(&s.quantas, ordem = atomic.Ordem.acquire) != (threads as int) {
+        return -1
+    }
+    return atomic.load_i64(&s.total, ordem = atomic.Ordem.acquire)
+}
+
+proc main() {
+}

@@ -1,6 +1,7 @@
 r"""Roda a bateria do compilador Forja em paralelo, uma suite por processo, em 3 modos (rapida, media, completa). Nao compara com build anterior.
 
-Versao: 2.8.0 (M8 P3: suite "perfil" = tests\nativo\perfil\verificar_perfil.py, prova do --perfil; media das areas runtime e driver; M8 H3: suite "reload" = tests\reload\verificar_reload.py, prova do hot reload; media das areas runtime e std)
+Versao: 2.10.0 (M8 P3: suite "perfil" = tests\nativo\perfil\verificar_perfil.py, prova do --perfil; media das areas runtime e driver; M8 H3: suite "reload" = tests\reload\verificar_reload.py, prova do hot reload; media das areas runtime e std)
+Changelog do 2.10.0 (0.48.3, 01/12/2026): suite "dll_threads" = tests\nativo\m5c\thread\verificar_dll_threads.py (DLL Forja com std:thread chamada por threads Python, dev e release; entra na media da area runtime).
 Changelog do 2.9.0 (0.38.0): suite "wasm" = tests\nativo\wasm\verificar_wasm_bateria.py (verificar_wasm, verificar_run_test e os 2 reactors em dev e release; PULADA sem Node); media das areas nativo_x64 e runtime.
 Changelog do 2.8.0: suite "perfil" (9 casos: contagens dos .esperado, aninhamento, 2 fios, panic e os.exit com quadros fechados, release com e sem inline, teto de 1.048.576 eventos, formato JSON, ELF no WSL com PULADA sem a distro).
 Changelog do 2.7.0: suite "reload" (cenarios 1 a 5 e 7 em dev e release, cenario 6 so em dev, exemplos_libs\hot_reload; entra na media de runtime e std).
@@ -88,7 +89,7 @@ AREAS = {
     "backend": (["rodar_suite", "exemplos", "rt"], ["std_testes", "receitas"]),
     "nativo_x64": (["bir", "enc", "unwind", "console", "rt_nativo", "abi"], ["poda", "plantado", "linux", "otim", "wasm"]),
     "nativo_obj": (["obj", "pe", "ligar", "estatica", "plantado"], ["abi", "console", "linux"]),
-    "runtime": (["rt", "rt_nativo", "proc", "arquivo"], ["std_testes", "receitas", "linux", "reload", "perfil", "wasm"]),
+    "runtime": (["rt", "rt_nativo", "proc", "arquivo"], ["std_testes", "receitas", "linux", "reload", "perfil", "wasm", "dll_threads"]),
     "std": (["std_testes", "receitas"], ["exemplos", "arquivo", "proc", "reload"]),
     "driver": (["projeto", "proc", "arquivo"], ["cli", "editar", "editar_i5", "exemplos", "perfil"]),
     "doc": (["receitas", "b15", "cobertura_doc"], ["editar", "cli"]),  # spec e cartao sao embutidos no forja.exe: o cli confere byte a byte
@@ -208,6 +209,8 @@ def MontarSuites(Forja):
               re.compile(r"RESULTADO: tudo certo \(\d+/\d+ casos\)")),
         Suite("wasm", [Py, "-I", ArqTestes("nativo", "wasm", "verificar_wasm_bateria.py"), "--forja", Forja],
               re.compile(r"RESULTADO: tudo certo \(\d+/\d+ etapas\)|wasm: PULADA \(Node ausente\)")),
+        Suite("dll_threads", [Py, "-I", ArqTestes("nativo", "m5c", "thread", "verificar_dll_threads.py"), "--forja", Forja],
+              re.compile(r"RESULTADO: tudo certo \(\d+/\d+ chamadas")),
     ]
 
 
