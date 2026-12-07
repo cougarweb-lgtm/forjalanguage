@@ -1,0 +1,305 @@
+# Forja Language
+
+🌐 [English · Português (Brasil)](README.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Deutsch](README.de.md) · [Nederlands](README.nl.md) · [Svenska](README.sv.md) · [Norsk](README.no.md) · [日本語](README.ja.md) · [中文](README.zh-CN.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · [עברית](README.he.md)
+
+**Forja** is een gecompileerde programmeertaal voor algemeen gebruik, "het C van het AI-tijdperk": fouten als waarde, expliciet geheugen, meeteenheden, waardebereiken, geen garbage collector en een kleine syntaxis die is ontworpen voor AI-agenten. Bronbestanden gebruiken de extensie `.fj`. De compiler is **geschreven in Forja** en genereert native x64-code (`.exe`, ELF, DLL), WebAssembly (WASI), Android ARM64 en iOS ARM64.
+
+**Website: https://forjalanguage.online/** (pt-BR, pt-PT, en, es, de, nl, sv, no, fr, it, ja, zh, ko, ru, uk, he)
+
+**Forja op één pagina (Engels): https://forjalanguage.online/en/learn.html** — syntaxis, twaalf complete programma's met echte uitvoer, opdrachtregel, foutcodes en limieten. Platte tekst: [llms-full.txt](https://forjalanguage.online/llms-full.txt).
+
+## Snelstart (Windows x64)
+
+`bin/windows-x64/forja.exe` is een enkel, op zichzelf staand bestand: de standaardbibliotheek, de taalspecificatie en de runtime zitten erin. Je hoeft niets te installeren en gcc is niet nodig.
+
+```powershell
+git clone https://github.com/cougarweb-lgtm/forjalanguage
+cd forjalanguage
+.\bin\windows-x64\forja.exe --version
+.\bin\windows-x64\forja.exe run examples\01_hello.fj
+.\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
+.\bin\windows-x64\forja.exe spec --card
+```
+
+Sinds 0.48.0 is de opdrachtregel in het Engels (`--help`, `spec --card`, `explain`, `fix --apply`). De Portugese vormen (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) werken nog steeds. De meldingen van de compiler zijn in het Portugees.
+
+## Syntaxis in een oogopslag
+
+- Één statement per regel, blokken gebruiken altijd accolades, geen puntkomma's en geen haakjes rond de condities van `if` / `while` / `for`.
+- `let` is onveranderlijk, `var` is veranderlijk, `const` vereist een type.
+- Logische operatoren zijn `and`, `or`, `not`. Er is geen `&&`, `||` of `!`.
+- Fouten zijn waarden: `T ! E` betekent "een waarde of een fout". Gebruik `try` om door te geven, `or_else` voor een standaardwaarde en `switch` om beide gevallen af te handelen.
+- Optionele waarden zijn `?T`; de lege waarde is `none`.
+- Geen impliciete conversies: gebruik `as`.
+- Geheugen is expliciet: alloceer met `alloc = heap`, geef vrij met `delete`, meestal via `defer`.
+- De compiler dwingt de naamgeving af: `PascalCase` voor typen en eenheden, `UPPER_CASE` voor constanten, `snake_case` voor de rest. Commentaar is alleen `//`.
+
+## Voorbeelden
+
+Elk onderstaand voorbeeld is een volledig programma.
+
+### Hallo, standaard- en benoemde argumenten
+
+```forja
+proc double(n: int, times: int = 2) -> int {
+    return n * times
+}
+
+proc main() {
+    print("Hello, Forja!")
+    print(double(21))
+    print(double(7, times = 3))
+}
+```
+
+### Fouten als waarde
+
+```forja
+enum SearchError { not_found }
+
+proc find(id: i32) -> i32 ! SearchError {
+    if id == 0 {
+        return SearchError.not_found
+    }
+    return id * 10
+}
+
+// "try" passes the error to the caller, which must return the same error type
+proc double_of_found(id: i32) -> i32 ! SearchError {
+    let value = try find(id)
+    return value * 2
+}
+
+proc main() {
+    // "or_else" gives a default value only when there is an error
+    print(find(3) or_else -1)
+    print(find(0) or_else -1)
+
+    // "switch" on a result must handle both the value and the error
+    switch r in double_of_found(4) {
+    case i32:
+        print(r)
+    case SearchError:
+        print("not found")
+    }
+}
+```
+
+### Eenheden van meting en waardebereiken
+
+```forja
+unit Meters: f32
+unit Seconds: f32
+unit MetersPerSecond = Meters / Seconds
+
+struct Target {
+    health: i32 in 0..=100 = 100
+    level: int in 1..<10 = 1
+}
+
+proc main() {
+    let distance: Meters = 10.0
+    let elapsed: Seconds = 2.0
+    let speed: MetersPerSecond = distance / elapsed
+    print(speed as int)
+
+    let target = Target{health = 55, level = 9}
+    print(target.health)
+    print(target.level)
+    // distance + elapsed is a compile error (mixed units)
+    // a value outside 0..=100 stops a dev build with a runtime error
+}
+```
+
+### Lussen, `defer` en ingebouwde tests
+
+```forja
+proc sum_up_to(n: int) -> int {
+    var total = 0
+    for i in 1..=n {
+        total += i
+    }
+    return total
+}
+
+proc main() {
+    // deferred calls run when the block ends, in reverse order
+    defer print("end")
+    defer print("almost done")
+    print(sum_up_to(10))
+}
+
+// run with: forja test file.fj
+test "sum from 1 to 10" {
+    expect(sum_up_to(10) == 55)
+}
+
+test "sum of zero terms" {
+    expect(sum_up_to(0) == 0)
+}
+```
+
+### C-functies aanroepen
+
+```forja
+foreign {
+    link "msvcrt"
+    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
+    proc c_free = "free"(p: rawptr)
+}
+
+// the slice is borrowed: whoever allocated the memory releases it
+proc add_all(values: []i32) -> int {
+    var total: int = 0
+    for x in values {
+        total = total + x as int
+    }
+    return total
+}
+
+proc main() {
+    let n: i32 = 5
+    let p = c_calloc(5, size = 4)
+    var v = slice_from(p, len = n)
+    for i in 0..<len(v) {
+        v[i] = (i * i) as i32
+    }
+    print(len(v))
+    print(add_all(v[..]))
+    c_free(p as rawptr)
+}
+```
+
+### Woorden tellen met een map
+
+```forja
+proc count_words(words: []str, total: ^map[str]int) {
+    for w in words {
+        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+    }
+}
+
+proc main() {
+    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    let order: [3]str = {"sun", "moon", "sea"}
+    for name in order {
+        print(f"{name}={get(total, key = name) or_else 0}")
+    }
+}
+
+// run with: forja test file.fj
+test "count_words adds repeated words" {
+    var words: [3]str = {"sun", "sea", "sun"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    expect((get(total, key = "sun") or_else 0) == 2)
+    expect(get(total, key = "moon") == none)
+}
+```
+
+### Debuggen met gdb
+
+Een build zonder `--release` behoudt de debuginformatie. Het volledige programma staat in [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj):
+
+```forja
+proc square(n: int) -> int {
+    let result = n * n
+    return result
+}
+
+proc main() {
+    var total = 0
+    for i in 1..=4 {
+        total += square(i)
+    }
+    print(total)
+}
+```
+
+Sla het op als `squares.fj`, bouw het en open het in `gdb`, en vervang de map door die van jou:
+
+```powershell
+forja build squares.fj -o demo.exe
+gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.exe
+```
+
+Het uitvoerbare bestand bewaart de paden van de bronbestanden ten opzichte van de map van het hoofdbestand, nooit het volledige pad op je schijf. Als `gdb` in een andere map wordt geopend, wijs die map aan met `directory`; geopend binnen die map heeft het niets nodig. Een pad met spaties staat tussen aanhalingstekens wanneer je het in `gdb` typt: `directory "C:/my projects/app"`. Op Windows schrijft de build ook `demo.pdb`, dat het volledige pad bewaart voor debuggers op je eigen computer: deel dat niet. Om een programma aan anderen te geven, compileer je het met `--release`.
+
+## Documentatie
+
+De onderstaande documenten zijn in het Portugees (pt-BR) geschreven; code, trefwoorden en identifiers zijn ASCII.
+
+| Bestand | Inhoud |
+|---|---|
+| [`language/doc/cartao.txt`](language/doc/cartao.txt) | syntaxiskaart per onderwerp |
+| [`language/doc/spec.txt`](language/doc/spec.txt) | taalspecificatie |
+| [`language/doc/receitas.txt`](language/doc/receitas.txt) | recepten |
+| [`language/doc/exemplos.txt`](language/doc/exemplos.txt) | voorbeelden |
+| [`language/doc/migracao.txt`](language/doc/migracao.txt) | migratienotities |
+| [`examples/`](examples/) | kleine voorbeeldprogramma's |
+| [`language/exemplos_libs/`](language/exemplos_libs/) | voorbeelden met bibliotheken |
+
+## Wat er is
+
+| Pad | Inhoud |
+|---|---|
+| `bin/windows-x64/forja.exe` | de compiler (met `SHA256SUMS.txt`) |
+| `language/forja_fj/` | **de broncode van de compiler, geschreven in Forja** |
+| `language/doc/` | specificatie, syntaxiskaart, recepten |
+| `language/std/`, `language/vendor/` | standaardbibliotheek en wrappers voor C-bibliotheken |
+| `examples/`, `language/exemplos_libs/` | voorbeeldprogramma's |
+| `language/tests/`, `language/benchmark/` | tests en AI-benchmark |
+| `language/semente/`, `language/semente_c/` | bootstrap van de compiler |
+
+## Bibliotheken en hun voorbeelden
+
+De vooraf gebouwde C-bibliotheken (`.a`/`.dll`, gebruikt door `vendor:*`) en de C-bibliotheek musl die bij Linux-builds wordt gebruikt, staan op de pagina **Releases**, niet in git. Voer na het klonen dit één keer uit in PowerShell, in de map van de repository:
+
+```powershell
+$env:PATH = "$PWD\bin\windows-x64;$env:PATH"
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.4/forja-vendor-libs-0.48.4.zip
+Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
+New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs
+forja run json_basico.fj
+forja run shaping_basico.fj -- oraculos\dados
+```
+
+`import "vendor:..."` zoekt een map `vendor` naast het hoofdbestand. Daarom is de junction nodig; doe hetzelfde (of kopieer `language\vendor`) in je eigen project. Voer de voorbeelden uit vanuit `language\exemplos_libs`; het commentaar bovenaan elk voorbeeld zegt hoe je het bouwt en waar de verwachte uitvoer staat.
+
+**Lokale testservers en e-mail (Python 3).** Deze zes voorbeelden draaien via een script dat de testserver zelf opstart. De TLS-varianten (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) hebben eerst testcertificaten nodig: voer `language/tests/rede/certs/gerar_certs.sh` uit in Git Bash (zie de kop van het script). Vanuit de map van de repository:
+
+```powershell
+python language\exemplos_libs\verificar_libs.py --so mail_mime
+```
+
+`rede_https` en `baixar_https` hebben internet nodig. `mariadb_conexao` en `postgres_conexao` draaien ook zonder databaseserver (ze melden de mislukte verbinding); om hun `.exe` te draaien, kopieer je de DLL's uit de commentaren ernaast.
+
+**Linux.** Bouw op Windows en draai op Linux (hier via WSL), vanuit `language\exemplos_libs`:
+
+```powershell
+forja build --target x86_64-linux json_basico.fj -o json_basico.elf
+wsl ./json_basico.elf
+```
+
+Alleen op Windows voor nu: `raylib_basico`, `audio_basico`, `fisica2d_basico`, `win32_basico`, `mariadb_conexao`, `postgres_conexao`, `baixar_https`, en de DLL van `hot_reload`.
+
+## Voor AI-agenten
+
+Lees [`CLAUDE.md`](CLAUDE.md): daar staat waar de syntaxis en de voorbeelden te vinden zijn, de opdrachten, hoe je de compiler opnieuw bouwt en wat nog niet bewezen is.
+
+## Licentie en gebruik door AI
+
+[Apache-2.0 met de LLVM-uitzondering](LICENSE) (`Apache-2.0 WITH LLVM-exception`): je mag downloaden, gebruiken, aanpassen en opnieuw verspreiden, ook commercieel. Programma's die je met Forja compileert zijn van jou en mogen worden verspreid zonder de kennisgevingen van de ingebedde runtime.
+
+**Gebruik door kunstmatige intelligentie is uitdrukkelijk toegestaan**: mensen en AI's (Claude, ChatGPT, Gemini, open modellen...) mogen deze repository downloaden, lezen, ervan leren en er modellen mee trainen, en Forja-code genereren, zonder toestemming te vragen. Zie de [`NOTICE`](NOTICE).
+
+Bibliotheken van derden behouden hun eigen licenties: [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
+
+## Status
+
+Compiler **0.48.4**, taal **v1.13**. Op Windows: `run`, `test`, `build`. De doelen ARM64/Android en iOS zijn bewezen op emulatoren, simulatoren en CI, **niet op echte toestellen**. `forja.exe` is niet digitaal ondertekend: Windows kan een waarschuwing tonen; controleer de SHA256.

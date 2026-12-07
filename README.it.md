@@ -1,0 +1,305 @@
+# Forja Language
+
+🌐 [English · Português (Brasil)](README.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Deutsch](README.de.md) · [Nederlands](README.nl.md) · [Svenska](README.sv.md) · [Norsk](README.no.md) · [日本語](README.ja.md) · [中文](README.zh-CN.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · [עברית](README.he.md)
+
+**Forja** è un linguaggio di programmazione compilato di uso generale, "il C dell'era dell'IA": errori come valori, memoria esplicita, unità di misura, intervalli di valori, nessun garbage collector e una sintassi piccola progettata per gli agenti di IA. I file sorgente usano l'estensione `.fj`. Il compilatore è **scritto in Forja** e genera codice nativo x64 (`.exe`, ELF, DLL), WebAssembly (WASI), Android ARM64 e iOS ARM64.
+
+**Sito web: https://forjalanguage.online/** (pt-BR, pt-PT, en, es, de, nl, sv, no, fr, it, ja, zh, ko, ru, uk, he)
+
+**Forja in una pagina (in inglese): https://forjalanguage.online/en/learn.html** — sintassi, dodici programmi completi con output reale, riga di comando, codici di errore e limiti. Testo semplice: [llms-full.txt](https://forjalanguage.online/llms-full.txt).
+
+## Avvio rapido (Windows x64)
+
+`bin/windows-x64/forja.exe` è un unico file autonomo: la libreria standard, la specifica del linguaggio e il runtime sono incorporati al suo interno. Non serve installare nulla né avere gcc.
+
+```powershell
+git clone https://github.com/cougarweb-lgtm/forjalanguage
+cd forjalanguage
+.\bin\windows-x64\forja.exe --version
+.\bin\windows-x64\forja.exe run examples\01_hello.fj
+.\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
+.\bin\windows-x64\forja.exe spec --card
+```
+
+Dalla 0.48.0 la riga di comando è in inglese (`--help`, `spec --card`, `explain`, `fix --apply`). Le forme in portoghese (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) continuano a funzionare. I messaggi del compilatore sono in portoghese.
+
+## Sintassi in breve
+
+- Un'istruzione per riga; i blocchi usano sempre le graffe, non ci sono punti e virgola e non servono parentesi attorno alle condizioni di `if` / `while` / `for`.
+- `let` è immutabile, `var` è mutabile, `const` richiede un tipo.
+- Gli operatori logici sono `and`, `or`, `not`. Non esistono `&&`, `||` né `!`.
+- Gli errori sono valori: `T ! E` significa "un valore oppure un errore". Usa `try` per propagare, `or_else` per un valore predefinito e `switch` per gestire entrambi i casi.
+- I valori opzionali sono `?T`; il valore vuoto è `none`.
+- Nessuna conversione implicita: usa `as`.
+- La memoria è esplicita: si alloca con `alloc = heap`, si rilascia con `delete`, di solito tramite `defer`.
+- La nomenclatura è imposta dal compilatore: tipi e unità in `PascalCase`, costanti in `UPPER_CASE`, il resto in `snake_case`. I commenti sono solo `//`.
+
+## Esempi
+
+Ogni esempio qui sotto è un programma completo.
+
+### Ciao, valori predefiniti e argomenti con nome
+
+```forja
+proc double(n: int, times: int = 2) -> int {
+    return n * times
+}
+
+proc main() {
+    print("Hello, Forja!")
+    print(double(21))
+    print(double(7, times = 3))
+}
+```
+
+### Errori come valori
+
+```forja
+enum SearchError { not_found }
+
+proc find(id: i32) -> i32 ! SearchError {
+    if id == 0 {
+        return SearchError.not_found
+    }
+    return id * 10
+}
+
+// "try" passes the error to the caller, which must return the same error type
+proc double_of_found(id: i32) -> i32 ! SearchError {
+    let value = try find(id)
+    return value * 2
+}
+
+proc main() {
+    // "or_else" gives a default value only when there is an error
+    print(find(3) or_else -1)
+    print(find(0) or_else -1)
+
+    // "switch" on a result must handle both the value and the error
+    switch r in double_of_found(4) {
+    case i32:
+        print(r)
+    case SearchError:
+        print("not found")
+    }
+}
+```
+
+### Unità di misura e intervalli di valori
+
+```forja
+unit Meters: f32
+unit Seconds: f32
+unit MetersPerSecond = Meters / Seconds
+
+struct Target {
+    health: i32 in 0..=100 = 100
+    level: int in 1..<10 = 1
+}
+
+proc main() {
+    let distance: Meters = 10.0
+    let elapsed: Seconds = 2.0
+    let speed: MetersPerSecond = distance / elapsed
+    print(speed as int)
+
+    let target = Target{health = 55, level = 9}
+    print(target.health)
+    print(target.level)
+    // distance + elapsed is a compile error (mixed units)
+    // a value outside 0..=100 stops a dev build with a runtime error
+}
+```
+
+### Cicli, `defer` e test integrati
+
+```forja
+proc sum_up_to(n: int) -> int {
+    var total = 0
+    for i in 1..=n {
+        total += i
+    }
+    return total
+}
+
+proc main() {
+    // deferred calls run when the block ends, in reverse order
+    defer print("end")
+    defer print("almost done")
+    print(sum_up_to(10))
+}
+
+// run with: forja test file.fj
+test "sum from 1 to 10" {
+    expect(sum_up_to(10) == 55)
+}
+
+test "sum of zero terms" {
+    expect(sum_up_to(0) == 0)
+}
+```
+
+### Chiamare funzioni C
+
+```forja
+foreign {
+    link "msvcrt"
+    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
+    proc c_free = "free"(p: rawptr)
+}
+
+// the slice is borrowed: whoever allocated the memory releases it
+proc add_all(values: []i32) -> int {
+    var total: int = 0
+    for x in values {
+        total = total + x as int
+    }
+    return total
+}
+
+proc main() {
+    let n: i32 = 5
+    let p = c_calloc(5, size = 4)
+    var v = slice_from(p, len = n)
+    for i in 0..<len(v) {
+        v[i] = (i * i) as i32
+    }
+    print(len(v))
+    print(add_all(v[..]))
+    c_free(p as rawptr)
+}
+```
+
+### Contare parole con una mappa
+
+```forja
+proc count_words(words: []str, total: ^map[str]int) {
+    for w in words {
+        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+    }
+}
+
+proc main() {
+    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    let order: [3]str = {"sun", "moon", "sea"}
+    for name in order {
+        print(f"{name}={get(total, key = name) or_else 0}")
+    }
+}
+
+// run with: forja test file.fj
+test "count_words adds repeated words" {
+    var words: [3]str = {"sun", "sea", "sun"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    expect((get(total, key = "sun") or_else 0) == 2)
+    expect(get(total, key = "moon") == none)
+}
+```
+
+### Debug con gdb
+
+Una build senza `--release` mantiene le informazioni di debug. Il programma completo si trova in [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj):
+
+```forja
+proc square(n: int) -> int {
+    let result = n * n
+    return result
+}
+
+proc main() {
+    var total = 0
+    for i in 1..=4 {
+        total += square(i)
+    }
+    print(total)
+}
+```
+
+Salvalo come `squares.fj`, poi compilalo e aprilo con `gdb`, sostituendo la cartella con la tua:
+
+```powershell
+forja build squares.fj -o demo.exe
+gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.exe
+```
+
+L'eseguibile registra i percorsi dei sorgenti relativi alla cartella del file principale, mai il percorso completo sul tuo disco. Se `gdb` viene avviato in un'altra cartella, indicala con `directory`; avviato dentro quella cartella, non serve nulla. Un percorso con spazi va tra virgolette quando lo digiti in `gdb`: `directory "C:/my projects/app"`. Su Windows la build scrive anche `demo.pdb`, che conserva il percorso completo per il debugger sulla tua macchina: non distribuirlo. Per consegnare un programma ad altri, compilalo con `--release`.
+
+## Documentazione
+
+I documenti qui sotto sono scritti in portoghese (pt-BR); codice, parole chiave e identificatori sono ASCII.
+
+| File | Contenuto |
+|---|---|
+| [`language/doc/cartao.txt`](language/doc/cartao.txt) | scheda di sintassi per argomento |
+| [`language/doc/spec.txt`](language/doc/spec.txt) | specifica del linguaggio |
+| [`language/doc/receitas.txt`](language/doc/receitas.txt) | ricette |
+| [`language/doc/exemplos.txt`](language/doc/exemplos.txt) | esempi |
+| [`language/doc/migracao.txt`](language/doc/migracao.txt) | note di migrazione |
+| [`examples/`](examples/) | piccoli programmi di esempio |
+| [`language/exemplos_libs/`](language/exemplos_libs/) | esempi con librerie |
+
+## Cosa c'è qui
+
+| Percorso | Contenuto |
+|---|---|
+| `bin/windows-x64/forja.exe` | il compilatore (con `SHA256SUMS.txt`) |
+| `language/forja_fj/` | **il codice sorgente del compilatore, scritto in Forja** |
+| `language/doc/` | specifica, scheda di sintassi, ricette |
+| `language/std/`, `language/vendor/` | libreria standard e wrapper per librerie C |
+| `examples/`, `language/exemplos_libs/` | programmi di esempio |
+| `language/tests/`, `language/benchmark/` | test e benchmark IA |
+| `language/semente/`, `language/semente_c/` | bootstrap del compilatore |
+
+## Librerie e relativi esempi
+
+Le librerie C precompilate (`.a`/`.dll`, usate da `vendor:*`) e la libreria C musl usata dalle build per Linux si trovano nella pagina **Releases**, non in git. Dopo aver clonato il repository, esegui una sola volta questo comando in PowerShell, nella cartella del repository:
+
+```powershell
+$env:PATH = "$PWD\bin\windows-x64;$env:PATH"
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.4/forja-vendor-libs-0.48.4.zip
+Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
+New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs
+forja run json_basico.fj
+forja run shaping_basico.fj -- oraculos\dados
+```
+
+`import "vendor:..."` cerca una cartella `vendor` accanto al file principale. Per questo serve la junction; fai lo stesso (oppure copia `language\vendor`) nel tuo progetto. Esegui gli esempi dall'interno di `language\exemplos_libs`; il commento in cima a ciascuno indica come compilarlo e dove si trova l'output atteso.
+
+**Server di test locali ed e-mail (Python 3).** Questi sei esempi (`http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local`, `mail_mime`) vengono eseguiti tramite uno script che avvia da sé il server di test. Quelli che usano TLS (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) richiedono prima i certificati di test: esegui `language/tests/rede/certs/gerar_certs.sh` in Git Bash (vedi la sua intestazione). Dalla cartella del repository:
+
+```powershell
+python language\exemplos_libs\verificar_libs.py --so mail_mime
+```
+
+`rede_https` e `baixar_https` richiedono internet. `mariadb_conexao` e `postgres_conexao` funzionano anche senza un server di database (segnalano il fallimento della connessione); per eseguire i loro `.exe`, copia accanto ad essi le DLL elencate nei commenti.
+
+**Linux.** Compila su Windows ed esegui su Linux (qui tramite WSL), dall'interno di `language\exemplos_libs`:
+
+```powershell
+forja build --target x86_64-linux json_basico.fj -o json_basico.elf
+wsl ./json_basico.elf
+```
+
+Solo Windows per ora: `raylib_basico`, `audio_basico`, `fisica2d_basico`, `win32_basico`, `mariadb_conexao`, `postgres_conexao`, `baixar_https`, e la DLL di `hot_reload`.
+
+## Per gli agenti di IA
+
+Leggi [`CLAUDE.md`](CLAUDE.md): indica dove trovare sintassi ed esempi, i comandi, come ricompilare il compilatore e ciò che non è ancora stato dimostrato.
+
+## Licenza e uso dell'IA
+
+[Apache-2.0 with the LLVM exception](LICENSE) (`Apache-2.0 WITH LLVM-exception`): puoi scaricare, usare, modificare e redistribuire, anche commercialmente. I programmi che compili con Forja sono tuoi e possono essere distribuiti senza gli avvisi del runtime incorporato.
+
+**L'uso dell'intelligenza artificiale è espressamente consentito**: persone e IA (Claude, ChatGPT, Gemini, modelli aperti...) possono scaricare, leggere e apprendere da questo repository, addestrare modelli su di esso e generare codice Forja, senza chiedere autorizzazione. Vedi il [`NOTICE`](NOTICE).
+
+Le librerie di terze parti mantengono le proprie licenze: [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
+
+## Stato
+
+Compilatore **0.48.4**, linguaggio **v1.13**. Su Windows: `run`, `test`, `build`. I target ARM64/Android e iOS sono stati verificati su emulatori, simulatori e CI, **non su dispositivi reali**. `forja.exe` non è firmato digitalmente: Windows potrebbe avvisare; verifica lo SHA256.

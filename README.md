@@ -1,10 +1,12 @@
 # Forja Language
 
+🌐 [English · Português (Brasil)](README.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Deutsch](README.de.md) · [Nederlands](README.nl.md) · [Svenska](README.sv.md) · [Norsk](README.no.md) · [日本語](README.ja.md) · [中文](README.zh-CN.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · [עברית](README.he.md)
+
 **Forja** is a general-purpose compiled programming language, "the C of the AI era": errors as values, explicit memory, units of measure, value ranges, no garbage collector and a small syntax designed for AI agents. Source files use the `.fj` extension. The compiler is **written in Forja** and generates native x64 code (`.exe`, ELF, DLL), WebAssembly (WASI), Android ARM64 and iOS ARM64.
 
 **Forja** é uma linguagem compilada de propósito geral, "o C da era da IA": erros como valor, memória explícita, unidades de medida, faixas de valores, sem GC e uma sintaxe pequena, pensada para agentes de IA. O compilador é **escrito em Forja** e gera código nativo x64 (`.exe`, ELF, DLL), WebAssembly, Android ARM64 e iOS.
 
-**Website: https://forjalanguage.online/** (pt, en, es, de, fr, it, ja, he)
+**Website: https://forjalanguage.online/** (pt-BR, pt-PT, en, es, de, nl, sv, no, fr, it, ja, zh, ko, ru, uk, he)
 
 **Forja in one page (English): https://forjalanguage.online/en/learn.html** — syntax, twelve complete programs with real output, command line, error codes and limits. Plain text: [llms-full.txt](https://forjalanguage.online/llms-full.txt).
 

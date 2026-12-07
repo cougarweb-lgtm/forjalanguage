@@ -1,0 +1,305 @@
+# Forja Language
+
+🌐 [English · Português (Brasil)](README.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Deutsch](README.de.md) · [Nederlands](README.nl.md) · [Svenska](README.sv.md) · [Norsk](README.no.md) · [日本語](README.ja.md) · [中文](README.zh-CN.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · [עברית](README.he.md)
+
+**Forja** — компилируемый язык программирования общего назначения, «C эпохи ИИ»: ошибки как значения, явная память, единицы измерения, диапазоны значений, без сборщика мусора и с небольшим синтаксисом, созданным для агентов ИИ. Исходные файлы имеют расширение `.fj`. Компилятор **написан на Forja** и генерирует нативный код x64 (`.exe`, ELF, DLL), WebAssembly (WASI), Android ARM64 и iOS ARM64.
+
+**Сайт: https://forjalanguage.online/** (pt-BR, pt-PT, en, es, de, nl, sv, no, fr, it, ja, zh, ko, ru, uk, he)
+
+**Forja на одной странице (на английском): https://forjalanguage.online/en/learn.html** — синтаксис, двенадцать полных программ с реальным выводом, командная строка, коды ошибок и ограничения. Текст в простом формате: [llms-full.txt](https://forjalanguage.online/llms-full.txt).
+
+## Быстрый старт (Windows x64)
+
+`bin/windows-x64/forja.exe` — один самодостаточный файл: стандартная библиотека, спецификация и runtime встроены в него. Установка не нужна, и gcc тоже не нужен.
+
+```powershell
+git clone https://github.com/cougarweb-lgtm/forjalanguage
+cd forjalanguage
+.\bin\windows-x64\forja.exe --version
+.\bin\windows-x64\forja.exe run examples\01_hello.fj
+.\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
+.\bin\windows-x64\forja.exe spec --card
+```
+
+Начиная с 0.48.0 командная строка на английском (`--help`, `spec --card`, `explain`, `fix --apply`). Формы на португальском (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) продолжают работать. Сообщения компилятора выводятся на португальском языке.
+
+## Синтаксис в двух словах
+
+- Один оператор на строку, блоки всегда в фигурных скобках, без точек с запятой и без скобок вокруг условий `if` / `while` / `for`.
+- `let` — неизменяемая переменная, `var` — изменяемая, `const` требует указания типа.
+- Логические операторы: `and`, `or`, `not`. Нет `&&`, `||` и `!`.
+- Ошибки — это значения: `T ! E` означает «значение или ошибка». Используйте `try`, чтобы передать ошибку дальше, `or_else` для значения по умолчанию и `switch`, чтобы обработать оба случая.
+- Опциональные значения — `?T`; пустое значение — `none`.
+- Неявных преобразований нет: используйте `as`.
+- Память явная: выделяйте через `alloc = heap`, освобождайте через `delete`, обычно через `defer`.
+- Именование проверяет компилятор: `PascalCase` для типов и единиц, `UPPER_CASE` для констант, `snake_case` для остального. Комментарии только `//`.
+
+## Примеры
+
+Каждый пример ниже — полная программа.
+
+### Привет, значения по умолчанию и именованные аргументы
+
+```forja
+proc double(n: int, times: int = 2) -> int {
+    return n * times
+}
+
+proc main() {
+    print("Hello, Forja!")
+    print(double(21))
+    print(double(7, times = 3))
+}
+```
+
+### Ошибки как значения
+
+```forja
+enum SearchError { not_found }
+
+proc find(id: i32) -> i32 ! SearchError {
+    if id == 0 {
+        return SearchError.not_found
+    }
+    return id * 10
+}
+
+// "try" passes the error to the caller, which must return the same error type
+proc double_of_found(id: i32) -> i32 ! SearchError {
+    let value = try find(id)
+    return value * 2
+}
+
+proc main() {
+    // "or_else" gives a default value only when there is an error
+    print(find(3) or_else -1)
+    print(find(0) or_else -1)
+
+    // "switch" on a result must handle both the value and the error
+    switch r in double_of_found(4) {
+    case i32:
+        print(r)
+    case SearchError:
+        print("not found")
+    }
+}
+```
+
+### Единицы измерения и диапазоны значений
+
+```forja
+unit Meters: f32
+unit Seconds: f32
+unit MetersPerSecond = Meters / Seconds
+
+struct Target {
+    health: i32 in 0..=100 = 100
+    level: int in 1..<10 = 1
+}
+
+proc main() {
+    let distance: Meters = 10.0
+    let elapsed: Seconds = 2.0
+    let speed: MetersPerSecond = distance / elapsed
+    print(speed as int)
+
+    let target = Target{health = 55, level = 9}
+    print(target.health)
+    print(target.level)
+    // distance + elapsed is a compile error (mixed units)
+    // a value outside 0..=100 stops a dev build with a runtime error
+}
+```
+
+### Циклы, `defer` и встроенные тесты
+
+```forja
+proc sum_up_to(n: int) -> int {
+    var total = 0
+    for i in 1..=n {
+        total += i
+    }
+    return total
+}
+
+proc main() {
+    // deferred calls run when the block ends, in reverse order
+    defer print("end")
+    defer print("almost done")
+    print(sum_up_to(10))
+}
+
+// run with: forja test file.fj
+test "sum from 1 to 10" {
+    expect(sum_up_to(10) == 55)
+}
+
+test "sum of zero terms" {
+    expect(sum_up_to(0) == 0)
+}
+```
+
+### Вызов функций C
+
+```forja
+foreign {
+    link "msvcrt"
+    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
+    proc c_free = "free"(p: rawptr)
+}
+
+// the slice is borrowed: whoever allocated the memory releases it
+proc add_all(values: []i32) -> int {
+    var total: int = 0
+    for x in values {
+        total = total + x as int
+    }
+    return total
+}
+
+proc main() {
+    let n: i32 = 5
+    let p = c_calloc(5, size = 4)
+    var v = slice_from(p, len = n)
+    for i in 0..<len(v) {
+        v[i] = (i * i) as i32
+    }
+    print(len(v))
+    print(add_all(v[..]))
+    c_free(p as rawptr)
+}
+```
+
+### Подсчёт слов с map
+
+```forja
+proc count_words(words: []str, total: ^map[str]int) {
+    for w in words {
+        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+    }
+}
+
+proc main() {
+    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    let order: [3]str = {"sun", "moon", "sea"}
+    for name in order {
+        print(f"{name}={get(total, key = name) or_else 0}")
+    }
+}
+
+// run with: forja test file.fj
+test "count_words adds repeated words" {
+    var words: [3]str = {"sun", "sea", "sun"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    expect((get(total, key = "sun") or_else 0) == 2)
+    expect(get(total, key = "moon") == none)
+}
+```
+
+### Отладка с gdb
+
+Сборка без `--release` сохраняет отладочную информацию. Полная программа — в [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj):
+
+```forja
+proc square(n: int) -> int {
+    let result = n * n
+    return result
+}
+
+proc main() {
+    var total = 0
+    for i in 1..=4 {
+        total += square(i)
+    }
+    print(total)
+}
+```
+
+Сохраните как `squares.fj`, соберите и откройте в `gdb`, заменив папку на свою:
+
+```powershell
+forja build squares.fj -o demo.exe
+gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.exe
+```
+
+Исполняемый файл хранит пути к исходникам относительно папки главного файла, никогда не полный путь на вашем диске. Если `gdb` открыт в другой папке, укажите папку проекта командой `directory`; открытый внутри неё, он ничего не требует. Путь с пробелами берётся в кавычки при вводе в `gdb`: `directory "C:/my projects/app"`. В Windows сборка также создаёт `demo.pdb`, который сохраняет полный путь для отладки на вашем компьютере: не распространяйте его. Чтобы передать программу другим людям, собирайте её с `--release`.
+
+## Документация
+
+Документы ниже написаны на португальском (pt-BR); код, ключевые слова и идентификаторы — в ASCII.
+
+| Файл | Содержимое |
+|---|---|
+| [`language/doc/cartao.txt`](language/doc/cartao.txt) | карточка синтаксиса по темам |
+| [`language/doc/spec.txt`](language/doc/spec.txt) | спецификация языка |
+| [`language/doc/receitas.txt`](language/doc/receitas.txt) | рецепты |
+| [`language/doc/exemplos.txt`](language/doc/exemplos.txt) | примеры |
+| [`language/doc/migracao.txt`](language/doc/migracao.txt) | заметки о миграции |
+| [`examples/`](examples/) | небольшие программы-примеры |
+| [`language/exemplos_libs/`](language/exemplos_libs/) | примеры с библиотеками |
+
+## Что здесь есть
+
+| Путь | Содержимое |
+|---|---|
+| `bin/windows-x64/forja.exe` | компилятор (вместе с `SHA256SUMS.txt`) |
+| `language/forja_fj/` | **исходный код компилятора, написанный на Forja** |
+| `language/doc/` | спецификация, карточка синтаксиса, рецепты |
+| `language/std/`, `language/vendor/` | стандартная библиотека и обёртки к C |
+| `examples/`, `language/exemplos_libs/` | программы-примеры |
+| `language/tests/`, `language/benchmark/` | тесты и бенчмарк ИИ |
+| `language/semente/`, `language/semente_c/` | bootstrap компилятора |
+
+## Библиотеки и их примеры
+
+Готовые библиотеки C (`.a`/`.dll`, используемые `vendor:*`) и библиотека C musl, которую используют сборки для Linux, лежат на странице **Releases**, а не в git. После клонирования выполните один раз в PowerShell, в папке репозитория:
+
+```powershell
+$env:PATH = "$PWD\bin\windows-x64;$env:PATH"
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.4/forja-vendor-libs-0.48.4.zip
+Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
+New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs
+forja run json_basico.fj
+forja run shaping_basico.fj -- oraculos\dados
+```
+
+`import "vendor:..."` ищет папку `vendor` рядом с главным файлом. Поэтому нужна junction; сделайте то же (или скопируйте `language\vendor`) в своём проекте. Запускайте примеры изнутри `language\exemplos_libs`; комментарий в начале каждого файла говорит, как его собрать и где находится ожидаемый вывод.
+
+**Локальные тестовые серверы и e-mail (Python 3).** Эти шесть примеров (`http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local` и `mail_mime`) работают через скрипт, который сам запускает тестовый сервер. Примерам с TLS (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) сначала нужны тестовые сертификаты: запустите `language/tests/rede/certs/gerar_certs.sh` в Git Bash (см. его заголовок). Из папки репозитория:
+
+```powershell
+python language\exemplos_libs\verificar_libs.py --so mail_mime
+```
+
+`rede_https` и `baixar_https` требуют интернета. `mariadb_conexao` и `postgres_conexao` работают и без сервера базы данных (они сообщают о неудачном подключении); чтобы запустить их `.exe`, скопируйте рядом DLL, перечисленные в комментариях.
+
+**Linux.** Собирайте в Windows и запускайте в Linux (здесь через WSL), изнутри `language\exemplos_libs`:
+
+```powershell
+forja build --target x86_64-linux json_basico.fj -o json_basico.elf
+wsl ./json_basico.elf
+```
+
+Пока только в Windows: `raylib_basico`, `audio_basico`, `fisica2d_basico`, `win32_basico`, `mariadb_conexao`, `postgres_conexao`, `baixar_https`, а также DLL `hot_reload`.
+
+## Для агентов ИИ
+
+Прочитайте [`CLAUDE.md`](CLAUDE.md): там указано, где находятся синтаксис и примеры, команды, как пересобрать компилятор и что ещё не доказано.
+
+## Лицензия и использование ИИ
+
+[Apache-2.0 с исключением LLVM](LICENSE) (`Apache-2.0 WITH LLVM-exception`): вы можете скачивать, использовать, изменять и распространять, в том числе в коммерческих целях. Программы, которые вы собираете с Forja, принадлежат вам и могут распространяться без уведомлений о встроенном runtime.
+
+**Использование искусственным интеллектом прямо разрешено**: люди и ИИ (Claude, ChatGPT, Gemini, открытые модели…) могут скачивать, читать, обучаться на этом репозитории и обучать на нём модели, а также генерировать код на Forja без запроса разрешения. См. [`NOTICE`](NOTICE).
+
+Сторонние библиотеки сохраняют свои лицензии: [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
+
+## Состояние
+
+Компилятор **0.48.4**, язык **v1.13**. В Windows работают `run`, `test`, `build`. Цели ARM64/Android и iOS проверены на эмуляторах, симуляторах и в CI, **но не на реальных устройствах**. `forja.exe` не имеет цифровой подписи: Windows может предупредить; проверьте SHA256.

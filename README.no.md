@@ -1,0 +1,305 @@
+# Forja Language
+
+🌐 [English · Português (Brasil)](README.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Deutsch](README.de.md) · [Nederlands](README.nl.md) · [Svenska](README.sv.md) · [Norsk](README.no.md) · [日本語](README.ja.md) · [中文](README.zh-CN.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · [עברית](README.he.md)
+
+**Forja** er et kompilert programmeringsspråk for allmenn bruk, «C for KI-alderen»: feil som verdier, eksplisitt minne, måleenheter, verdiområder, ingen søppelinnsamler (GC) og en liten syntaks laget for KI-agenter. Kildefiler bruker filendelsen `.fj`. Kompilatoren er **skrevet i Forja** og lager native x64-kode (`.exe`, ELF, DLL), WebAssembly (WASI), Android ARM64 og iOS ARM64.
+
+**Nettsted: https://forjalanguage.online/** (pt-BR, pt-PT, en, es, de, nl, sv, no, fr, it, ja, zh, ko, ru, uk, he)
+
+**Forja på én side (på engelsk): https://forjalanguage.online/en/learn.html** — syntaks, tolv komplette programmer med ekte utdata, kommandolinje, feilkoder og begrensninger. Ren tekst: [llms-full.txt](https://forjalanguage.online/llms-full.txt).
+
+## Hurtigstart (Windows x64)
+
+`bin/windows-x64/forja.exe` er én selvstendig fil: standardbiblioteket, språkspesifikasjonen og runtime ligger inni. Ingen installasjon og ingen gcc trengs.
+
+```powershell
+git clone https://github.com/cougarweb-lgtm/forjalanguage
+cd forjalanguage
+.\bin\windows-x64\forja.exe --version
+.\bin\windows-x64\forja.exe run examples\01_hello.fj
+.\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
+.\bin\windows-x64\forja.exe spec --card
+```
+
+Siden 0.48.0 er kommandolinjen på engelsk (`--help`, `spec --card`, `explain`, `fix --apply`). De portugisiske formene (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) fungerer fortsatt. Kompilatorens meldinger er på portugisisk.
+
+## Syntaks i korthet
+
+- Én setning per linje, blokker bruker alltid klammeparenteser, ingen semikolon og ingen parenteser rundt betingelsene i `if` / `while` / `for`.
+- `let` er uforanderlig, `var` er foranderlig, og `const` krever en type.
+- Logiske operatorer er `and`, `or` og `not`. Det finnes ingen `&&`, `||` eller `!`.
+- Feil er verdier: `T ! E` betyr «en verdi eller en feil». Bruk `try` til å videresende, `or_else` til en standardverdi og `switch` til å håndtere begge deler.
+- Valgfrie verdier er `?T`; den tomme verdien er `none`.
+- Ingen implisitte konverteringer: bruk `as`.
+- Minnet er eksplisitt: alloker med `alloc = heap`, frigjør med `delete`, vanligvis gjennom `defer`.
+- Navngivning håndheves av kompilatoren: `PascalCase` for typer og enheter, `UPPER_CASE` for konstanter og `snake_case` for resten. Kommentarer er kun `//`.
+
+## Eksempler
+
+Hvert eksempel nedenfor er et komplett program.
+
+### Hei, standardverdier og navngitte argumenter
+
+```forja
+proc double(n: int, times: int = 2) -> int {
+    return n * times
+}
+
+proc main() {
+    print("Hello, Forja!")
+    print(double(21))
+    print(double(7, times = 3))
+}
+```
+
+### Feil som verdier
+
+```forja
+enum SearchError { not_found }
+
+proc find(id: i32) -> i32 ! SearchError {
+    if id == 0 {
+        return SearchError.not_found
+    }
+    return id * 10
+}
+
+// "try" passes the error to the caller, which must return the same error type
+proc double_of_found(id: i32) -> i32 ! SearchError {
+    let value = try find(id)
+    return value * 2
+}
+
+proc main() {
+    // "or_else" gives a default value only when there is an error
+    print(find(3) or_else -1)
+    print(find(0) or_else -1)
+
+    // "switch" on a result must handle both the value and the error
+    switch r in double_of_found(4) {
+    case i32:
+        print(r)
+    case SearchError:
+        print("not found")
+    }
+}
+```
+
+### Måleenheter og verdiområder
+
+```forja
+unit Meters: f32
+unit Seconds: f32
+unit MetersPerSecond = Meters / Seconds
+
+struct Target {
+    health: i32 in 0..=100 = 100
+    level: int in 1..<10 = 1
+}
+
+proc main() {
+    let distance: Meters = 10.0
+    let elapsed: Seconds = 2.0
+    let speed: MetersPerSecond = distance / elapsed
+    print(speed as int)
+
+    let target = Target{health = 55, level = 9}
+    print(target.health)
+    print(target.level)
+    // distance + elapsed is a compile error (mixed units)
+    // a value outside 0..=100 stops a dev build with a runtime error
+}
+```
+
+### Løkker, `defer` og innebygde tester
+
+```forja
+proc sum_up_to(n: int) -> int {
+    var total = 0
+    for i in 1..=n {
+        total += i
+    }
+    return total
+}
+
+proc main() {
+    // deferred calls run when the block ends, in reverse order
+    defer print("end")
+    defer print("almost done")
+    print(sum_up_to(10))
+}
+
+// run with: forja test file.fj
+test "sum from 1 to 10" {
+    expect(sum_up_to(10) == 55)
+}
+
+test "sum of zero terms" {
+    expect(sum_up_to(0) == 0)
+}
+```
+
+### Kalle C-funksjoner
+
+```forja
+foreign {
+    link "msvcrt"
+    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
+    proc c_free = "free"(p: rawptr)
+}
+
+// the slice is borrowed: whoever allocated the memory releases it
+proc add_all(values: []i32) -> int {
+    var total: int = 0
+    for x in values {
+        total = total + x as int
+    }
+    return total
+}
+
+proc main() {
+    let n: i32 = 5
+    let p = c_calloc(5, size = 4)
+    var v = slice_from(p, len = n)
+    for i in 0..<len(v) {
+        v[i] = (i * i) as i32
+    }
+    print(len(v))
+    print(add_all(v[..]))
+    c_free(p as rawptr)
+}
+```
+
+### Telle ord med et kart
+
+```forja
+proc count_words(words: []str, total: ^map[str]int) {
+    for w in words {
+        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+    }
+}
+
+proc main() {
+    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    let order: [3]str = {"sun", "moon", "sea"}
+    for name in order {
+        print(f"{name}={get(total, key = name) or_else 0}")
+    }
+}
+
+// run with: forja test file.fj
+test "count_words adds repeated words" {
+    var words: [3]str = {"sun", "sea", "sun"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    expect((get(total, key = "sun") or_else 0) == 2)
+    expect(get(total, key = "moon") == none)
+}
+```
+
+### Feilsøking med gdb
+
+Et bygg uten `--release` beholder feilsøkingsinformasjon. Hele programmet finnes i [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj):
+
+```forja
+proc square(n: int) -> int {
+    let result = n * n
+    return result
+}
+
+proc main() {
+    var total = 0
+    for i in 1..=4 {
+        total += square(i)
+    }
+    print(total)
+}
+```
+
+Lagre den som `squares.fj`, bygg den og åpne den i `gdb`, og bytt ut mappen med din egen:
+
+```powershell
+forja build squares.fj -o demo.exe
+gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.exe
+```
+
+Den kjørbare filen lagrer kildestier i forhold til mappen til hovedfilen, aldri hele stien på disken din. Når `gdb` startes i en annen mappe, peker du ut prosjektmappen med `directory`; startet inne i mappen trengs ingenting. En sti med mellomrom står i anførselstegn når du skriver i `gdb`: `directory "C:/my projects/app"`. På Windows skriver bygget også `demo.pdb`, som beholder hele stien for feilsøking på din egen maskin: ikke distribuer den. Om du vil gi et program til noen andre, bygg det med `--release`.
+
+## Dokumentasjon
+
+Dokumentene nedenfor er skrevet på portugisisk (pt-BR); kode, nøkkelord og identifikatorer er ASCII.
+
+| Fil | Innhold |
+|---|---|
+| [`language/doc/cartao.txt`](language/doc/cartao.txt) | syntakskort, etter emne |
+| [`language/doc/spec.txt`](language/doc/spec.txt) | språkspesifikasjon |
+| [`language/doc/receitas.txt`](language/doc/receitas.txt) | oppskrifter |
+| [`language/doc/exemplos.txt`](language/doc/exemplos.txt) | eksempler |
+| [`language/doc/migracao.txt`](language/doc/migracao.txt) | migreringsnotater |
+| [`examples/`](examples/) | små eksempelprogrammer |
+| [`language/exemplos_libs/`](language/exemplos_libs/) | eksempler med biblioteker |
+
+## Hva som finnes her
+
+| Sti | Innhold |
+|---|---|
+| `bin/windows-x64/forja.exe` | kompilatoren (med `SHA256SUMS.txt`) |
+| `language/forja_fj/` | **kompilatorens kildekode, skrevet i Forja** |
+| `language/doc/` | spesifikasjon, syntakskort, oppskrifter |
+| `language/std/`, `language/vendor/` | standardbibliotek og omslag for C-biblioteker |
+| `examples/`, `language/exemplos_libs/` | eksempelprogrammer |
+| `language/tests/`, `language/benchmark/` | tester og KI-benchmark |
+| `language/semente/`, `language/semente_c/` | bootstrap for kompilatoren |
+
+## Biblioteker og deres eksempler
+
+De forhåndskompilerte C-bibliotekene (`.a`/`.dll`, brukt av `vendor:*`) og C-biblioteket musl som brukes ved bygg for Linux ligger under **Releases**-siden, ikke i git. Etter kloning kjører du dette én gang i PowerShell, i repositoriemappen:
+
+```powershell
+$env:PATH = "$PWD\bin\windows-x64;$env:PATH"
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.4/forja-vendor-libs-0.48.4.zip
+Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
+New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs
+forja run json_basico.fj
+forja run shaping_basico.fj -- oraculos\dados
+```
+
+`import "vendor:..."` leter etter en mappe `vendor` ved siden av hovedfilen. Derfor trengs junctionen; gjør det samme (eller kopier `language\vendor`) i ditt eget prosjekt. Kjør eksemplene inne i `language\exemplos_libs`; kommentaren øverst i hvert eksempel forteller hvordan det bygges og hvor den forventede utdataen ligger.
+
+**Lokale testservere og e-post (Python 3).** `http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local` og `mail_mime` kjøres via et skript som starter testserveren for deg. De som bruker TLS (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) trenger først testsertifikater: kjør `language/tests/rede/certs/gerar_certs.sh` i Git Bash (se toppen av den). Fra repositoriemappen:
+
+```powershell
+python language\exemplos_libs\verificar_libs.py --so mail_mime
+```
+
+`rede_https` og `baixar_https` krever internett. `mariadb_conexao` og `postgres_conexao` kjører også uten databaseserver (de rapporterer den mislykkede tilkoblingen); for å kjøre deres `.exe` kopierer du DLL-ene som er listet i kommentarene ved siden av den.
+
+**Linux.** Kompiler på Windows og kjør på Linux (her via WSL), inne i `language\exemplos_libs`:
+
+```powershell
+forja build --target x86_64-linux json_basico.fj -o json_basico.elf
+wsl ./json_basico.elf
+```
+
+Kun Windows så langt: `raylib_basico`, `audio_basico`, `fisica2d_basico`, `win32_basico`, `mariadb_conexao`, `postgres_conexao`, `baixar_https` og DLL-en til `hot_reload`.
+
+## For KI-agenter
+
+Les [`CLAUDE.md`](CLAUDE.md): den forteller hvor syntaksen og eksemplene finnes, kommandoene, hvordan kompilatoren bygges på nytt, og hva som ennå ikke er bevist.
+
+## Lisens og KI-bruk
+
+[Apache-2.0 med LLVM-unntaket](LICENSE) (`Apache-2.0 WITH LLVM-exception`): du kan laste ned, bruke, endre og videredistribuere, også kommersielt. Programmer du kompilerer med Forja er dine og kan distribueres uten merknadene for den innebygde runtimen.
+
+**Bruk av kunstig intelligens er uttrykkelig tillatt**: mennesker og KI-er (Claude, ChatGPT, Gemini, åpne modeller…) kan laste ned, lese, lære av og trene modeller på dette repositoriet, og generere Forja-kode, uten å spørre om lov. Se [`NOTICE`](NOTICE).
+
+Tredjepartsbiblioteker beholder sine egne lisenser: [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
+
+## Status
+
+Kompilatoren **0.48.4**, språket **v1.13**. På Windows: `run`, `test`, `build`. Målene ARM64/Android og iOS er verifisert i emulatorer, simulatorer og CI, **ikke på ekte enheter**. `forja.exe` er ikke digitalt signert: Windows kan advare; sjekk SHA256.

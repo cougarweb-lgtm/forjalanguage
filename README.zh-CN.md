@@ -1,0 +1,305 @@
+# Forja Language
+
+🌐 [English · Português (Brasil)](README.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Deutsch](README.de.md) · [Nederlands](README.nl.md) · [Svenska](README.sv.md) · [Norsk](README.no.md) · [日本語](README.ja.md) · [中文](README.zh-CN.md) · [한국어](README.ko.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · [עברית](README.he.md)
+
+**Forja** 是一门通用编译型编程语言，号称“AI 时代的 C”：错误即值、显式内存、度量单位、取值范围、没有垃圾回收器，并拥有专为 AI 智能体设计的小巧语法。源文件使用 `.fj` 扩展名。编译器**用 Forja 编写**，可生成原生 x64 代码（`.exe`、ELF、DLL）、WebAssembly（WASI）、Android ARM64 和 iOS ARM64。
+
+**网站：https://forjalanguage.online/**（pt-BR、pt-PT、en、es、de、nl、sv、no、fr、it、ja、zh、ko、ru、uk、he）
+
+**Forja 单页介绍（英文）：https://forjalanguage.online/en/learn.html**，包含语法、十二个完整的真实输出程序、命令行、错误码和限制。纯文本版本：[llms-full.txt](https://forjalanguage.online/llms-full.txt)。
+
+## 快速开始（Windows x64）
+
+`bin/windows-x64/forja.exe` 是一个独立的单文件：标准库、语言规范和运行时都已内嵌其中。无需安装程序，也无需 gcc。
+
+```powershell
+git clone https://github.com/cougarweb-lgtm/forjalanguage
+cd forjalanguage
+.\bin\windows-x64\forja.exe --version
+.\bin\windows-x64\forja.exe run examples\01_hello.fj
+.\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
+.\bin\windows-x64\forja.exe spec --card
+```
+
+自 0.48.0 起，命令行采用英文（`--help`、`spec --card`、`explain`、`fix --apply`）。葡萄牙语形式（`--ajuda`、`spec --cartao`、`explicar`、`corrigir --aplicar`）仍然有效。编译器消息为葡萄牙语。
+
+## 语法速览
+
+- 每行一条语句，代码块始终使用花括号，不用分号，`if` / `while` / `for` 的条件不加圆括号。
+- `let` 不可变，`var` 可变，`const` 必须带类型。
+- 逻辑运算符为 `and`、`or`、`not`。没有 `&&`、`||` 和 `!`。
+- 错误即值：`T ! E` 表示“一个值或一个错误”。用 `try` 向上传递，用 `or_else` 提供默认值，用 `switch` 同时处理两种情况。
+- 可选值为 `?T`；空值为 `none`。
+- 没有隐式转换：使用 `as`。
+- 内存是显式的：用 `alloc = heap` 分配，用 `delete` 释放，通常配合 `defer` 使用。
+- 命名由编译器强制执行：类型和单位使用 `PascalCase`，常量使用 `UPPER_CASE`，其余使用 `snake_case`。注释只使用 `//`。
+
+## 示例
+
+以下每个示例都是完整程序。
+
+### 问候、默认参数与具名参数
+
+```forja
+proc double(n: int, times: int = 2) -> int {
+    return n * times
+}
+
+proc main() {
+    print("Hello, Forja!")
+    print(double(21))
+    print(double(7, times = 3))
+}
+```
+
+### 错误即值
+
+```forja
+enum SearchError { not_found }
+
+proc find(id: i32) -> i32 ! SearchError {
+    if id == 0 {
+        return SearchError.not_found
+    }
+    return id * 10
+}
+
+// "try" passes the error to the caller, which must return the same error type
+proc double_of_found(id: i32) -> i32 ! SearchError {
+    let value = try find(id)
+    return value * 2
+}
+
+proc main() {
+    // "or_else" gives a default value only when there is an error
+    print(find(3) or_else -1)
+    print(find(0) or_else -1)
+
+    // "switch" on a result must handle both the value and the error
+    switch r in double_of_found(4) {
+    case i32:
+        print(r)
+    case SearchError:
+        print("not found")
+    }
+}
+```
+
+### 度量单位与取值范围
+
+```forja
+unit Meters: f32
+unit Seconds: f32
+unit MetersPerSecond = Meters / Seconds
+
+struct Target {
+    health: i32 in 0..=100 = 100
+    level: int in 1..<10 = 1
+}
+
+proc main() {
+    let distance: Meters = 10.0
+    let elapsed: Seconds = 2.0
+    let speed: MetersPerSecond = distance / elapsed
+    print(speed as int)
+
+    let target = Target{health = 55, level = 9}
+    print(target.health)
+    print(target.level)
+    // distance + elapsed is a compile error (mixed units)
+    // a value outside 0..=100 stops a dev build with a runtime error
+}
+```
+
+### 循环、`defer` 与内置测试
+
+```forja
+proc sum_up_to(n: int) -> int {
+    var total = 0
+    for i in 1..=n {
+        total += i
+    }
+    return total
+}
+
+proc main() {
+    // deferred calls run when the block ends, in reverse order
+    defer print("end")
+    defer print("almost done")
+    print(sum_up_to(10))
+}
+
+// run with: forja test file.fj
+test "sum from 1 to 10" {
+    expect(sum_up_to(10) == 55)
+}
+
+test "sum of zero terms" {
+    expect(sum_up_to(0) == 0)
+}
+```
+
+### 调用 C 函数
+
+```forja
+foreign {
+    link "msvcrt"
+    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
+    proc c_free = "free"(p: rawptr)
+}
+
+// the slice is borrowed: whoever allocated the memory releases it
+proc add_all(values: []i32) -> int {
+    var total: int = 0
+    for x in values {
+        total = total + x as int
+    }
+    return total
+}
+
+proc main() {
+    let n: i32 = 5
+    let p = c_calloc(5, size = 4)
+    var v = slice_from(p, len = n)
+    for i in 0..<len(v) {
+        v[i] = (i * i) as i32
+    }
+    print(len(v))
+    print(add_all(v[..]))
+    c_free(p as rawptr)
+}
+```
+
+### 用映射统计单词
+
+```forja
+proc count_words(words: []str, total: ^map[str]int) {
+    for w in words {
+        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+    }
+}
+
+proc main() {
+    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    let order: [3]str = {"sun", "moon", "sea"}
+    for name in order {
+        print(f"{name}={get(total, key = name) or_else 0}")
+    }
+}
+
+// run with: forja test file.fj
+test "count_words adds repeated words" {
+    var words: [3]str = {"sun", "sea", "sun"}
+    var total = make(map[str]int, alloc = heap)
+    defer delete(total)
+    count_words(words[..], &total)
+    expect((get(total, key = "sun") or_else 0) == 2)
+    expect(get(total, key = "moon") == none)
+}
+```
+
+### 使用 gdb 调试
+
+不带 `--release` 的构建会保留调试信息。完整程序见 [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj)：
+
+```forja
+proc square(n: int) -> int {
+    let result = n * n
+    return result
+}
+
+proc main() {
+    var total = 0
+    for i in 1..=4 {
+        total += square(i)
+    }
+    print(total)
+}
+```
+
+将其保存为 `squares.fj`，然后构建并在 `gdb` 中打开，请把文件夹替换为您自己的：
+
+```powershell
+forja build squares.fj -o demo.exe
+gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.exe
+```
+
+可执行文件中记录的源文件路径相对于主文件所在的文件夹，从不包含您磁盘上的完整路径。如果在其他文件夹中启动 `gdb`，请用 `directory` 指定项目文件夹（在 `gdb` 内输入时，路径含空格需加引号）；在该文件夹内启动则无需任何设置。在 Windows 上，构建还会生成 `demo.pdb`，其中保留完整路径，供您在本机调试使用：请勿分发它。若要把程序交给他人，请使用 `--release` 构建。
+
+## 文档
+
+以下文档以葡萄牙语（pt-BR）撰写；代码、关键字和标识符均为 ASCII。
+
+| 文件 | 内容 |
+|---|---|
+| [`language/doc/cartao.txt`](language/doc/cartao.txt) | 语法卡片（按主题） |
+| [`language/doc/spec.txt`](language/doc/spec.txt) | 语言规范 |
+| [`language/doc/receitas.txt`](language/doc/receitas.txt) | 实用配方 |
+| [`language/doc/exemplos.txt`](language/doc/exemplos.txt) | 示例 |
+| [`language/doc/migracao.txt`](language/doc/migracao.txt) | 迁移说明 |
+| [`examples/`](examples/) | 小型示例程序 |
+| [`language/exemplos_libs/`](language/exemplos_libs/) | 使用库的示例 |
+
+## 目录结构
+
+| 路径 | 内容 |
+|---|---|
+| `bin/windows-x64/forja.exe` | 编译器（附 `SHA256SUMS.txt`） |
+| `language/forja_fj/` | **编译器源码，用 Forja 编写** |
+| `language/doc/` | 规范、语法卡片、实用配方 |
+| `language/std/`, `language/vendor/` | 标准库和 C 库封装 |
+| `examples/`, `language/exemplos_libs/` | 示例程序 |
+| `language/tests/`, `language/benchmark/` | 测试和 AI 基准 |
+| `language/semente/`, `language/semente_c/` | 编译器自举（bootstrap） |
+
+## 库及其示例
+
+预编译的 C 库（`.a`/`.dll`，供 `vendor:*` 使用）以及 Linux 构建所用的 musl C 库位于 **Releases** 页面，而不在 git 中。克隆后，请在仓库文件夹中用 PowerShell 运行一次以下命令：
+
+```powershell
+$env:PATH = "$PWD\bin\windows-x64;$env:PATH"
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.4/forja-vendor-libs-0.48.4.zip
+Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
+New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs
+forja run json_basico.fj
+forja run shaping_basico.fj -- oraculos\dados
+```
+
+`import "vendor:..."` 会在主文件旁边查找 `vendor` 文件夹，因此需要这个连接点（junction）。在您自己的项目中也请照做（或复制 `language\vendor`）。请在 `language\exemplos_libs` 内运行示例；每个示例顶部的注释说明了如何构建，以及预期输出位于何处。
+
+**本地测试服务器与电子邮件（Python 3）。** `http_local`、`https_local`、`smtp_local`、`imap_local`、`pop3_local` 和 `mail_mime` 通过一个脚本运行，该脚本会自动启动测试服务器。使用 TLS 的示例（`https_local`、`smtp_local`、`imap_local`、`pop3_local`）需要先生成测试证书：在 Git Bash 中运行 `language/tests/rede/certs/gerar_certs.sh`（参见其文件头）。在仓库文件夹中执行：
+
+```powershell
+python language\exemplos_libs\verificar_libs.py --so mail_mime
+```
+
+`rede_https` 和 `baixar_https` 需要互联网。`mariadb_conexao` 和 `postgres_conexao` 在没有数据库服务器时也能运行（它们会报告连接失败）；要运行它们的 `.exe`，请把注释中列出的 DLL 复制到其旁边。
+
+**Linux。** 在 Windows 上编译，在 Linux 上运行（此处通过 WSL），请在 `language\exemplos_libs` 内执行：
+
+```powershell
+forja build --target x86_64-linux json_basico.fj -o json_basico.elf
+wsl ./json_basico.elf
+```
+
+目前仅限 Windows：`raylib_basico`、`audio_basico`、`fisica2d_basico`、`win32_basico`、`mariadb_conexao`、`postgres_conexao`、`baixar_https`，以及 `hot_reload` 的 DLL。
+
+## 面向 AI 智能体
+
+请阅读 [`CLAUDE.md`](CLAUDE.md)：其中说明了语法和示例的位置、命令、如何重新编译编译器，以及尚未被证明的内容。
+
+## 许可证与 AI 使用
+
+[Apache-2.0 with the LLVM exception](LICENSE)（`Apache-2.0 WITH LLVM-exception`）：您可以下载、使用、修改和再分发，包括用于商业目的。您用 Forja 编译的程序归您所有，可以在不附带嵌入式运行时通知的情况下分发。
+
+**明确允许人工智能使用本项目**：人和 AI（Claude、ChatGPT、Gemini、开放模型……）均可下载、阅读、从中学习，并利用此仓库训练模型，以及生成 Forja 代码，无需事先请求授权。参见 [`NOTICE`](NOTICE)。
+
+第三方库保留其各自的许可证：[`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt)。
+
+## 状态
+
+编译器 **0.48.4**，语言 **v1.13**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。
