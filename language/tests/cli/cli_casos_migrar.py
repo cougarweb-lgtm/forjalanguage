@@ -130,3 +130,29 @@ def CasoMigrarComentarios(Forja, PastaSaidas):
     finally:
         shutil.rmtree(Pasta, ignore_errors=True)
     return Problemas
+
+
+def CasoMigrarEscapeTexto(Forja, PastaSaidas):
+    """F5: barra que nao forma escape valido em texto vira barra dobrada: 1o --aplicar = .novo.fj, check 0, valor impresso igual, 2a passada 0 trocas."""
+    Problemas = []
+    Pasta = Copia("escape_texto")
+    try:
+        Arquivo = Pasta / "escape_texto.fj"
+        Rodada = Rodar(Forja, ["migrar", "--aplicar", str(Arquivo)])
+        Problemas += ConferirExecucao(Rodada, 0)
+        Doc = DocumentoDe(Rodada, Problemas)
+        if Doc is not None and (Doc["total_trocas"] != 2 or Doc["arquivos_alterados"] != 1):
+            Problemas.append(f"--aplicar: {Doc['total_trocas']} trocas e {Doc['arquivos_alterados']} alterados, esperado 2 e 1")
+        if Arquivo.read_bytes() != (FIXTURES / "escape_texto.novo.fj").read_bytes():
+            Problemas.append("escape_texto.fj migrado difere do .novo.fj")
+        Problemas += [f"check: {P}" for P in ConferirExecucao(Rodar(Forja, ["check", str(Arquivo)]), 0)]
+        Impresso = Rodar(Forja, ["run", str(Arquivo)])
+        Problemas += [f"run: {P}" for P in ConferirExecucao(Impresso, 0)]
+        if Impresso.stdout.replace("\r\n", "\n") != "C:\\pasta\ndir\\qual\n":
+            Problemas.append(f"valor impresso mudou: {Impresso.stdout!r}")
+        Segunda = DocumentoDe(Rodar(Forja, ["migrar", str(Arquivo)]), Problemas)
+        if Segunda is not None and Segunda["total_trocas"] != 0:
+            Problemas.append("a 2a passada achou trocas (nao e idempotente)")
+    finally:
+        shutil.rmtree(Pasta, ignore_errors=True)
+    return Problemas

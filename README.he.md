@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.4/forja-vendor-libs-0.48.4.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -302,4 +302,4 @@ wsl ./json_basico.elf
 
 ## מצב
 
-קומפיילר **0.48.4**, שפה **v1.13**. ב-Windows: `run`, `test`, `build`. היעדים ARM64/Android ו-iOS הוכחו באמולטורים, בסימולטורים וב-CI, **לא על מכשירים אמיתיים**. `forja.exe` אינו חתום דיגיטלית: Windows עשוי להציג אזהרה; בדקו את ה-SHA256.
+קומפיילר **0.49.0**, שפה **v1.14**. ב-Windows: `run`, `test`, `build`. היעדים ARM64/Android ו-iOS הוכחו באמולטורים, בסימולטורים וב-CI, **לא על מכשירים אמיתיים**. `forja.exe` אינו חתום דיגיטלית: Windows עשוי להציג אזהרה; בדקו את ה-SHA256.

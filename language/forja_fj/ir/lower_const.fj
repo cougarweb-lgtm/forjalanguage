@@ -259,7 +259,7 @@ test "fim_do_prefixo_numerico_limita_o_literal" {
 proc dobrar_literal_real(c: ^LowerCtx, e: ^frontend.Expr, saida: ^Valor) -> bool {
     let tipo: u32 = tipo_anotado(e)
     let fonte: ^common.Fonte = (c.sem as ^semantic.Semantica).fonte as ^common.Fonte
-    let texto: str = from_bytes(fonte.texto[(e.pos_op as int)..<fim_do_prefixo_numerico(fonte.texto[..], e.pos_op as int)], alloc = heap)
+    let texto: str = common.c2f_texto_sem_sublinhado(fonte.texto[(e.pos_op as int)..<fim_do_prefixo_numerico(fonte.texto[..], e.pos_op as int)])
     defer delete(texto)
     var fim: int = 0
     var v: f64 = common.c2f_strtod(texto, &fim)
@@ -639,6 +639,59 @@ proc dobrar_logico(op: u8, a: Valor, b: Valor) -> Valor {
     return lw_valor_bool(tern_1 != 0)
 }
 
+// F8 (0.49.0): texto constante igual? compara o conteudo (o id e o nome internado no interner da semantica)
+proc texto_constante_igual(c: ^LowerCtx, a: Valor, b: Valor) -> bool {
+    let nomes: []common.Interner = (c.sem as ^semantic.Semantica).nomes or_else {}
+    return common.interner_texto(&nomes[0], a.id) == common.interner_texto(&nomes[0], b.id)
+}
+
+// F8 (0.49.0): condicao so de texto constante (==/!= entre const str e literal, combinados com and/or/not) dobra no lowering; devolve true e o valor em vivo
+pub proc se_condicao_constante(c: ^LowerCtx, e: ?^frontend.Expr, vivo: ^bool) -> bool {
+    let ex: ^frontend.Expr = e as ^frontend.Expr
+    if ex.tipo_no == (frontend.EX_UNARIO as u8) {
+        var interna: bool = false
+        if (ex.op != (frontend.OP_NAO as u8)) or (not se_condicao_constante(c, ex.a, &interna)) {
+            return false
+        }
+        vivo^ = not interna
+        return true
+    }
+    if ex.tipo_no != (frontend.EX_BINARIO as u8) {
+        return false
+    }
+    if (ex.op == (frontend.OP_E as u8)) or (ex.op == (frontend.OP_OU as u8)) {
+        var esq: bool = false
+        var dir: bool = false
+        if (not se_condicao_constante(c, ex.a, &esq)) or (not se_condicao_constante(c, ex.b, &dir)) {
+            return false
+        }
+        if ex.op == (frontend.OP_E as u8) {
+            vivo^ = esq and dir
+        } else {
+            vivo^ = esq or dir
+        }
+        return true
+    }
+    if (ex.op != (frontend.OP_IGUAL as u8)) and (ex.op != (frontend.OP_DIFERENTE as u8)) {
+        return false
+    }
+    var x: Valor = Valor{}
+    var y: Valor = Valor{}
+    if (not dobrar_no(c, ex.a, &x)) or (not dobrar_no(c, ex.b, &y)) {
+        return false
+    }
+    if (x.tipo_no != (V_TEXTO as u8)) or (y.tipo_no != (V_TEXTO as u8)) {
+        return false
+    }
+    let igual: bool = texto_constante_igual(c, x, y)
+    if ex.op == (frontend.OP_IGUAL as u8) {
+        vivo^ = igual
+    } else {
+        vivo^ = not igual
+    }
+    return true
+}
+
 // C: ir/lower_const.c:313
 proc dobrar_binario(c: ^LowerCtx, e: ^frontend.Expr, saida: ^Valor) -> bool {
     var a: Valor = Valor{}
@@ -718,6 +771,19 @@ proc dobrar_conversao(c: ^LowerCtx, e: ^frontend.Expr, saida: ^Valor) -> bool {
     var real: f64 = 0.0
     if not dobrar_no(c, e.a, &a) {
         return false
+    }
+    if (semantic.tipo_classe_de(&(c.sem as ^semantic.Semantica).tipos, alvo) == semantic.TC_ENUM) and (a.tipo_no == (V_INT as u8)) { // F7 0.49.0 (D1)
+        conferir_enum_constante(c, e, a.inteiro)
+        let posicao: i64 = posicao_do_valor(c, alvo, a.inteiro)
+        if posicao < 0 {
+            return false
+        }
+        saida^ = lw_valor_int(posicao, alvo) // V_INT de enum = posicao do membro (o BIR grava o valor declarado)
+        return true
+    }
+    if (semantic.tipo_classe_de(&(c.sem as ^semantic.Semantica).tipos, a.tipo) == semantic.TC_ENUM) and (a.tipo_no == (V_INT as u8)) {
+        a.inteiro = valor_do_membro_enum(decl_do_enum(c, a.tipo), a.inteiro as u32) // F7: posicao -> valor do membro
+        a.tipo = semantic.TIPO_INT as u32
     }
     if semantic.tipo_eh_inteiro(alvo) {
         var cabe: bool = false

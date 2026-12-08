@@ -11,8 +11,8 @@ Regras:
   - nm -u do rt_perfil.o: so os 5 imports de kernel32 que ja estao na tabela fixa do ligador, forja_perfil_tabela, forja_rt_ao_sair, rt_multithread e sys_*; objdump -p: so KERNEL32.dll.
   - --linux compila tambem a variante Linux (as flags do FLAGS_RTL) e confere o nm -u (sem __imp_, so sys_*, forja_*, rt_multithread).
 
-Versao: 0.1.7
-Changelog: 0.1.9 - corte 0.29.0: otherData.forja esperado passa a 0.29.0. 0.1.8 - corte 0.28.0: otherData.forja esperado passa a 0.28.0. 0.1.7 - corte 0.27.0: otherData.forja esperado passa a 0.27.0. 0.1.6 - corte 0.26.0: otherData.forja esperado passa a 0.26.0. 0.1.5 - corte 0.25.1: otherData.forja esperado passa a 0.25.1. 0.1.4 - corte 0.25.0: otherData.forja esperado passa a 0.25.0. 0.1.3 - PREPARO (0.24.1): otherData.forja esperado passa a 0.24.1. 0.1.2 - corte 0.24.0 do G3: otherData.forja esperado passa a 0.24.0. 0.1.1 - portao LG do G3: o campo otherData.forja esperado passa a 0.23.0. 0.1.0 - M8 P1: primeira versao.
+Versao: 0.1.8
+Changelog: 0.1.8 - corte 0.49.0: otherData.forja esperado passa a 0.49.0 (o 0.47.0 e o 0.48.x ficaram com 0.46.0). 0.1.7 - corte 0.29.0: otherData.forja esperado passa a 0.29.0. 0.1.8 - corte 0.28.0: otherData.forja esperado passa a 0.28.0. 0.1.7 - corte 0.27.0: otherData.forja esperado passa a 0.27.0. 0.1.6 - corte 0.26.0: otherData.forja esperado passa a 0.26.0. 0.1.5 - corte 0.25.1: otherData.forja esperado passa a 0.25.1. 0.1.4 - corte 0.25.0: otherData.forja esperado passa a 0.25.0. 0.1.3 - PREPARO (0.24.1): otherData.forja esperado passa a 0.24.1. 0.1.2 - corte 0.24.0 do G3: otherData.forja esperado passa a 0.24.0. 0.1.1 - portao LG do G3: o campo otherData.forja esperado passa a 0.23.0. 0.1.0 - M8 P1: primeira versao.
 Verificacao: python -I verificar_rt_perfil.py
 """
 
@@ -121,7 +121,7 @@ def LerTrace(Base):
         Dados = json.load(Arquivo)
     Bruto = Caminho.read_text(encoding="utf-8")
     Outros = Dados["otherData"]
-    if Dados["displayTimeUnit"] != "ns" or Outros["forja"] != "0.46.0":
+    if Dados["displayTimeUnit"] != "ns" or Outros["forja"] != "0.49.0":
         raise ErroVerificacao(f"{Caminho.name}: displayTimeUnit/forja inesperados: {Dados['displayTimeUnit']} {Outros['forja']}")
     if Outros["eventos"] != len(Dados["traceEvents"]):
         raise ErroVerificacao(f"{Caminho.name}: otherData.eventos {Outros['eventos']} != {len(Dados['traceEvents'])}")

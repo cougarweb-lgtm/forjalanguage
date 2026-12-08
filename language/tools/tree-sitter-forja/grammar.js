@@ -336,7 +336,7 @@ module.exports = grammar({
     ),
 
     assignment_statement: ($) => seq(
-      field('target', $._expr), field('operator', choice('=', '+=', '-=')), field('value', $._expr), $._nl,
+      field('target', $._expr), field('operator', choice('=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=', '>>=')), field('value', $._expr), $._nl,
     ),
 
     expression_statement: ($) => seq($._expr, $._nl),
@@ -370,7 +370,7 @@ module.exports = grammar({
     ),
 
     case_clause: ($) => seq(
-      choice(seq('case', field('target', $._case_target)), 'default'), ':',
+      choice(seq('case', field('target', $._case_target), repeat(seq(',', field('target', $._case_target)))), 'default'), ':',
       optional($._nl), repeat($._statement),
     ),
 

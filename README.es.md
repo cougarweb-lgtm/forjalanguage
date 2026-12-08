@@ -261,7 +261,7 @@ Las bibliotecas C precompiladas (`.a`/`.dll`, usadas por `vendor:*`) y la biblio
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.4/forja-vendor-libs-0.48.4.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -302,4 +302,4 @@ Las bibliotecas de terceros mantienen sus propias licencias: [`THIRD_PARTY_NOTIC
 
 ## Estado
 
-Compilador **0.48.4**, lenguaje **v1.13**. En Windows: `run`, `test`, `build`. Los objetivos ARM64/Android e iOS se probaron en emuladores, simuladores y CI, **no en dispositivos reales**. `forja.exe` no está firmado digitalmente: Windows puede avisar; verifica el SHA256.
+Compilador **0.49.0**, lenguaje **v1.14**. En Windows: `run`, `test`, `build`. Los objetivos ARM64/Android e iOS se probaron en emuladores, simuladores y CI, **no en dispositivos reales**. `forja.exe` no está firmado digitalmente: Windows puede avisar; verifica el SHA256.

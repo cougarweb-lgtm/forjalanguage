@@ -4,9 +4,10 @@
 #   (2) CFG por funcao e redutibilidade (dominadores + DFS).
 # Com --ponto-corte <passe> (so release) mede a secao "== passe <passe>" do dump
 # --debug-code passes (<exe>.debug.txt) em vez da BIR final; ex.: layout = BIR antes de alocador/isel.
-# Versao: 1.1.0
+# Versao: 1.1.1
 # Depende de: so a biblioteca padrao (Python 3.12+, por Path.is_junction).
 # Changelog:
+#   1.1.1 (2026-12-08): cabecalho do corte 0.49.0 (sem mudanca de codigo).
 #   1.1.0 (2026-11-20): --ponto-corte <passe> mede o CFG e o censo na secao do passe do dump --debug-code passes; selftest com dump de 2 passes.
 #   1.0.2 (2026-11-20): --grupo resolve o caminho para absoluto (o build roda com cwd na pasta temporaria).
 #   1.0.1 (2026-11-20): caixa CamelCase em todos os nomes locais e parametros (PY-R01).

@@ -146,7 +146,7 @@ def MontarSuites(Forja):
     return [
         Suite("teste_common", [ArqCompilador("teste_common.exe")], re.compile(r"\d+ verificacoes")),
         Suite("teste_nativo", [ArqCompilador("teste_nativo.exe")], re.compile(r"\d+ verificacoes")),
-        Suite("sintaxe", [Py, "-I", ArqTestes("sintaxe", "verificar_sintaxe.py")], re.compile(r"\d+/\d+ casos de sintaxe")),
+        Suite("sintaxe", [Py, "-I", ArqTestes("sintaxe", "verificar_sintaxe.py"), "--forja", Forja], re.compile(r"\d+/\d+ casos de sintaxe")),
         Suite("semantica", [Py, "-I", ArqTestes("semantica", "verificar_semantica.py"), "--forja", Forja], re.compile(r"\d+/\d+ casos de regressao")),
         Suite("rodar_suite", [Py, "-I", ArqTestes("rodar_suite.py"), "--compilador", Forja, "--corpus", ArqTestes("dourado")], re.compile(r"PASSOU \d+/\d+")),
         Suite("lowering", [Py, "-I", ArqTestes("lowering", "verificar_lowering.py"), "--forja", Forja], re.compile(r"\d+/\d+ casos de lowering")),

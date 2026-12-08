@@ -9,8 +9,8 @@ novo sem doc reprova sozinho. A citacao conta como palavra inteira (`sort` nao c
 Uso: python -I tests\\doc\\verificar_cobertura_doc.py --forja C:/Users/USUARIO/Documents/TEMPO/DESENVOLVIMENTO/FORJA/language/compiler/forja.exe
      python -I tests\\doc\\verificar_cobertura_doc.py --selftest
 Saida: uma linha por falta ("FALTA modulo std:x" / "FALTA embutido x" / "FALTA operador x" / "FALTA opcao --x") e "verificar_cobertura_doc: N falha(s)"; exit 0 so com N = 0.
-Versao: 1.2.0
-Changelog: 1.2.0 - 0.48.0: a doc mostra a linha de comando em ingles; cada opcao com apelido ingles (cli_ingles.fj) e cobrada nessa forma.
+Versao: 1.3.0
+Changelog: 1.3.0 - 0.49.0 F9a: LEXEMAS ganha as 8 atribuicoes compostas (TK_STAREQ..TK_SHREQ, ids 82..89 de token.fj; o token.h congelado nao as tem, o mapa e para quando entrarem no lexer C ou no conferidor). 1.2.0 - 0.48.0: a doc mostra a linha de comando em ingles; cada opcao com apelido ingles (cli_ingles.fj) e cobrada nessa forma.
            1.1.0 - O0 P6: cobertura de operadores (token.h) e de opcoes (opcoes.c) na spec + cartao; o selftest ganha os casos.
            1.0.0 - P2b (Ryu, 16/11/2026): primeira versao.
 Verificacao: python -I tests\\doc\\verificar_cobertura_doc.py --selftest
@@ -33,7 +33,9 @@ MINIMO_APELIDOS = 30  # a FLAGS_CLI tem 40; abaixo disto o parser do cli_ingles.
 LEXEMAS = {"TK_PLUS": "+", "TK_MINUS": "-", "TK_STAR": "*", "TK_SLASH": "/", "TK_PERCENT": "%", "TK_EQ": "==", "TK_NE": "!=",
            "TK_LT": "<", "TK_LE": "<=", "TK_GT": ">", "TK_GE": ">=", "TK_PLUSEQ": "+=", "TK_MINUSEQ": "-=", "TK_ARROW": "->",
            "TK_DOTDOT": "..", "TK_DOTDOTLT": "..<", "TK_DOTDOTEQ": "..=", "TK_DOT": ".", "TK_CARET": "^", "TK_AMP": "&",
-           "TK_BANG": "!", "TK_PIPE": "|", "TK_TIL": "~", "TK_SHL": "<<", "TK_SHR": ">>", "TK_INTERROGA": "?", "TK_HASH": "#"}
+           "TK_BANG": "!", "TK_PIPE": "|", "TK_TIL": "~", "TK_SHL": "<<", "TK_SHR": ">>", "TK_INTERROGA": "?", "TK_HASH": "#",
+           "TK_STAREQ": "*=", "TK_SLASHEQ": "/=", "TK_PERCENTEQ": "%=", "TK_AMPEQ": "&=", "TK_PIPEEQ": "|=", "TK_TILEQ": "~=",
+           "TK_SHLEQ": "<<=", "TK_SHREQ": ">>="}
 IGNORADOS = {"TK_EOF", "TK_NL", "TK_IDENT", "TK_INT", "TK_REAL", "TK_TEXTO", "TK_LPAREN", "TK_RPAREN", "TK_LBRACE", "TK_RBRACE",
              "TK_COMMA", "TK_COLON", "TK_ASSIGN", "TK_LCOLCHETE", "TK_RCOLCHETE", "TK_QTD"}
 MINIMO_EMBUTIDOS = 80  # o enum tem mais de 100; abaixo disto o parser do ast.h quebrou

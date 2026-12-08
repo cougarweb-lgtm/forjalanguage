@@ -3,7 +3,8 @@
 Importado pelo motor verificar_cli.py (que monta a lista CASOS na ordem original); as funcoes comuns vem de la.
 
 Versao: 1.5.0
-Changelog: 1.5.0 - 0.21.0 F4 passo 3: CasoForeignLibAusente e CasoForeignSimboloAusente saem do --backend c e conferem o x64 (X0102/X0101 no stdout, stderr vazio; o alvo e a etapa que o x64 traz nao se conferem mais como ausentes).
+Changelog: 1.6.0 - 0.49.0 F8: +3 casos (CasoForeignLibAusenteSemUso: lib ausente so no ramo morto = ok; CasoForeignPorAlvo: kernel32/libc por os.OS em 4 alvos; CasoOsAlvoConstantes: os.TARGET/ARCH/OS).
+           1.5.0 - 0.21.0 F4 passo 3: CasoForeignLibAusente e CasoForeignSimboloAusente saem do --backend c e conferem o x64 (X0102/X0101 no stdout, stderr vazio; o alvo e a etapa que o x64 traz nao se conferem mais como ausentes).
            1.4.0 - 0.21.0 F3: CasoParidadeB03 roda o md5_paridade com --contra-congelado (so o x64 contra o C congelado); CasoCabecalhoX64IgualAoC e CasoDllFreeLibraryRelataVazamento viram x64 contra valor fixo (esperados\\ffi_cabecalho_<fixture>.h e esperados\\ffi_freelibrary_r0009_err.txt); mesma contagem.
            1.3.0 - IA1-b03: CasoForeignLibAusente e CasoForeignSimboloAusente esperam X0102/X0101 no stdout do backend C (a conferencia de 'link' roda antes do gcc, sem alvo/etapa, stderr vazio); +1 caso (CasoParidadeB03: M-D5).
            1.2.0 - M4 P25b: CasoForeignLibAusente e CasoForeignSimboloAusente levam --backend c explicito (B0004 e do ld; o padrao do dev passou a ser x64) e +2 casos x64 das mesmas fixtures (X0102 e X0101).
@@ -354,6 +355,48 @@ def CasoForeignSimboloAusenteX64(Forja, PastaSaidas):
     Problemas = ConferirExecucao(Rodada, 1)
     if Dados is None or Dados.get("codigo") != "X0101" or Dados.get("simbolo") != "funcao_que_nao_existe_v14":
         Problemas.append(f"stdout sem X0101 com o simbolo: {Rodada.stdout.strip()[-200:]!r}")
+    return Problemas
+
+
+def CasoForeignLibAusenteSemUso(Forja, PastaSaidas):
+    """F8 (D3): lib ausente declarada e usada so no ramo morto de os.OS = build ok (exit 0) e o run imprime 7."""
+    Rodada = Rodar(Forja, ["build", "foreign_lib_ausente_sem_uso.fj", "-o", str(PastaSaidas / "ausente_sem_uso.exe")])
+    Problemas = ConferirExecucao(Rodada, 0)
+    if Rodada.stdout.strip():
+        Problemas.append(f"build devia ficar calado: {Rodada.stdout.strip()[-200:]!r}")
+    Rodada = Rodar(Forja, ["run", "foreign_lib_ausente_sem_uso.fj"])
+    Problemas += ConferirExecucao(Rodada, 0, UltimaEsperada="7")
+    return Problemas
+
+
+def CasoForeignPorAlvo(Forja, PastaSaidas):
+    """F8: foreign_por_alvo.fj builda verde em x86_64-windows, x86_64-linux, wasm32-wasip1 e aarch64-linux; no Windows o exe imprime um pid > 0 e no wasm (ramo 0) imprime 0."""
+    Problemas = []
+    for Alvo in ("x86_64-windows", "x86_64-linux", "wasm32-wasip1", "aarch64-linux"):
+        Extensao = ".wasm" if Alvo.startswith("wasm") else ".bin"
+        Saida = PastaSaidas / f"por_alvo_{Alvo}{Extensao}"
+        Rodada = Rodar(Forja, ["build", "--target", Alvo, "foreign_por_alvo.fj", "-o", str(Saida)])
+        Problemas += [f"{Alvo}: {P}" for P in ConferirExecucao(Rodada, 0)]
+    Rodada = Rodar(Forja, ["run", "foreign_por_alvo.fj"])
+    Problemas += ConferirExecucao(Rodada, 0)
+    if not Rodada.stdout.strip().isdigit() or int(Rodada.stdout.strip()) <= 0:
+        Problemas.append(f"windows: pid esperado > 0, saiu {Rodada.stdout.strip()[-80:]!r}")
+    Rodada = Rodar(Forja, ["run", "--target", "wasm32-wasip1", "foreign_por_alvo.fj"])
+    Problemas += ConferirExecucao(Rodada, 0, UltimaEsperada="0")
+    return Problemas
+
+
+def CasoOsAlvoConstantes(Forja, PastaSaidas):
+    """F8: os.TARGET, os.ARCH e os.OS refletem o alvo: windows x86_64-windows/x86_64/windows; wasm wasm32-wasip1/wasm32/wasi."""
+    Problemas = []
+    Rodada = Rodar(Forja, ["run", "os_alvo_constantes.fj"])
+    Problemas += ConferirExecucao(Rodada, 0)
+    if Rodada.stdout.split() != ["x86_64-windows", "x86_64", "windows"]:
+        Problemas.append(f"windows: os.* = {Rodada.stdout.split()!r}")
+    Rodada = Rodar(Forja, ["run", "--target", "wasm32-wasip1", "os_alvo_constantes.fj"])
+    Problemas += ConferirExecucao(Rodada, 0)
+    if Rodada.stdout.split() != ["wasm32-wasip1", "wasm32", "wasi"]:
+        Problemas.append(f"wasm: os.* = {Rodada.stdout.split()!r}")
     return Problemas
 
 

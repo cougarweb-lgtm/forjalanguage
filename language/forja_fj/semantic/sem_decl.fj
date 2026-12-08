@@ -978,19 +978,123 @@ proc guardar_nomes_dos_locais(s: ^Semantica, d: ^frontend.Decl) {
 
 // C: semantic/sem_decl.c:648
 proc termina_em_return(s: ^Semantica, d: ?^frontend.Decl) -> bool {
-    var ultimo: ?^frontend.Stmt = (d as ^frontend.Decl).corpo
     if (not (d as ^frontend.Decl).tem_retorno) or (common.c2f_b2i32(tipo_ref_so_erro(&(d as ^frontend.Decl).retorno)) != 0) {
         return true
     }
-    while (ultimo != none) and ((ultimo as ^frontend.Stmt).prox != none) {
-        ultimo = (ultimo as ^frontend.Stmt).prox
-    }
-    if (ultimo != none) and ((ultimo as ^frontend.Stmt).tipo_no == (frontend.ST_RETURN as u8)) {
+    if bloco_termina((d as ^frontend.Decl).corpo) {
         return true
     }
     let msg_1 = format(f"proc com retorno precisa terminar em return", alloc = heap)
     defer delete(msg_1)
     return sem_erro(s, common.E0302, (d as ^frontend.Decl).pos_fim, msg_1)
+}
+
+// F2 0.49.0: o corpo termina quando o ULTIMO comando nunca cai para o fim do bloco (fluxo por caminho, sem return final).
+pub proc bloco_termina(primeiro: ?^frontend.Stmt) -> bool {
+    var ultimo: ?^frontend.Stmt = primeiro
+    while (ultimo != none) and ((ultimo as ^frontend.Stmt).prox != none) {
+        ultimo = (ultimo as ^frontend.Stmt).prox
+    }
+    if ultimo == none {
+        return false
+    }
+    return comando_termina(ultimo as ^frontend.Stmt)
+}
+
+// F2 0.49.0: return, panic(...), if/else com os dois ramos terminando, switch exaustivo com casos terminando, while true sem break proprio.
+proc comando_termina(st: ^frontend.Stmt) -> bool {
+    let tipo: u8 = st.tipo_no
+    if tipo == (frontend.ST_RETURN as u8) {
+        return true
+    }
+    if tipo == (frontend.ST_CHAMADA as u8) {
+        return chamada_e_panic(st.expr)
+    }
+    if tipo == (frontend.ST_IF as u8) {
+        return if_termina(st)
+    }
+    if tipo == (frontend.ST_SWITCH as u8) {
+        return switch_termina(st)
+    }
+    if tipo == (frontend.ST_WHILE as u8) {
+        return laco_infinito_termina(st)
+    }
+    return false
+}
+
+// F2 0.49.0: panic e embutido (EMB_PANIC); os.exit NAO entra (e chamada de proc comum).
+proc chamada_e_panic(e: ?^frontend.Expr) -> bool {
+    let ex: ^frontend.Expr = e as ^frontend.Expr
+    return (ex.tipo_no == (frontend.EX_CHAMADA as u8)) and (ex.ref == (frontend.REF_EMBUTIDO as u8)) and (ex.ref_id == frontend.EMB_PANIC)
+}
+
+// F2 0.49.0: if so termina com else, e os dois ramos terminam (else if e um if aninhado em senao).
+proc if_termina(st: ^frontend.Stmt) -> bool {
+    if st.senao == none {
+        return false
+    }
+    return bloco_termina(st.corpo) and bloco_termina(st.senao)
+}
+
+// F2 0.49.0: switch termina quando e exaustivo (marcado por sem_switch) e todos os casos (default incluso) terminam.
+proc switch_termina(st: ^frontend.Stmt) -> bool {
+    if not st.exaustivo {
+        return false
+    }
+    let casos: []frontend.Caso = st.casos or_else {}
+    for i in 0..<st.ncasos {
+        if not bloco_termina(casos[i].corpo) {
+            return false
+        }
+    }
+    return true
+}
+
+// F2 0.49.0: so `while true` (literal bool 1) sem break que saia DELE; break de laco interno nao conta.
+proc laco_infinito_termina(st: ^frontend.Stmt) -> bool {
+    let cond: ^frontend.Expr = st.expr as ^frontend.Expr
+    if (cond.tipo_no != (frontend.EX_BOOL as u8)) or (cond.op != 1) {
+        return false
+    }
+    return not tem_break_do_laco(st.corpo)
+}
+
+// F2 0.49.0: procura break que saia do laco: entra em if e switch (o switch nao e laco), para em while/for (o break deles e interno).
+proc tem_break_do_laco(primeiro: ?^frontend.Stmt) -> bool {
+    var st: ?^frontend.Stmt = primeiro
+    while st != none {
+        if sai_do_laco(st as ^frontend.Stmt) {
+            return true
+        }
+        st = (st as ^frontend.Stmt).prox
+    }
+    return false
+}
+
+// F2 0.49.0: um comando sai do laco externo se for break ou se um break estiver dentro de if/switch dele.
+proc sai_do_laco(st: ^frontend.Stmt) -> bool {
+    let tipo: u8 = st.tipo_no
+    if tipo == (frontend.ST_BREAK as u8) {
+        return true
+    }
+    if tipo == (frontend.ST_IF as u8) {
+        return tem_break_do_laco(st.corpo) or tem_break_do_laco(st.senao)
+    }
+    if tipo == (frontend.ST_SWITCH as u8) {
+        return casos_tem_break(st)
+    }
+    return false
+}
+
+// F2 0.49.0: algum caso do switch contem break que sai do laco externo.
+proc casos_tem_break(st: ^frontend.Stmt) -> bool {
+    let casos: []frontend.Caso = st.casos or_else {}
+    for i in 0..<st.ncasos {
+        if tem_break_do_laco(casos[i].corpo) {
+            return true
+        }
+    }
+    return false
 }
 
 // C: semantic/sem_decl.c:657

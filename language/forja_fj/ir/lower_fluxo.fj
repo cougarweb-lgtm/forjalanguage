@@ -54,11 +54,27 @@ proc lw_stmt_defer(c: ^LowerCtx, s: ?^frontend.Stmt) {
 
 // C: ir/lower_fluxo.c:49
 proc lw_stmt_if(c: ^LowerCtx, s: ^frontend.Stmt) {
+    var vivo: bool = false
+    if se_condicao_constante(c, s.expr, &vivo) {
+        lw_if_constante(c, s, vivo)
+        return
+    }
     let condicao: Valor = lw_expr(c, s.expr)
     let i: ^IrInstr = lw_nova_instr(c, IR_SE, s.pos)
     i.a = condicao
     bloco_em(c, &i.corpo, s.corpo, false)
     bloco_em(c, &i.senao, s.senao, false)
+}
+
+// F8 (0.49.0): if de condicao constante gera so o ramo vivo (o morto nao vira IR nem referencia simbolo); a semantica ja checou os 2 ramos
+proc lw_if_constante(c: ^LowerCtx, s: ^frontend.Stmt, vivo: bool) {
+    let i: ^IrInstr = lw_nova_instr(c, IR_SE, s.pos)
+    i.a = lw_valor_bool(vivo)
+    if vivo {
+        bloco_em(c, &i.corpo, s.corpo, false)
+    } else {
+        bloco_em(c, &i.senao, s.senao, false)
+    }
 }
 
 // C: ir/lower_fluxo.c:59
@@ -185,6 +201,16 @@ proc ligar_caso(origem: ^frontend.Caso, destino: ^IrCaso, classe: i32) {
     }
 }
 
+// F6 0.49.0: os membros extras (enum, `case A.x, A.y:`) viram indices do IrCaso; todos saltam para o mesmo corpo.
+proc lw_membros_extras(c: ^LowerCtx, origem: ^frontend.Caso, destino: ^IrCaso) {
+    let extras: []frontend.Caso = origem.extras or_else {}
+    var l = make([dynamic]i32, alloc = common.arena_mem(c.arena as ^common.Arena), cap = len(extras))
+    for j in 0..<len(extras) {
+        append(&l, item = extras[j].indice_membro)
+    }
+    destino.extras = l[..]
+}
+
 // C: ir/lower_fluxo.c:175
 proc lw_caso(c: ^LowerCtx, origem: ^frontend.Caso, destino: ^IrCaso, valor: Valor) {
     let classe: i32 = semantic.tipo_classe_de(&(c.sem as ^semantic.Semantica).tipos, valor.tipo)
@@ -193,6 +219,9 @@ proc lw_caso(c: ^LowerCtx, origem: ^frontend.Caso, destino: ^IrCaso, valor: Valo
     destino.tipo = origem.tipo
     if not origem.padrao {
         ligar_caso(origem, destino, classe)
+    }
+    if origem.extras != none {
+        lw_membros_extras(c, origem, destino)
     }
     corpo_do_caso(c, origem, destino, valor)
 }

@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.48.4/forja-vendor-libs-0.48.4.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -302,4 +302,4 @@ wsl ./json_basico.elf
 
 ## 상태
 
-컴파일러 **0.48.4**, 언어 **v1.13**. Windows에서는 `run`, `test`, `build`가 동작합니다. ARM64/Android와 iOS 타깃은 에뮬레이터, 시뮬레이터, CI에서 검증되었으며, **실물 기기에서는 검증되지 않았습니다**. `forja.exe`는 디지털 서명이 되어 있지 않으므로 Windows가 경고할 수 있습니다. SHA256을 확인하십시오.
+컴파일러 **0.49.0**, 언어 **v1.14**. Windows에서는 `run`, `test`, `build`가 동작합니다. ARM64/Android와 iOS 타깃은 에뮬레이터, 시뮬레이터, CI에서 검증되었으며, **실물 기기에서는 검증되지 않았습니다**. `forja.exe`는 디지털 서명이 되어 있지 않으므로 Windows가 경고할 수 있습니다. SHA256을 확인하십시오.

@@ -10,7 +10,7 @@ const PARAMS_MAX_CALLBACK: i32 = 16
 // C2F-A0 + C2F-80: COMANDOS[TK_QTD] guarda a tag do despachante (0 = NULL), indexada pelo tipo do token (82 entradas). Preenchidos (indice = tag): 2 TK_IDENT = 8 (por_nome),
 // 7 KW_LET = 1, 8 KW_VAR = 1 (let_var), 20 KW_IF = 2, 22 KW_FOR = 4, 24 KW_WHILE = 3, 25 KW_SWITCH = 10, 28 KW_BREAK = 6, 29 KW_CONTINUE = 6 (sem_argumentos), 30 KW_RETURN = 5,
 // 31 KW_DEFER = 9, 32 KW_TRY = 7 (try_comando); const nao referencia const (E0301), entao os valores sao os literais das constantes ANALISA_COMANDO_* abaixo.
-const COMANDOS: [82]u16 = {
+const COMANDOS: [90]u16 = {
     0, 0, 8, 0, 0, 0, 0, 1, 1, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     2, 0, 4, 0, 3, 10, 0, 0, 6, 6,
@@ -19,7 +19,7 @@ const COMANDOS: [82]u16 = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 }
 
 pub const ANALISA_COMANDO_ANALISAR_LET_VAR: u16 = 1
@@ -719,6 +719,34 @@ proc cadeia_de_lvalor(e: ?^Expr) -> bool {
     return (e_v as ^Expr).tipo_no == (EX_NOME as u8)
 }
 
+// s.op do token de atribuicao ('=' = 0, '+=' = 1 ...); -1 se o token nao e atribuicao
+proc atribuicao_do_token(t: i32) -> i32 {
+    if t == TK_ASSIGN {
+        return ATRIB_SIMPLES
+    } else if t == TK_PLUSEQ {
+        return ATRIB_SOMA
+    } else if t == TK_MINUSEQ {
+        return ATRIB_SUB
+    } else if t == TK_STAREQ {
+        return ATRIB_MULT
+    } else if t == TK_SLASHEQ {
+        return ATRIB_DIV
+    } else if t == TK_PERCENTEQ {
+        return ATRIB_RESTO
+    } else if t == TK_AMPEQ {
+        return ATRIB_E
+    } else if t == TK_PIPEEQ {
+        return ATRIB_OU
+    } else if t == TK_TILEQ {
+        return ATRIB_XOU
+    } else if t == TK_SHLEQ {
+        return ATRIB_DESLOCA_ESQ
+    } else if t == TK_SHREQ {
+        return ATRIB_DESLOCA_DIR
+    }
+    return -1
+}
+
 // C: frontend/parser_stmt.c:505
 proc analisar_atribuicao(p: ^Parser) -> ?^Stmt {
     let s: ^Stmt = novo_stmt(p, ST_ATRIBUICAO, token_atual(p).off)
@@ -737,17 +765,12 @@ proc analisar_atribuicao(p: ^Parser) -> ?^Stmt {
     }
     let lvalor: bool = cadeia_de_lvalor(s.alvo)
     let t: i32 = tipo_atual(p)
-    if (not lvalor) or ((t != TK_ASSIGN) and (t != TK_PLUSEQ) and (t != TK_MINUSEQ)) {
-        _ = erro_sintaxe(p, "'=', '+=' ou '-='")
+    let op: i32 = atribuicao_do_token(t)
+    if (not lvalor) or (op < 0) {
+        _ = erro_sintaxe(p, "'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=' ou '>>='")
         return none
     }
-    if t == TK_ASSIGN {
-        s.op = 0
-    } else if t == TK_PLUSEQ {
-        s.op = 1
-    } else {
-        s.op = 2
-    }
+    s.op = op as u8
     p.cur += 1
     s.expr = analisar_expr(p)
     if (s.expr != none) and esperar_fim_de_linha(p) {
@@ -840,6 +863,31 @@ proc analisar_alvo_do_caso(p: ^Parser, c: ^Caso) -> bool {
     return ler_nome_2(p, &c.membro, &c.pos_membro, "membro do enum")
 }
 
+// F6 0.49.0: `case A.x, A.y:` lista os membros extras depois de virgula (mesma linha); cada um vira um Caso sem corpo em c.extras.
+proc analisar_extras_do_caso(p: ^Parser, c: ^Caso) -> bool {
+    var lidos = make([dynamic]Caso, alloc = heap)
+    defer delete(lidos)
+    while tipo_atual(p) == TK_COMMA {
+        p.cur += 1
+        var extra: Caso = Caso{}
+        extra.pos = token_atual(p).off
+        extra.tipo_nome = -1
+        extra.membro = -1
+        if not analisar_alvo_do_caso(p, &extra) {
+            return false
+        }
+        append(&lidos, item = extra)
+    }
+    if len(lidos) > 0 {
+        var destino = make([dynamic]Caso, alloc = common.arena_mem(p.arena as ^common.Arena), cap = len(lidos))
+        for i in 0..<len(lidos) {
+            append(&destino, item = lidos[i])
+        }
+        c.extras = destino[..]
+    }
+    return true
+}
+
 // C: frontend/parser_stmt.c:583
 proc analisar_caso(p: ^Parser, c: ^Caso) -> bool {
     c.pos = token_atual(p).off
@@ -851,6 +899,9 @@ proc analisar_caso(p: ^Parser, c: ^Caso) -> bool {
     }
     p.cur += 1
     if (not c.padrao) and (not analisar_alvo_do_caso(p, c)) {
+        return false
+    }
+    if (not c.padrao) and (not analisar_extras_do_caso(p, c)) {
         return false
     }
     if not esperar(p, TK_COLON, "':'") {

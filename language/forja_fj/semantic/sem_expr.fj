@@ -538,6 +538,10 @@ proc unario_deref(s: ^Semantica, e: ^frontend.Expr) -> bool {
         defer delete(msg_4)
         return sem_erro(s, common.E0306, e.pos_op, msg_4)
     }
+    if sug_byte((s.fonte as ^common.Fonte).texto, e.pos_op + 1) == 61 { // IA1 F1: '^=' num nao ponteiro: a Forja nao tem xor com atribuicao; ensina x = x ~ y
+        _ = relatar_so_dica(s, common.IDI_XOR_ATRIBUICAO, e.pos_op, "^=", "escreva x = x ~ y no lugar de x ^= y (o xor binario e o ~)")
+        return false
+    }
     let tipo = texto_do_tipo(s, (e.a as ^frontend.Expr).tipo, 96)
     defer delete(tipo)
     let msg_5 = format(f"'^' depois de um valor que nao e ponteiro (tipo {tipo})", alloc = heap)
@@ -702,6 +706,67 @@ proc conversao_nao_numerica(s: ^Semantica, e: ^frontend.Expr, origem: u32, alvo:
     return sem_erro(s, common.E0301, e.pos_op, msg_4)
 }
 
+// F7 0.49.0 (D1): literal `N as Enum` que nao e valor de membro = E0420 ja na semantica (o check nao roda o lowering).
+proc conferir_literal_enum(s: ^Semantica, e: ^frontend.Expr, alvo: u32) -> bool {
+    var literal: ?^frontend.Expr = e.a
+    let negativo: bool = ((literal as ^frontend.Expr).tipo_no == (frontend.EX_UNARIO as u8)) and ((literal as ^frontend.Expr).op == (frontend.OP_NEGAR as u8))
+    if negativo {
+        literal = (literal as ^frontend.Expr).a
+    }
+    if (literal as ^frontend.Expr).tipo_no != (frontend.EX_INT as u8) {
+        return true
+    }
+    let digitos = numero_da_fonte(s, (literal as ^frontend.Expr).pos_op)
+    defer delete(digitos)
+    var mag: u64 = 0
+    if not tipo_ler_literal_u64(as_bytes(digitos), &mag) {
+        return true
+    }
+    var valor: i64 = transmute(mag, to = i64)
+    if negativo {
+        valor = 0 - valor
+    }
+    let en: ^frontend.Decl = (s.globais or_else {})[tipo_de(&s.tipos, alvo).a].decl as ^frontend.Decl
+    let membros: []frontend.Membro = en.membros or_else {}
+    for k in (0 as u32)..<en.nmembros {
+        // sem nenhum `= valor` (op != 1) o parser nao preenche Membro.valor: o valor e a posicao
+        var valor_membro: i64 = k as i64
+        if en.op == 1 {
+            valor_membro = membros[k].valor
+        }
+        if valor_membro == valor {
+            return true
+        }
+    }
+    let nome: str = sem_nome_texto(s, en.nome)
+    let msg_1 = format(f"o valor {valor} nao e valor de membro do enum '{nome}': 'inteiro as Enum' so aceita os valores dos membros", alloc = heap)
+    defer delete(msg_1)
+    return sem_erro(s, common.E0420, e.pos_op, msg_1)
+}
+
+// F7 0.49.0 (D1): enum <-> inteiro por 'as' (o valor do membro); enum com real, bool ou outro enum = E0301 que diz a saida.
+proc conversao_com_enum(s: ^Semantica, e: ^frontend.Expr, origem: u32, alvo: u32) -> bool {
+    let co: i32 = tipo_classe_de(&s.tipos, origem)
+    let ca: i32 = tipo_classe_de(&s.tipos, alvo)
+    if origem == alvo {
+        return true
+    }
+    if (co == TC_ENUM) and tipo_eh_inteiro(alvo) {
+        return true
+    }
+    if (ca == TC_ENUM) and tipo_eh_inteiro(origem) {
+        return conferir_literal_enum(s, e, alvo)
+    }
+    if ca == TC_ENUM {
+        let msg_1 = format(f"so inteiro vira enum: (x as i32) as Enum; real, bool e outro enum passam por inteiro", alloc = heap)
+        defer delete(msg_1)
+        return sem_erro(s, common.E0301, e.pos_op, msg_1)
+    }
+    let msg_2 = format(f"enum so converte para inteiro: (Enum.membro as i32) e dai para real ou bool; enum para outro enum passa por inteiro", alloc = heap)
+    defer delete(msg_2)
+    return sem_erro(s, common.E0301, e.pos_op, msg_2)
+}
+
 // C: semantic/sem_expr.c:435
 proc ex_conversao_2(s: ^Semantica, e: ^frontend.Expr, ctx: u32) -> bool {
     var alvo: u32 = 0
@@ -709,6 +774,14 @@ proc ex_conversao_2(s: ^Semantica, e: ^frontend.Expr, ctx: u32) -> bool {
         return false
     }
     alvo = (e.alvo as ^frontend.TipoRef).tipo
+    let origem_conv: u32 = (e.a as ^frontend.Expr).tipo
+    if (tipo_classe_de(&s.tipos, origem_conv) == TC_ENUM) or (tipo_classe_de(&s.tipos, alvo) == TC_ENUM) {
+        if not conversao_com_enum(s, e, origem_conv, alvo) {
+            return false
+        }
+        e.tipo = alvo
+        return true
+    }
     if (not tipo_eh_numerico(&s.tipos, (e.a as ^frontend.Expr).tipo)) or (not tipo_eh_numerico(&s.tipos, alvo)) {
         if not conversao_nao_numerica(s, e, (e.a as ^frontend.Expr).tipo, alvo) {
             return false

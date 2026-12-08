@@ -18,8 +18,6 @@ import "common"
 
 const STD_QTD: i32 = 26
 const TESTES_QTD: i32 = 23
-const OS_ALVO_WINDOWS: str = "\"x86_64-windows\""
-const OS_ALVO_LINUX: str = "\"x86_64-linux\""
 
 const STD_NOMES: [26]str = {"mem", "os", "thread", "sync", "atomic", "file", "text", "time", "rand", "path", "fmt", "math", "process", "binary", "hash", "sha", "base64", "uuid", "csv", "linalg", "flags", "json", "async", "net", "url", "reload"}
 
@@ -346,23 +344,60 @@ pub proc modulos_texto_std_com_testes(nome: str, texto: ?str, arena: ^common.Are
 }
 
 // C: frontend/modulos_std.c:520
-// IA1-L9b (B11): no alvo linux o texto do std:os sai com o outro os.TARGET no lugar (copia na arena). strstr -> text.str_index_of
-pub proc modulos_texto_std_alvo(nome: str, alvo_linux: bool, arena: ^common.Arena, tam: ^u64) -> ?str {
+// IA1-L9b (B11) + F8 (0.49.0): o texto do std:os sai com TARGET, ARCH e OS do alvo real do build (copia na arena). strstr -> text.str_index_of
+pub proc modulos_texto_std_alvo(nome: str, alvo: str, arena: ^common.Arena, tam: ^u64) -> ?str {
     let texto: ?str = modulos_texto_std(nome, arena, tam)
-    if (texto == none) or (not alvo_linux) or (nome != "os") {
+    if (texto == none) or (nome != "os") {
         return texto
     }
-    let base: str = texto or_else ""
-    let achado: ?int = text.str_index_of(base, OS_ALVO_WINDOWS)
+    var base: str = texto or_else ""
+    base = troca_literal_std(base, "x86_64-windows", alvo, arena)
+    base = troca_literal_std(base, "x86_64", modulos_std_arch_do_alvo(alvo), arena)
+    base = troca_literal_std(base, "windows", modulos_std_os_do_alvo(alvo), arena)
+    tam^ = len(base) as u64
+    return base
+}
+
+// F8 (0.49.0): troca o primeiro literal "antigo" do texto por "novo" (copia na arena; os literais de alvo do std:os sao unicos)
+proc troca_literal_std(base: str, antigo: str, novo: str, arena: ^common.Arena) -> str {
+    var de_partes: [3]str = {"\"", antigo, "\""}
+    let de: str = text.concat(de_partes[..], alloc = common.arena_mem(arena))
+    let achado: ?int = text.str_index_of(base, de)
     if achado == none {
-        return texto
+        return base
     }
     let antes: u64 = (achado or_else 0) as u64
-    let tira: u64 = len(OS_ALVO_WINDOWS) as u64
-    var partes: [3]str = {base[0..<antes],OS_ALVO_LINUX, base[(antes + tira)..<tam^]}
-    let novo: str = text.concat(partes[..], alloc = common.arena_mem(arena))
-    tam^ = ((tam^ - tira) + (len(OS_ALVO_LINUX) as u64))
-    return novo
+    let tira: u64 = len(de) as u64
+    var partes: [5]str = {base[0..<antes], "\"", novo, "\"", base[(antes + tira)..<len(base)]}
+    return text.concat(partes[..], alloc = common.arena_mem(arena))
+}
+
+// F8 (0.49.0): nome do sistema do alvo, o valor de os.OS (wasm = "wasi")
+proc modulos_std_os_do_alvo(alvo: str) -> str {
+    if (alvo == "x86_64-linux") or (alvo == "aarch64-linux") {
+        return "linux"
+    }
+    if alvo == "aarch64-linux-android" {
+        return "android"
+    }
+    if (alvo == "aarch64-apple-ios") or (alvo == "aarch64-apple-ios-sim") {
+        return "ios"
+    }
+    if alvo == "wasm32-wasip1" {
+        return "wasi"
+    }
+    return "windows"
+}
+
+// F8 (0.49.0): arquitetura do alvo, o valor de os.ARCH
+proc modulos_std_arch_do_alvo(alvo: str) -> str {
+    if alvo == "wasm32-wasip1" {
+        return "wasm32"
+    }
+    if (alvo == "aarch64-linux") or (alvo == "aarch64-linux-android") or (alvo == "aarch64-apple-ios") or (alvo == "aarch64-apple-ios-sim") {
+        return "aarch64"
+    }
+    return "x86_64"
 }
 
 // G3 P-front A: tabela std (26 nomes), texto embutido por #load e o os.TARGET trocado no alvo linux; contagem e bytes conferidos contra o C (diferencial)
@@ -376,11 +411,13 @@ test "modulos_std: nomes, texto embutido e alvo linux" {
     expect(texto != none and tam > 0 and (texto or_else "") != "")
     var tam_w: u64 = 0
     var tam_l: u64 = 0
-    let win: ?str = modulos_texto_std_alvo("os", false, &a, &tam_w)
-    let lin: ?str = modulos_texto_std_alvo("os", true, &a, &tam_l)
+    let win: ?str = modulos_texto_std_alvo("os", "x86_64-windows", &a, &tam_w)
+    let lin: ?str = modulos_texto_std_alvo("os", "x86_64-linux", &a, &tam_l)
     expect(win != none and lin != none)
     expect(text.str_index_of(win or_else "", "\"x86_64-windows\"") != none)
     expect(text.str_index_of(lin or_else "", "\"x86_64-linux\"") != none)
+    expect(text.str_index_of(lin or_else "", "\"linux\"") != none)
+    expect(text.str_index_of(lin or_else "", "\"windows\"") == none)
     expect(modulos_texto_std("naoexiste", &a, &tam) == none and tam == 0)
     common.arena_liberar(&a)
 }

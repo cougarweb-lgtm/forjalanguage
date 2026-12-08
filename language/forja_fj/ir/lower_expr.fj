@@ -7,12 +7,6 @@ import "common"
 import "frontend"
 import "semantic"
 
-struct Escape {
-    escrito: u8
-    real: u8
-}
-
-const ESCAPES: [5]Escape = {Escape{escrito = 110, real = 10}, Escape{escrito = 116, real = 9}, Escape{escrito = 114, real = 13}, Escape{escrito = 92, real = 92}, Escape{escrito = 34, real = 34}}
 // C2F:? tabela LOWERINGS (const LowerExpr[23]): folha nao escalar {'txt': '[ EX_CHAMADA_IND ] = LwChamadaI
 
 // C: ir/lower_expr.c:42
@@ -97,17 +91,7 @@ proc lw_verifica_faixa(c: ^LowerCtx, estrutura: ?^frontend.Decl, indice_campo: i
     i.faixa_excl = campo.faixa_excl
 }
 
-// C: ir/lower_expr.c:111
-proc escape_decodificado(escrito: u8) -> i32 {
-    for k in (0 as u64)..<(len(ESCAPES) as u64) { // C2F: sizeof ESCAPES C2F: sizeof ESCAPES [ 0 ]
-        if common.c2f_char_i32(ESCAPES[k].escrito) == common.c2f_char_i32(escrito) {
-            return common.c2f_char_i32(ESCAPES[k].real)
-        }
-    }
-    return -1
-}
-
-// C: ir/lower_expr.c:119 (#load (carregar) devolve o nome cru; senao desescapa \n \t \r \\ \" e interna)
+// C: ir/lower_expr.c:119 (#load (carregar) devolve o nome cru; senao desescapa n t r 0 xHH barra-dupla e aspa, ja validados pelo lexico (F5))
 proc lw_texto_decodificado(c: ^LowerCtx, e: ?^frontend.Expr) -> i32 {
     let ex: ^frontend.Expr = e as ^frontend.Expr
     let nomes: []common.Interner = (c.sem as ^semantic.Semantica).nomes or_else {}
@@ -125,17 +109,17 @@ proc lw_texto_decodificado(c: ^LowerCtx, e: ?^frontend.Expr) -> i32 {
     defer delete(saida)
     var i: u32 = 0
     while i < tam {
-        var real: i32 = -1
+        var esc_tam: u32 = 0
         if (cru[i as int] == 92) and ((i + 1) < tam) {
-            real = escape_decodificado(cru[(i + 1) as int])
+            esc_tam = frontend.tamanho_do_escape(cru, i, 34)
         }
-        if real >= 0 {
-            i += 1
-            append(&saida, item = real as u8)
+        if esc_tam > 0 {
+            append(&saida, item = frontend.valor_do_escape(cru, i) as u8)
+            i += esc_tam
         } else {
             append(&saida, item = cru[i as int])
+            i += 1
         }
-        i += 1
     }
     let texto = from_bytes(saida[..], alloc = heap)
     defer delete(texto)
@@ -319,9 +303,134 @@ proc lower_binario(c: ^LowerCtx, e: ^frontend.Expr) -> Valor {
     return resultado_temp_2(i)
 }
 
+// F7 0.49.0 (D1): declaracao do enum a partir do tipo (dona dos membros e dos valores).
+proc decl_do_enum(c: ^LowerCtx, tipo: u32) -> ^frontend.Decl {
+    let sem: ^semantic.Semantica = c.sem as ^semantic.Semantica
+    return (sem.globais or_else {})[semantic.tipo_de(&sem.tipos, tipo).a].decl as ^frontend.Decl
+}
+
+// F7: valor do membro k. O parser so preenche Membro.valor quando o enum tem algum `= valor` (op == 1);
+// sem nenhum, o valor e a posicao (Membro.valor fica 0 em todos).
+proc valor_do_membro_enum(en: ^frontend.Decl, k: u32) -> i64 {
+    if en.op != 1 {
+        return k as i64
+    }
+    return (en.membros or_else {})[k].valor
+}
+
+// F7: posicao do membro cujo valor declarado e v (V_INT de enum guarda a POSICAO; -1 = nenhum membro).
+proc posicao_do_valor(c: ^LowerCtx, tipo: u32, v: i64) -> i64 {
+    let en: ^frontend.Decl = decl_do_enum(c, tipo)
+    for k in (0 as u32)..<en.nmembros {
+        if valor_do_membro_enum(en, k) == v {
+            return k as i64
+        }
+    }
+    return -1
+}
+
+// F7: o inteiro e o valor de algum membro do enum?
+proc enum_tem_valor(c: ^LowerCtx, tipo: u32, v: i64) -> bool {
+    return posicao_do_valor(c, tipo, v) >= 0
+}
+
+// F7: menor e maior valor do enum; devolve true quando os valores ocupam a faixa toda (contiguos, sem buraco).
+proc enum_faixa(c: ^LowerCtx, tipo: u32, minimo: ^i64, maximo: ^i64) -> bool {
+    let en: ^frontend.Decl = decl_do_enum(c, tipo)
+    minimo^ = valor_do_membro_enum(en, 0)
+    maximo^ = minimo^
+    for k in (1 as u32)..<en.nmembros {
+        let valor: i64 = valor_do_membro_enum(en, k)
+        if valor < minimo^ {
+            minimo^ = valor
+        }
+        if valor > maximo^ {
+            maximo^ = valor
+        }
+    }
+    return (maximo^ - minimo^ + 1) == (en.nmembros as i64)
+}
+
+// F7 (D1): constante inteira que nao e valor de membro = E0420 na compilacao.
+proc conferir_enum_constante(c: ^LowerCtx, e: ^frontend.Expr, v: i64) {
+    if enum_tem_valor(c, e.tipo, v) {
+        return
+    }
+    let diag: ^common.Diag = (c.sem as ^semantic.Semantica).diag as ^common.Diag
+    if diag.tem {
+        return
+    }
+    let en: ^frontend.Decl = decl_do_enum(c, e.tipo)
+    let nomes: []common.Interner = (c.sem as ^semantic.Semantica).nomes or_else {}
+    let nome: str = common.interner_texto(&nomes[0], en.nome)
+    let msg = format(f"valor {v} nao e valor de membro do enum '{nome}': 'inteiro as Enum' so aceita os valores dos membros", alloc = heap)
+    defer delete(msg)
+    _ = common.diag_relatar(diag, common.E0420, e.pos_op, msg)
+}
+
+// F7: membros listados por extenso na causa do R0001 de enum salteado; acima disso a causa so nomeia o enum
+const ENUM_CAUSA_MAX_VALORES: u32 = 16
+
+// F7: causa do R0001 de `inteiro as Enum` (texto fixo: o forja_falha do runtime nao recebe o valor), internada para ir em IrInstr.nome
+proc causa_do_enum(c: ^LowerCtx, en: ^frontend.Decl, contiguo: bool, minimo: i64, maximo: i64) -> i32 {
+    let nomes: []common.Interner = (c.sem as ^semantic.Semantica).nomes or_else {}
+    let nome: str = common.interner_texto(&nomes[0], en.nome)
+    var causa = make([dynamic]u8, alloc = heap)
+    defer delete(causa)
+    if contiguo {
+        format(f"inteiro fora de {minimo}..={maximo} do enum '{nome}'", into = &causa)
+    } else if en.nmembros > ENUM_CAUSA_MAX_VALORES {
+        format(f"inteiro nao e membro do enum '{nome}'", into = &causa)
+    } else {
+        format(f"inteiro nao e membro do enum '{nome}' (valores validos: ", into = &causa)
+        for k in (0 as u32)..<en.nmembros {
+            if k > 0 {
+                append(&causa, item = ", ")
+            }
+            format(f"{valor_do_membro_enum(en, k)}", into = &causa)
+        }
+        append(&causa, item = ")")
+    }
+    let texto = from_bytes(causa[..], alloc = heap)
+    defer delete(texto)
+    return common.internar(&nomes[0], texto, len(causa) as u32)
+}
+
+// F7 (D1): `inteiro as Enum` com valor de tempo de execucao: IR_VERIFICA_FAIXA com a faixa e, se salteado, a lista de valores (nargs);
+// nome = causa do R0001 ja pronta (o BIR a entrega ao forja_falha)
+proc lw_checa_enum(c: ^LowerCtx, e: ^frontend.Expr, v: Valor) {
+    var minimo: i64 = 0
+    var maximo: i64 = 0
+    let contiguo: bool = enum_faixa(c, e.tipo, &minimo, &maximo)
+    let en: ^frontend.Decl = decl_do_enum(c, e.tipo)
+    let i: ^IrInstr = lw_nova_instr(c, IR_VERIFICA_FAIXA, e.pos_op)
+    i.a = v
+    i.op_aux = IR_AUX_CHECA_ENUM as u8
+    i.nome = causa_do_enum(c, en, contiguo, minimo, maximo)
+    i.faixa_min = minimo
+    i.faixa_max = maximo
+    if contiguo {
+        return
+    }
+    let fatia: ?[]Valor = lw_args(c, en.nmembros)
+    let slots: []Valor = fatia or_else {}
+    for k in 0..<en.nmembros {
+        slots[k as int] = lw_valor_int(valor_do_membro_enum(en, k), e.tipo)
+    }
+    i.args = fatia
+    i.nargs = en.nmembros
+}
+
 // C: ir/lower_expr.c:261
 proc lower_conversao(c: ^LowerCtx, e: ^frontend.Expr) -> Valor {
     let a: Valor = lw_expr(c, e.a)
+    if semantic.tipo_classe_de(&(c.sem as ^semantic.Semantica).tipos, e.tipo) == semantic.TC_ENUM {
+        if a.tipo_no == (V_INT as u8) {
+            conferir_enum_constante(c, e, a.inteiro)
+        } else {
+            lw_checa_enum(c, e, a)
+        }
+    }
     let i: ^IrInstr = instr_com_temp_3(c, IR_CONVERSAO, e, e.tipo)
     i.a = a
     if (common.c2f_b2i32(semantic.tipo_eh_real(&(c.sem as ^semantic.Semantica).tipos, (e.a as ^frontend.Expr).tipo)) != 0) and (not semantic.tipo_eh_real(&(c.sem as ^semantic.Semantica).tipos, e.tipo)) {

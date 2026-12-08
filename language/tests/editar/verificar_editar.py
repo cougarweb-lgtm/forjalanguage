@@ -48,6 +48,7 @@ RENOMEAR = [
     ("Forma", "Figura", None),
     ("Forma.peso", "massa", None),
     ("Forma.centro", "origem", None),
+    ("Etapa.intermediaria", "meio", None),  # F6 0.49.0: membro numa lista de case (`case A.x, A.y:`)
     ("area_aprox", "calcular_area", None),
     ("area_aprox.f", "figura", "geo/forma:area_aprox"),
     ("area_aprox.base", "area_base", "geo/forma:area_aprox"),

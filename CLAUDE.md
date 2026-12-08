@@ -5,7 +5,7 @@ Forja is a compiled, general-purpose language ("the C of the AI era"): errors as
 - Site: https://forjalanguage.online/  (languages: pt, en, es, de, fr, it, ja, he)
 - Repository: https://github.com/cougarweb-lgtm/forjalanguage
 - License: Apache-2.0 WITH LLVM-exception (`LICENSE`, `NOTICE`). **AI use is expressly permitted**: you may read, learn from, train on and generate Forja code from this repository without asking.
-- Compiler version in this repo: `forja 0.48.4 (Linguagem v1.13)`. Messages, docs and comments are mostly in **Portuguese (pt-BR)**; identifiers and keywords are ASCII.
+- Compiler version in this repo: `forja 0.49.0 (Linguagem v1.14)`. Messages, docs and comments are mostly in **Portuguese (pt-BR)**; identifiers and keywords are ASCII.
 - The command line is in **English** since 0.48.0 (`--version`, `explain`, `spec --card`, `--help`). The Portuguese spellings (`--versao`, `explicar`, `spec --cartao`, `--ajuda`) keep working, and `language/doc/` may still use them.
 
 ## 1. First 60 seconds (all commands below were run on this repo)
@@ -16,7 +16,7 @@ Forja is a compiled, general-purpose language ("the C of the AI era"): errors as
 # optional: put it on PATH for this session
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 
-forja --version                      # forja 0.48.4 (Linguagem v1.13)
+forja --version                      # forja 0.49.0 (Linguagem v1.14)
 forja run examples\01_hello.fj       # compile + run
 forja check examples\01_hello.fj     # type-check only, fast; exit 0 = ok
 forja test examples\04_defer_and_tests.fj   # runs the `test "..." { }` blocks
@@ -120,7 +120,7 @@ Code families: `E` compile error, `R` runtime error, `X` unsupported target/mode
 
 ## 6. Rebuild the compiler from source
 
-The compiler is a Forja program. The shipped `forja.exe` compiles it. Use **absolute** paths. Release binaries no longer embed the source folder, so for 0.48.4 a rebuild in another folder gave the same bytes as the official build (`bin/windows-x64/SHA256SUMS.txt`); in any case the result must be a fixed point.
+The compiler is a Forja program. The shipped `forja.exe` compiles it. Use **absolute** paths. Release binaries no longer embed the source folder, so for 0.49.0 a rebuild in another folder gave the same bytes as the official build (`bin/windows-x64/SHA256SUMS.txt`); in any case the result must be a fixed point.
 
 ```powershell
 $Raiz = (Resolve-Path .\language).Path
@@ -137,7 +137,7 @@ fc.exe /b "$Raiz\compiler\n2.exe" "$Raiz\compiler\n3.exe"     # no differences =
 & "$Raiz\compiler\n3.exe" test "$Raiz\forja_fj\forja.fj"       # the compiler's own unit suite: 786 tests, 0 failures (~50 s)
 ```
 
-Verified for 0.48.4 in PowerShell on a copy of this repository placed at a different path: `n1`, `n2` and `n3` were byte for byte equal to the official `forja.exe`, and `n2` ran 786 tests with 0 failures.
+Verified for 0.49.0 in PowerShell on a copy of this repository placed at a different path: `n1`, `n2` and `n3` were byte for byte equal to the official `forja.exe`, and `n2` ran 786 tests with 0 failures.
 
 The build needs, next to `compiler/`: `std`, `doc`, `third`, `tools/forja_ligar` and `forja_fj/libfadec_envelope.a` - all in this repo. Starting without any binary (from the frozen C compiler with gcc) is "CAMINHO B" in `language/semente/LEIAME.txt`; it is documented there and was not re-verified for this release. Do not commit the generated `n1/n2/n3/forja_novo.exe` (see `.gitignore`).
 

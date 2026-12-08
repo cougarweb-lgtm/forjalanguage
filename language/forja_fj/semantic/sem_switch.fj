@@ -210,6 +210,25 @@ proc corpo_do_caso_2(s: ^Semantica, st: ^frontend.Stmt, c: ^frontend.Caso) -> bo
     return ok
 }
 
+// F6 0.49.0: `case A.x, A.y:` so existe em switch de enum; cada membro extra passa pela mesma checagem do primeiro.
+proc casos_extras_do_enum(s: ^Semantica, c: ^frontend.Caso, cob: ^Cobertura) -> bool {
+    let extras: []frontend.Caso = c.extras or_else {}
+    for j in 0..<len(extras) {
+        if not caso_de_enum(s, &extras[j], cob) {
+            return false
+        }
+    }
+    return true
+}
+
+// F6 0.49.0: lista de membros (virgula) fora de switch de enum = E0608 com a causa.
+proc casos_extras_fora_do_enum(s: ^Semantica, c: ^frontend.Caso) -> bool {
+    let extras: []frontend.Caso = c.extras or_else {}
+    let msg_1 = format(f"case com lista de membros (virgula) so vale em switch de enum; em union, ?T ou resultado use um case por variante", alloc = heap)
+    defer delete(msg_1)
+    return sem_erro(s, common.E0608, extras[0].pos, msg_1)
+}
+
 // C: semantic/sem_switch.c:151
 proc sem_caso(s: ^Semantica, st: ^frontend.Stmt, c: ^frontend.Caso, alvo: u32, cob: ^Cobertura) -> bool {
     var ok: bool = true
@@ -226,6 +245,13 @@ proc sem_caso(s: ^Semantica, st: ^frontend.Stmt, c: ^frontend.Caso, alvo: u32, c
         ok = caso_de_uniao(s, c, alvo, cob)
     } else {
         ok = caso_de_resultado(s, c, alvo, cob)
+    }
+    if ok and (c.extras != none) {
+        if cob.enumeracao != none {
+            ok = casos_extras_do_enum(s, c, cob)
+        } else {
+            ok = casos_extras_fora_do_enum(s, c)
+        }
     }
     return (common.c2f_b2i32(ok) != 0) and (common.c2f_b2i32(corpo_do_caso_2(s, st, c)) != 0)
 }
@@ -337,5 +363,7 @@ proc sem_switch(s: ^Semantica, st: ^frontend.Stmt) -> bool {
             return false
         }
     }
-    return conferir_cobertura(s, st, &cob)
+    let exaustivo: bool = conferir_cobertura(s, st, &cob)
+    st.exaustivo = exaustivo // F2 0.49.0: o fluxo do proc le este marco (termina_em_return)
+    return exaustivo
 }

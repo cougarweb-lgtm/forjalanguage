@@ -5,6 +5,7 @@
 // Versao: 0.1.0
 
 import "common"
+import "frontend"
 
 struct MigrarTroca {
     linha: u32
@@ -664,6 +665,112 @@ proc fechar_estado(r: ^MigrarResultado) {
 
 // C: driver/migrar_analise.c:452 (MigrarArquivo)
 // r sai zerado com r.novo criado aqui (heap): quem chama faz delete(r.novo) quando acabar.
+// F5: fim de um comentario de linha ou de bloco, ou de um caractere/texto, a partir de i (sem passar de n)
+proc fim_da_linha_mig(s: []u8, n: u32, i: u32) -> u32 {
+    var k: u32 = i
+    while (k < n) and (s[k] != 10) { // '\n'
+        k += 1
+    }
+    return k
+}
+
+proc fim_do_bloco_mig(s: []u8, n: u32, i: u32) -> u32 {
+    var k: u32 = i + 2
+    while (k + 1 < n) and not ((s[k] == 42) and (s[k + 1] == 47)) { // '*' '/'
+        k += 1
+    }
+    if k + 1 < n {
+        return k + 2
+    }
+    return n
+}
+
+proc fim_do_caractere_mig(s: []u8, n: u32, i: u32) -> u32 {
+    var k: u32 = i + 1
+    while (k < n) and (s[k] != 39) and (s[k] != 10) { // '\'' '\n'
+        if (s[k] == 92) and ((k + 1) < n) { // '\\'
+            k += 2
+        } else {
+            k += 1
+        }
+    }
+    if (k < n) and (s[k] == 39) {
+        return k + 1
+    }
+    return k
+}
+
+// F5: varre um texto "..." a partir da aspa i; cada barra que nao forma escape valido entra em out (offset da barra)
+proc escapes_do_texto_mig(s: []u8, n: u32, i: u32, out: ^[dynamic]u32) -> u32 {
+    let carrega: bool = frontend.eh_caminho_de_load(s, i)
+    var k: u32 = i + 1
+    while (k < n) and (s[k] != 34) and (s[k] != 10) { // '"' '\n'
+        if (s[k] == 92) and ((k + 1) < n) and (s[k + 1] != 10) { // '\\' '\n'
+            if carrega {
+                k += 2
+            } else if frontend.tamanho_do_escape(s, k, 34) == 0 {
+                append(out, item = k)
+                k += 2
+            } else {
+                k += frontend.tamanho_do_escape(s, k, 34)
+            }
+        } else {
+            k += 1
+        }
+    }
+    if (k < n) and (s[k] == 34) { // '"'
+        return k + 1
+    }
+    return k
+}
+
+// F5: todo offset de barra invalida dentro de texto (fora de comentario e de caractere), em ordem; o escape valido e o #load ficam como estao
+proc escapes_ruins_mig(s: []u8, n: u32, out: ^[dynamic]u32) {
+    var i: u32 = 0
+    while i < n {
+        if (s[i] == 47) and ((i + 1) < n) and (s[i + 1] == 47) { // '/' '/'
+            i = fim_da_linha_mig(s, n, i)
+        } else if (s[i] == 47) and ((i + 1) < n) and (s[i + 1] == 42) { // '/' '*'
+            i = fim_do_bloco_mig(s, n, i)
+        } else if s[i] == 39 { // '\''
+            i = fim_do_caractere_mig(s, n, i)
+        } else if s[i] == 34 { // '"'
+            i = escapes_do_texto_mig(s, n, i, out)
+        } else {
+            i += 1
+        }
+    }
+}
+
+// F5: barra dobrada no lugar de cada escape invalido (o texto mantem o mesmo valor); a passada seguinte analisa as demais formas
+proc migrar_escapes(c: ^Contexto3, arena: ^common.Arena, ruins: []u32, r: ^MigrarResultado) {
+    var fonte: common.Fonte = common.Fonte{}
+    _ = carregar_fonte(&fonte, &c.e)
+    let t: []MigrarTroca = arena_fatia_migrar_troca(arena, len(ruins))
+    let s: []u8 = as_bytes(c.e.texto or_else "")
+    for k in (0 as u32)..<(len(ruins) as u32) {
+        let off: u32 = ruins[k]
+        var m: MigrarTroca = MigrarTroca{classe = common.REN_ESCAPE_TEXTO, grupo = -1}
+        common.fonte_localizar(&fonte, off, &m.linha, &m.coluna)
+        m.coluna_fim = m.coluna + 2
+        var antigo: [2]u8 = {s[off], s[off + 1]}
+        var novo: [3]u8 = {92, 92, s[off + 1]}
+        m.antigo = from_bytes(antigo[..], alloc = common.arena_mem(arena))
+        m.novo = from_bytes(novo[..], alloc = common.arena_mem(arena))
+        t[k] = m
+    }
+    common.fonte_liberar(&fonte)
+    c.t = t
+    c.n = len(ruins) as u32
+    c.ct = none
+    c.nct = 0
+    let usar: []bool = common.arena_fatia_bool(arena, len(ruins))
+    marcar_todas(usar, true)
+    r.estado = MIGRAR_OK
+    r.motivo = "escape de texto invalido: barra dobrada, o valor do texto nao muda"
+    finalizar(c, usar, r)
+}
+
 proc migrar_arquivo(entrada: ^MigrarEntrada, arena: ^common.Arena, r: ^MigrarResultado) {
     let original: str = entrada.original or_else ""
     var bom: u64 = 0
@@ -675,6 +782,15 @@ proc migrar_arquivo(entrada: ^MigrarEntrada, arena: ^common.Arena, r: ^MigrarRes
     c.original = entrada.original
     c.tam_original = entrada.tam
     r^ = MigrarResultado{novo = make([dynamic]u8, alloc = heap), linhas_iguais = true}
+    var ruins: [dynamic]u32 = make([dynamic]u32, alloc = heap)
+    defer delete(ruins)
+    let texto_bytes: []u8 = as_bytes(c.e.texto or_else "")
+    escapes_ruins_mig(texto_bytes, len(texto_bytes) as u32, &ruins)
+    if len(ruins) > 0 {
+        migrar_escapes(&c, arena, ruins[..], r)
+        fechar_estado(r)
+        return
+    }
     var l: Leitura = Leitura{}
     ler_formas_antigas(&c.e, &l)
     if not l.compilou {

@@ -81,20 +81,56 @@ proc empurrar_quebra(lx: ^Lexer, off: u32) {
 }
 
 // C: frontend/lexer.c:76
-proc fim_do_numero(s: []u8, i: u32, real: ^bool) -> u32 {
+// F4: uma sequencia de digitos decimais; '_' so entra entre dois digitos (1_000)
+proc fim_dos_digitos(s: []u8, i: u32) -> u32 {
     var j: u32 = i
-    while eh_digito(s[j]) {
-        j += 1
-    }
-    real^ = (s[j] == 46) and (common.c2f_b2i32(eh_digito(s[j + 1])) != 0) // '.'
-    if not real^ {
-        return j
-    }
-    j += 1
-    while eh_digito(s[j]) {
+    while eh_digito(s[j]) or ((s[j] == 95) and eh_digito(s[j + 1])) { // '_'
         j += 1
     }
     return j
+}
+
+// F4: 1.5 e 1e9, 1.5e-3, 2E+4 (sinal dentro do token); um 'e' sem digito nao entra aqui (quem avisa e numero_mal_formado)
+proc fim_do_numero(s: []u8, i: u32, real: ^bool) -> u32 {
+    var j: u32 = fim_dos_digitos(s, i)
+    real^ = (s[j] == 46) and (common.c2f_b2i32(eh_digito(s[j + 1])) != 0) // '.'
+    if real^ {
+        j = fim_dos_digitos(s, j + 1)
+    }
+    if expoente_com_digito(s, j) {
+        real^ = true
+        var k: u32 = j + 1
+        if (s[k] == 43) or (s[k] == 45) { // '+' '-'
+            k += 1
+        }
+        j = fim_dos_digitos(s, k)
+    }
+    return j
+}
+
+// F4: 'e' ou 'E' no fim do numero, com sinal opcional e digito logo depois
+proc expoente_com_digito(s: []u8, j: u32) -> bool {
+    if (s[j] != 101) and (s[j] != 69) { // 'e' 'E'
+        return false
+    }
+    var k: u32 = j + 1
+    if (s[k] == 43) or (s[k] == 45) { // '+' '-'
+        k += 1
+    }
+    return eh_digito(s[k])
+}
+
+// F4: '_' solto e 'e' sem digito depois do numero = E0001 (1_ 1__0 1_.5 1e 1e_5 1e+)
+proc numero_mal_formado(lx: ^Lexer, s: []u8, fim: u32) -> bool {
+    if (s[fim] == 95) or ((s[fim] == 46) and (s[fim + 1] == 95)) { // '_' ; '.' '_'
+        _ = common.diag_relatar(lx.diag as ^common.Diag, common.E0001, fim, "sublinhado so vale entre digitos (1_000; nao no fim, duplo nem colado a '.' ou 'e')")
+        return true
+    }
+    if ((s[fim] == 101) or (s[fim] == 69)) and (not expoente_com_digito(s, fim)) { // 'e' 'E'
+        _ = common.diag_relatar(lx.diag as ^common.Diag, common.E0001, fim, "expoente sem digito: escreva 1e9, 1.5e-3 ou 2E+4")
+        return true
+    }
+    return false
 }
 
 // C: frontend/lexer.c:87
@@ -123,6 +159,12 @@ proc ler_numero_prefixado(lx: ^Lexer, i: ^u32) -> bool {
         return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, i^, msg_1)
     }
     for k in (i^ + 2)..<j {
+        if s[k] == 95 { // '_': so entre digitos (0xFF_FF, 0b1010_0101)
+            if (k == (i^ + 2)) or (k == (j - 1)) or (s[k + 1] == 95) {
+                return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, k, "sublinhado so vale entre digitos (0xFF_FF; nao no inicio, no fim nem duplo)")
+            }
+            continue
+        }
         var tern_1: i32 = common.c2f_b2i32((s[k] == 48) or (s[k] == 49))
         if common.c2f_b2i32(hex) != 0 {
             tern_1 = common.c2f_b2i32(eh_digito_hex(s[k]))
@@ -154,11 +196,19 @@ pub proc lexer_ler_inteiro_u64(s: []u8, valor: ^u64) -> bool {
     // C2F-18/N1: cursor (s, k); o C le ate o NUL, aqui o fim da fatia conta como NUL (c2f_nul_em_b)
     var v: u64 = 0
     var k: int = 0
+    if common.c2f_nul_em_b(s, 0) == 39 { // '\'' F4: 'a' e o escape valem o byte
+        valor^ = valor_do_caractere(s)
+        return true
+    }
     if eh_prefixo_de_numero(common.c2f_nul_em_b(s, 0), common.c2f_nul_em_b(s, 1)) {
         let hex: bool = common.c2f_nul_em_b(s, 1) == 120 // 'x'
         k = 2
         while true {
             let c: u8 = common.c2f_nul_em_b(s, k)
+            if c == 95 { // '_' F4: separador ja validado pelo lexico
+                k += 1
+                continue
+            }
             var cabe: bool = (c == 48) or (c == 49) // '0' '1'
             if hex {
                 cabe = eh_digito_hex(c)
@@ -187,8 +237,16 @@ pub proc lexer_ler_inteiro_u64(s: []u8, valor: ^u64) -> bool {
         valor^ = v
         return true
     }
-    while eh_digito(common.c2f_nul_em_b(s, k)) {
-        let d: u64 = (common.c2f_nul_em_b(s, k) as u64) - 48 // '0'
+    while true {
+        let c: u8 = common.c2f_nul_em_b(s, k)
+        if c == 95 { // '_' F4
+            k += 1
+            continue
+        }
+        if not eh_digito(c) {
+            break
+        }
+        let d: u64 = (c as u64) - 48 // '0'
         if v > ((18446744073709551615 - d) / 10) {
             return false
         }
@@ -197,6 +255,42 @@ pub proc lexer_ler_inteiro_u64(s: []u8, valor: ^u64) -> bool {
     }
     valor^ = v
     return true
+}
+
+// F4 (D4): valor do literal 'x': o byte, ou o escape (ver valor_do_escape)
+proc valor_do_caractere(s: []u8) -> u64 {
+    let c: u8 = common.c2f_nul_em_b(s, 1)
+    if c != 92 { // '\\'
+        return c as u64
+    }
+    return valor_do_escape(s, 1)
+}
+
+// F4/F5 (D4): valor do escape que comeca na barra s[k] (n t r 0 xHH; barra-dupla e aspas valem o proprio byte); so chamar com tamanho_do_escape > 0
+pub proc valor_do_escape(s: []u8, k: u32) -> u64 {
+    let e: u8 = s[k + 1]
+    if e == 110 { // 'n'
+        return 10
+    } else if e == 116 { // 't'
+        return 9
+    } else if e == 114 { // 'r'
+        return 13
+    } else if e == 48 { // '0'
+        return 0
+    } else if e == 120 { // 'x'
+        let alto: u64 = (s[k + 2] | 32) as u64
+        let baixo: u64 = (s[k + 3] | 32) as u64
+        return (valor_do_digito_hex(alto) * 16) + valor_do_digito_hex(baixo)
+    }
+    return e as u64
+}
+
+// F4: 0-9 e a-f (ja validados pelo lexico, c | 32 em minuscula)
+proc valor_do_digito_hex(ch: u64) -> u64 {
+    if ch <= 57 { // '9'
+        return ch - 48
+    }
+    return (ch - 97) + 10 // 'a'
 }
 
 // C: frontend/lexer.c:136
@@ -223,18 +317,34 @@ proc casar_simbolo(s: []u8, tipo: ^i32) -> u32 {
         tipo^ = TK_COLON
         return 1
     } else if sw_1 == 42 { // '*'
+        if b == 61 { // '='
+            tipo^ = TK_STAREQ
+            return 2
+        }
         tipo^ = TK_STAR
         return 1
     } else if sw_1 == 47 { // '/'
+        if b == 61 { // '='
+            tipo^ = TK_SLASHEQ
+            return 2
+        }
         tipo^ = TK_SLASH
         return 1
     } else if sw_1 == 37 { // '%'
+        if b == 61 { // '='
+            tipo^ = TK_PERCENTEQ
+            return 2
+        }
         tipo^ = TK_PERCENT
         return 1
     } else if sw_1 == 94 { // '^'
         tipo^ = TK_CARET
         return 1
     } else if sw_1 == 38 { // '&'
+        if b == 61 { // '='
+            tipo^ = TK_AMPEQ
+            return 2
+        }
         tipo^ = TK_AMP
         return 1
     } else if sw_1 == 61 { // '='
@@ -252,9 +362,17 @@ proc casar_simbolo(s: []u8, tipo: ^i32) -> u32 {
         tipo^ = TK_BANG
         return 1
     } else if sw_1 == 124 { // '|'
+        if b == 61 { // '='
+            tipo^ = TK_PIPEEQ
+            return 2
+        }
         tipo^ = TK_PIPE
         return 1
     } else if sw_1 == 126 { // '~'
+        if b == 61 { // '='
+            tipo^ = TK_TILEQ
+            return 2
+        }
         tipo^ = TK_TIL
         return 1
     } else if sw_1 == 35 { // '#'
@@ -270,6 +388,10 @@ proc casar_simbolo(s: []u8, tipo: ^i32) -> u32 {
         tipo^ = TK_RCOLCHETE
         return 1
     } else if sw_1 == 60 { // '<'
+        if (b == 60) and (s[2] == 61) { // '<' '='
+            tipo^ = TK_SHLEQ
+            return 3
+        }
         if b == 60 { // '<'
             tipo^ = TK_SHL
             return 2
@@ -281,6 +403,10 @@ proc casar_simbolo(s: []u8, tipo: ^i32) -> u32 {
         tipo^ = TK_LT
         return 1
     } else if sw_1 == 62 { // '>'
+        if (b == 62) and (s[2] == 61) { // '>' '='
+            tipo^ = TK_SHREQ
+            return 3
+        }
         if b == 62 { // '>'
             tipo^ = TK_SHR
             return 2
@@ -335,10 +461,19 @@ proc ler_texto(lx: ^Lexer, i: ^u32) -> bool {
     let f = lx.fonte as ^common.Fonte
     let s: []u8 = f.texto
     let n: u32 = f.tam as u32
+    let carrega: bool = eh_caminho_de_load(s, i^)
     var j: u32 = i^ + 1
     while (j < n) and (s[j] != 34) and (s[j] != 10) { // '"' '\n'
-        if (s[j] == 92) and (s[j + 1] != 10) { // '\\' '\n'
-            j += 2
+        if (s[j] == 92) and (s[j + 1] != 10) and (s[j + 1] != 0) { // '\\' '\n' NUL
+            if carrega {
+                j += 2
+            } else {
+                let tam_esc: u32 = tamanho_do_escape(s, j, 34)
+                if tam_esc == 0 {
+                    return escape_invalido(lx, s, j)
+                }
+                j += tam_esc
+            }
         } else {
             j += 1
         }
@@ -445,6 +580,96 @@ proc caractere_invalido(lx: ^Lexer, i: u32) -> bool {
     return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, i, msg_3)
 }
 
+// F4 (D4)/F5: tamanho do escape que comeca na barra s[k]: 2 para n t r 0, barra-dupla e a aspa dada (39 no caractere, 34 no texto); 4 para xHH; 0 = desconhecido
+pub proc tamanho_do_escape(s: []u8, k: u32, aspa: u8) -> u32 {
+    let c: u8 = s[k + 1]
+    if (c == 110) or (c == 116) or (c == 114) or (c == 92) or (c == aspa) or (c == 48) { // 'n' 't' 'r' '\\' aspa '0'
+        return 2
+    }
+    if (c == 120) and ((k + 3) < (len(s) as u32)) and eh_digito_hex(s[k + 2]) and eh_digito_hex(s[k + 3]) { // 'x'
+        return 4
+    }
+    return 0
+}
+
+// F5: como mostrar a barra e o byte seguinte na mensagem: '\q' se imprimivel, senao a barra seguida do byte 0xHH
+proc escape_mostrado(c: u8) -> str {
+    if (c >= 33) and (c < 127) { // '!' '~'
+        let v = common.c2f_byte_texto(c)
+        defer delete(v)
+        return format(f"'\\{v}'", alloc = heap)
+    }
+    let hex_e = common.c2f_hex_maiusc(common.c2f_s2u_64((c as i32) as i64), 2)
+    defer delete(hex_e)
+    return format(f"a barra seguida do byte 0x{hex_e}", alloc = heap)
+}
+
+// F5: barra do texto que nao forma escape valido: E0001 com a forma certa; \u ganha a dica do UTF-8
+proc escape_invalido(lx: ^Lexer, s: []u8, j: u32) -> bool {
+    let c: u8 = s[j + 1]
+    if c == 120 { // 'x'
+        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, j, "escape '\\x' sem 2 digitos hex: use \\xHH com 2 digitos 0-9 a-f (um byte)")
+    }
+    let mostrado = escape_mostrado(c)
+    defer delete(mostrado)
+    if c == 117 { // 'u'
+        let msg_u = format(f"escape desconhecido {mostrado} em texto: use \\n \\t \\r \\\\ \\\" \\0 ou \\xHH (2 digitos hex); o arquivo e UTF-8: escreva o proprio caractere, um byte = \\xHH", alloc = heap)
+        defer delete(msg_u)
+        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, j, msg_u)
+    }
+    let msg_1 = format(f"escape desconhecido {mostrado} em texto: use \\n \\t \\r \\\\ \\\" \\0 ou \\xHH (2 digitos hex)", alloc = heap)
+    defer delete(msg_1)
+    return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, j, msg_1)
+}
+
+// F5: #load("caminho") le o caminho cru (sem validar escape): a aspa de abertura em ini segue '(' e 'load' depois de '#'
+pub proc eh_caminho_de_load(s: []u8, ini: u32) -> bool {
+    var k: u32 = ini
+    while (k > 0) and ((s[k - 1] == 32) or (s[k - 1] == 9)) { // ' ' '\t'
+        k -= 1
+    }
+    if (k == 0) or (s[k - 1] != 40) { // '('
+        return false
+    }
+    k -= 1
+    while (k > 0) and ((s[k - 1] == 32) or (s[k - 1] == 9)) {
+        k -= 1
+    }
+    if k < 5 {
+        return false
+    }
+    if not ((s[k - 4] == 108) and (s[k - 3] == 111) and (s[k - 2] == 97) and (s[k - 1] == 100)) { // 'load'
+        return false
+    }
+    return s[k - 5] == 35 // '#'
+}
+
+// F4 (D4): 'a' e literal INTEIRO de um byte (tipo pelo contexto, como 97); vazio, multibyte ou escape desconhecido = E0001
+proc ler_caractere(lx: ^Lexer, i: ^u32) -> bool {
+    let s: []u8 = (lx.fonte as ^common.Fonte).texto
+    let ini: u32 = i^
+    var fim_corpo: u32 = ini + 2
+    if s[ini + 1] == 92 { // '\\'
+        let tam: u32 = tamanho_do_escape(s, ini + 1, 39)
+        if tam == 0 {
+            return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "escape desconhecido em caractere: use n t r, barra dupla, aspa escapada, 0 ou x seguido de 2 digitos hex")
+        }
+        fim_corpo = ini + 1 + tam
+    } else if s[ini + 1] == 39 { // '\''
+        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "caractere vazio: escreva um caractere ASCII entre as aspas simples")
+    } else if (s[ini + 1] == 10) or (s[ini + 1] == 0) { // '\n' e fim do texto
+        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "caractere sem aspa de fecho na mesma linha")
+    } else if (s[ini + 1] < 32) or (s[ini + 1] > 126) { // fora de 0x20..0x7E: multibyte ou controle
+        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "caractere fora de 0x20..0x7E (multibyte nao vale): use um caractere ASCII ou x seguido de 2 digitos hex")
+    }
+    if s[fim_corpo] != 39 { // '\''
+        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "caractere com mais de um byte: use um so caractere ASCII entre as aspas simples")
+    }
+    empurrar_token(lx, TK_INT, ini, fim_corpo + 1 - ini, -1)
+    i^ = fim_corpo + 1
+    return true
+}
+
 // C: frontend/lexer.c:257
 proc ler_um(lx: ^Lexer, i: ^u32) -> bool {
     let s: []u8 = (lx.fonte as ^common.Fonte).texto
@@ -460,6 +685,9 @@ proc ler_um(lx: ^Lexer, i: ^u32) -> bool {
         }
         var real: bool = false
         let fim: u32 = fim_do_numero(s, i^, &real)
+        if numero_mal_formado(lx, s, fim) {
+            return false
+        }
         var tipo_num: i32 = TK_INT
         if real {
             tipo_num = TK_REAL
@@ -467,6 +695,9 @@ proc ler_um(lx: ^Lexer, i: ^u32) -> bool {
         empurrar_token(lx, tipo_num, i^, fim - i^, -1)
         i^ = fim
         return true
+    }
+    if s[i^] == 39 { // '\''
+        return ler_caractere(lx, i)
     }
     var tipo: i32 = 0
     let n: u32 = casar_simbolo(s[i^..<len(s)], &tipo)

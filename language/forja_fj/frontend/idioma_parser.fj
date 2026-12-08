@@ -33,6 +33,12 @@ pub const DETECTOR_DETECTAR_PALAVRA_DE_PROC: u16 = 5
 pub const DETECTOR_DETECTAR_FOR_C: u16 = 6
 pub const DETECTOR_DETECTAR_BLOCO_NA_LINHA: u16 = 7
 pub const DETECTOR_DETECTAR_THROW: u16 = 8
+pub const DETECTOR_DETECTAR_DO_WHILE: u16 = 9
+pub const DETECTOR_DETECTAR_GOTO: u16 = 10
+pub const DETECTOR_DETECTAR_CONST_SEM_TIPO: u16 = 11
+pub const DETECTOR_DETECTAR_CASE_LITERAL: u16 = 12
+pub const DETECTOR_DETECTAR_PROC_ANINHADO: u16 = 13
+pub const DETECTOR_DETECTAR_CONST_LOCAL: u16 = 14
 pub proc chamar_detector(tag: u16, p: ^Parser, esperado: str) -> bool {
     if tag == 1 {
         return detectar_incremento(p, esperado)
@@ -57,6 +63,24 @@ pub proc chamar_detector(tag: u16, p: ^Parser, esperado: str) -> bool {
     }
     if tag == 8 {
         return detectar_throw(p, esperado)
+    }
+    if tag == 9 {
+        return detectar_do_while(p, esperado)
+    }
+    if tag == 10 {
+        return detectar_goto(p, esperado)
+    }
+    if tag == 11 {
+        return detectar_const_sem_tipo(p, esperado)
+    }
+    if tag == 12 {
+        return detectar_case_literal(p, esperado)
+    }
+    if tag == 13 {
+        return detectar_proc_aninhado(p, esperado)
+    }
+    if tag == 14 {
+        return detectar_const_local(p, esperado)
     }
     panic("tag de detector fora da tabela: frontend.chamar_detector")
     return false
@@ -155,7 +179,7 @@ proc detectar_incremento(p: ^Parser, esperado: str) -> bool {
     if (t != TK_PLUS and t != TK_MINUS) or tipo_seguinte(p) != t or not colados(p, p.cur) {
         return false
     }
-    if not prefixo and esperado != "'=', '+=' ou '-='" {
+    if not prefixo and esperado != "'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=' ou '>>='" {
         return false
     }
     var achado = "--"
@@ -277,7 +301,7 @@ proc detectar_atribuicao_curta(p: ^Parser, esperado: str) -> bool {
     if tipo_atual(p) != TK_COLON or tipo_seguinte(p) != TK_ASSIGN or not colados(p, p.cur) {
         return false
     }
-    if esperado != "'=', '+=' ou '-='" {
+    if esperado != "'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=' ou '>>='" {
         return false
     }
     while inicio > 0 and (p.toks[inicio - 1].tipo as i32) != TK_NL {
@@ -431,7 +455,7 @@ proc detectar_bloco_na_linha(p: ^Parser, esperado: str) -> bool {
 proc detectar_throw(p: ^Parser, esperado: str) -> bool {
     var palavras: [2]str = {"throw", "raise"}
     let sozinha = p.cur >= 1 and (p.cur == 1 or (p.toks[p.cur - 2].tipo as i32) == TK_NL or (p.toks[p.cur - 2].tipo as i32) == TK_LBRACE)
-    if esperado != "'=', '+=' ou '-='" or not sozinha or not nome_entre(p, p.cur - 1, palavras[..]) {
+    if esperado != "'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=' ou '>>='" or not sozinha or not nome_entre(p, p.cur - 1, palavras[..]) {
         return false
     }
     let membro = tipo_atual(p) == TK_IDENT and (p.toks[p.cur + 1].tipo as i32) == TK_DOT and (p.toks[p.cur + 2].tipo as i32) == TK_IDENT and fim_de_linha(p.toks[p.cur + 3].tipo as i32)
@@ -593,10 +617,79 @@ proc parser_idioma_array(p: ^Parser) {
     sugerir_array(p, &c)
 }
 
+// IA1 F1: do { } while: o 'do' cai como nome e o '{' e o erro.
+proc detectar_do_while(p: ^Parser, esperado: str) -> bool {
+    var palavras: [1]str = {"do"}
+    if esperado != "'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=' ou '>>='" or tipo_atual(p) != TK_LBRACE or p.cur == 0 or not nome_entre(p, p.cur - 1, palavras[..]) {
+        return false
+    }
+    let off = p.toks[p.cur - 1].off
+    var lit = Achado{id = common.IDI_DO_WHILE, ini = off, fim = off + 2, achado = "do", palavra = none, dica = "troque o do { por while c { (a condicao vai antes do corpo)"}
+    return relatar(p, &lit)
+}
+
+// IA1 F1: goto rotulo: o 'goto' cai como nome e o rotulo e o erro.
+proc detectar_goto(p: ^Parser, esperado: str) -> bool {
+    var palavras: [1]str = {"goto"}
+    if esperado != "'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=' ou '>>='" or tipo_atual(p) != TK_IDENT or p.cur == 0 or not nome_entre(p, p.cur - 1, palavras[..]) {
+        return false
+    }
+    let off = p.toks[p.cur - 1].off
+    var lit = Achado{id = common.IDI_GOTO, ini = off, fim = off + 4, achado = "goto", palavra = none, dica = "tire o goto e escreva o desvio com if, while, break, continue ou return"}
+    return relatar(p, &lit)
+}
+
+// IA1 F1: const N = 4 sem tipo: o '=' e o erro e o nome vem logo antes.
+proc detectar_const_sem_tipo(p: ^Parser, esperado: str) -> bool {
+    if esperado != "':'" or tipo_atual(p) != TK_ASSIGN or p.cur < 2 or (p.toks[p.cur - 2].tipo as i32) != KW_CONST {
+        return false
+    }
+    let t = &p.toks[p.cur - 1]
+    let nome = texto_do_token(p, t)
+    defer delete(nome)
+    var lit = Achado{id = common.IDI_CONST_SEM_TIPO, ini = t.off, fim = t.off + (t.len_c as u32), achado = nome, palavra = none, dica = "escreva o tipo depois do nome: const N: i32 = 4"}
+    return relatar(p, &lit)
+}
+
+// IA1 F1: case com valor literal (inteiro ou texto): o switch da Forja so testa tipo ou membro de enum.
+proc detectar_case_literal(p: ^Parser, esperado: str) -> bool {
+    let tipo = tipo_atual(p)
+    if esperado != "tipo ou enum do case" or (tipo != TK_INT and tipo != TK_REAL and tipo != TK_TEXTO) {
+        return false
+    }
+    let t = token_atual(p)
+    let texto = texto_do_token(p, t)
+    defer delete(texto)
+    var lit = Achado{id = common.IDI_CASE_LITERAL, ini = t.off, fim = t.off + (t.len_c as u32), achado = texto, palavra = none, dica = "troque o switch por if com else if que compara a variavel com o valor"}
+    return relatar(p, &lit)
+}
+
+// IA1 F1: proc dentro de proc (comando esperado, veio 'proc').
+proc detectar_proc_aninhado(p: ^Parser, esperado: str) -> bool {
+    if esperado != "comando" or tipo_atual(p) != KW_PROC {
+        return false
+    }
+    let t = token_atual(p)
+    var lit = Achado{id = common.IDI_PROC_ANINHADO, ini = t.off, fim = t.off + (t.len_c as u32), achado = "proc", palavra = none, dica = "tire o proc de dentro do outro e declare-o no nivel do arquivo"}
+    return relatar(p, &lit)
+}
+
+// IA1 F1: const dentro de proc (comando esperado, veio 'const').
+proc detectar_const_local(p: ^Parser, esperado: str) -> bool {
+    if esperado != "comando" or tipo_atual(p) != KW_CONST {
+        return false
+    }
+    let t = token_atual(p)
+    var lit = Achado{id = common.IDI_CONST_LOCAL, ini = t.off, fim = t.off + (t.len_c as u32), achado = "const", palavra = none, dica = "tire o const de dentro do proc e declare-o no nivel do arquivo"}
+    return relatar(p, &lit)
+}
+
+
 // C: frontend/idioma_parser.c:437
 // C2F-80: DETECTORES (8 ponteiros de funcao) -> tags 1..8 de chamar_detector, na ordem do C.
+// IA1 F1 (0.49.0): tags 9..14 sao as formas novas (do/while, goto, const sem tipo, case com literal, proc/const dentro de proc).
 proc parser_idioma(p: ^Parser, esperado: str) -> bool {
-    for i in 1..=8 {
+    for i in 1..=14 {
         if chamar_detector(i as u16, p, esperado) {
             return true
         }

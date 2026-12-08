@@ -8,6 +8,7 @@ import "ir"
 import "semantic"
 
 const TEXTO_NAO_NULO: str = "conversao 'as' para ponteiro nao nulo"
+const CODIGO_FAIXA: str = "R0001"
 
 // C: nativo/bir/bir_construir_ptr.c:23
 proc bir_regra_endereco(c: ^BirCtx, i: ^ir.IrInstr) -> bool {
@@ -249,24 +250,61 @@ proc frio_faixa(c: ^BirCtx, i: ^ir.IrInstr, frio: u32, v: BirOperando) {
     c.cur = salvo
 }
 
+// F7 0.49.0: `inteiro as Enum` salteado = fora quando o valor difere de todos os membros (E e de cada teste).
+proc fora_de_valores(c: ^BirCtx, i: ^ir.IrInstr, v: BirOperando) -> u32 {
+    let valores: []ir.Valor = i.args or_else {}
+    var fora: u32 = bir_comparar(c, BCOND_NE as u8, v, op_imed(valores[0].inteiro, BC_I64 as u8))
+    for k in (1 as u32)..<i.nargs {
+        let diferente: u32 = bir_comparar(c, BCOND_NE as u8, v, op_imed(valores[k as int].inteiro, BC_I64 as u8))
+        fora = bir_conta_nova(c, BC_I8 as u8, BirPedido{op = BIR_AND as u8, a = op_vreg(fora, BC_I8 as u8), b = op_vreg(diferente, BC_I8 as u8)})
+    }
+    return fora
+}
+
+// F7 0.49.0: R0001 de `inteiro as Enum` pelo forja_falha(codigo, causa, arquivo, linha) do runtime (x64 em C; wasm e aarch64
+// pelo proc falha de std:wasm_rt); a causa vem pronta do lowering em i.nome
+proc frio_enum(c: ^BirCtx, i: ^ir.IrInstr, frio: u32) {
+    let nomes: ^common.Interner = (c.e as ^BirEntrada).nomes as ^common.Interner
+    let salvo: u32 = c.cur
+    var linha: u32 = 0
+    c.cur = frio
+    var args: [4]BirOperando = {}
+    args[0] = op_vreg(bir_vreg_do_texto(c, CODIGO_FAIXA, (len(CODIGO_FAIXA) as u64) as u32), BC_I64 as u8)
+    args[1] = op_vreg(bir_vreg_do_texto(c, common.interner_texto(nomes, i.nome), common.interner_tam(nomes, i.nome)), BC_I64 as u8)
+    args[2] = bir_vreg_do_arquivo(c, i.pos, &linha)
+    args[3] = op_imed(linha as i64, BC_I32 as u8)
+    bir_armadilha(c, bir_simbolo_runtime(c, "forja_falha"), args[..])
+    c.cur = salvo
+}
+
 // C: nativo/bir/bir_construir_ptr.c:225
+// F7 0.49.0: a checagem de `inteiro as Enum` (op_aux = IR_AUX_CHECA_ENUM) vale tambem em release quando --checagem sim (padrao).
 proc bir_regra_verifica_faixa(c: ^BirCtx, i: ^ir.IrInstr) -> bool {
     var v: BirOperando = BirOperando{}
     var fora: u32 = 0
     var frio: u32 = 0
     var segue: u32 = 0
-    if (c.p as ^BirPrograma).modo != (BM_DEV as u8) {
+    let enum_chk: bool = i.op_aux == (ir.IR_AUX_CHECA_ENUM as u8)
+    if ((c.p as ^BirPrograma).modo != (BM_DEV as u8)) and (not (enum_chk and (c.p as ^BirPrograma).checagem)) {
         return true
     }
     if (not bir_operando_de(c, i, &i.a, &v)) or (not bir_operando_vreg(c, v, &v)) {
         return false
     }
     v = alargar64(c, v, i.a.tipo)
-    fora = condicao_fora(c, i, v)
+    if enum_chk and (i.nargs > 0) {
+        fora = fora_de_valores(c, i, v)
+    } else {
+        fora = condicao_fora(c, i, v)
+    }
     frio = bir_novo_bloco(c, true)
     segue = bir_novo_bloco(c, false)
     bir_desvia(c, op_vreg(fora, BC_I8 as u8), frio, segue)
-    frio_faixa(c, i, frio, v)
+    if enum_chk {
+        frio_enum(c, i, frio)
+    } else {
+        frio_faixa(c, i, frio, v)
+    }
     c.cur = segue
     return true
 }

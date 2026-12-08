@@ -8,7 +8,7 @@
 Uso: python -I md5_paridade.py --forja <abs forja.exe> [--saida <pasta de trabalho>] [--congelar | --contra-congelado]
 --congelar (0.21.0 P3): grava o lado C (onde C == x64) em rapido\\oraculo_congelado_g1_cli.json; o C roda pelo gaveta\\g1\\forja_g1.exe, o x64 pelo --forja.
 --contra-congelado: roda so o x64 e compara com o lado C congelado (sem gcc, sem forja_g1); chave ausente = FALHA.
-Versao: 1.2.4 (b03). Changelog: 1.2.4 - L4a: err_E0907_const_proc_assinatura entra em POSTERIORES_AO_CONGELAMENTO. 1.2.3 - L4b: err_E1007_load_absoluto entra em POSTERIORES_AO_CONGELAMENTO. 1.2.2 - G3 L1a: as 11 err_*_g3_* (modulo de pasta) entram em POSTERIORES_AO_CONGELAMENTO. 1.2.1 - 0.21.2 R10c: lista POSTERIORES_AO_CONGELAMENTO tira da varredura as err_*.fj criadas depois do congelamento do lado C (sem chave no oraculo selado). 1.2.0 -0.21.0 F4 passo 3: o caso (3) sai do lado C (o backend C foi aposentado): compara o x64 com esperados\\md5_x64_<fixture>.json (congelado so x64). Os casos (1), (2) e (4) seguem no oraculo congelado (--contra-congelado) sem mudanca.
+Versao: 1.2.5 (b03). Changelog: 1.2.5 - 0.49.0 F9a: as 26 fixtures err_* de F1-F8 (sintaxe e mensagem novas, Linguagem v1.14) entram em POSTERIORES_AO_CONGELAMENTO, pelo mesmo mecanismo das anteriores (lista literal com motivo por entrada); o congelado 0.23.0 nao as tem e nao se edita. 1.2.4 - L4a: err_E0907_const_proc_assinatura entra em POSTERIORES_AO_CONGELAMENTO. 1.2.3 - L4b: err_E1007_load_absoluto entra em POSTERIORES_AO_CONGELAMENTO. 1.2.2 - G3 L1a: as 11 err_*_g3_* (modulo de pasta) entram em POSTERIORES_AO_CONGELAMENTO. 1.2.1 - 0.21.2 R10c: lista POSTERIORES_AO_CONGELAMENTO tira da varredura as err_*.fj criadas depois do congelamento do lado C (sem chave no oraculo selado). 1.2.0 -0.21.0 F4 passo 3: o caso (3) sai do lado C (o backend C foi aposentado): compara o x64 com esperados\\md5_x64_<fixture>.json (congelado so x64). Os casos (1), (2) e (4) seguem no oraculo congelado (--contra-congelado) sem mudanca.
            1.1.1 - procurei_em (pastas de busca, depende do PATH) sai da comparacao C x x64; a presenca continua exigida. 1.1.0 - 0.21.0 P3: --congelar e --contra-congelado (classe cli); o item 5 (ld) so tem lado C, o x64 da X0105.
            1.0.0 - b03: primeira versao. Saida: uma linha por falha e, no fim, 'M-D5: N casos, K falhas'."""
 import argparse
@@ -265,6 +265,33 @@ POSTERIORES_AO_CONGELAMENTO = {
     "err_E0202_alias_i32_x_i64.fj",  # 0.45.0: idem (retorno i32 x 64 bits)
     "err_E0202_alias_f32_x_inteiro.fj",  # 0.45.0: idem (f32 x inteiro)
     "err_E0101_var_global.fj",  # 0.45.0: var global com a mensagem nova; fixture posterior ao congelamento do lado C
+    # 0.49.0 (F1-F8, Linguagem v1.14): fixtures de sintaxe nova ou de mensagem nova; o C congelado 0.23.0 nao conhece a forma e nao se edita
+    "err_E0110_do_while.fj",  # F1: do-while e forma de outra linguagem (E0110 com a forma da Forja)
+    "err_E0110_goto.fj",  # F1: goto e forma de outra linguagem (E0110)
+    "err_E0110_const_sem_tipo.fj",  # F1: const sem tipo (E0110)
+    "err_E0110_case_literal_inteiro.fj",  # F1: switch em inteiro (E0110 com if/else if)
+    "err_E0110_case_literal_texto.fj",  # F1: switch em str (E0110 com if/else if)
+    "err_E0110_proc_aninhado.fj",  # F1: proc dentro de proc (E0110)
+    "err_E0110_const_local.fj",  # F1: const local (E0110)
+    "err_E0110_conversao_por_chamada.fj",  # F1: int(x) i32(x) float(x) (E0110 com x as T)
+    "err_E0110_xor_atribuicao.fj",  # F1: ^= nao existe (E0110; o xor e ~=)
+    "err_E0110_xor_composto.fj",  # F3: ^= composto (E0110; o xor composto e ~=)
+    "err_E0001_caractere_vazio.fj",  # F4: 'a' vazio (E0001)
+    "err_E0001_caractere_multibyte.fj",  # F4: caractere multibyte entre aspas simples (E0001)
+    "err_E0001_sublinhado_duplo.fj",  # F4: _ duplo em numero (E0001)
+    "err_E0001_expoente_sem_digito.fj",  # F4: expoente sem digito (E0001)
+    "err_E0001_escape_desconhecido.fj",  # F5: escape desconhecido em texto (E0001)
+    "err_E0001_escape_hex_curto.fj",  # F5: \x com um digito so (E0001)
+    "err_E0001_escape_unicode.fj",  # F5: \u nao existe (E0001)
+    "err_E0302_if_sem_else.fj",  # F2: if sem else nao termina o proc (E0302)
+    "err_E0302_switch_caso_sem_return.fj",  # F2: caso sem return no switch (E0302)
+    "err_E0302_while_com_break.fj",  # F2: while true com break nao termina o proc (E0302)
+    "err_E0303_atrib_bits_com_sinal.fj",  # F3: &= ~= <<= com inteiro com sinal (E0303)
+    "err_E0705_atrib_composta_em_let.fj",  # F3: composta em let (E0705)
+    "err_E0301_enum_as_real.fj",  # F7: enum as real (E0301)
+    "err_E0420_inteiro_fora_do_enum.fj",  # F7: n as Enum com constante fora (E0420)
+    "err_E0607_case_lista_incompleta.fj",  # F6: lista de case que nao cobre o enum (E0607)
+    "err_E0608_case_lista_em_union.fj",  # F6: lista de case em union (E0608)
 }
 
 
