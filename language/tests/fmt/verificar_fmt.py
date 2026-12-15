@@ -13,8 +13,8 @@ Provas:
 Pulados (fmt recusa, ast nao le, original nao roda igual) sao contados em separado e NAO sao falha.
 
 Uso: python tests\\fmt\\verificar_fmt.py --forja compiler\\forja.exe [--listar] | --selftest
-Versao: 0.4.2
-Changelog: 0.4.2 - 0.21.0 F4 passo 3: sai o c_igual (build --modo c da copia formatada contra o do original): o backend C foi aposentado. A prova (d) segue com exit e stdout iguais, no x64.
+Versao: 0.4.3
+Changelog: 0.4.3 - 0.49.1: o espelho em %TEMP% mantem webview.dll (o #load do exemplo app_desktop precisa dela; as demais *.dll seguem de fora). 0.4.2 -0.21.0 F4 passo 3: sai o c_igual (build --modo c da copia formatada contra o do original): o backend C foi aposentado. A prova (d) segue com exit e stdout iguais, no x64.
            0.4.1 - F1 U1: examples entra no portao canonico (os 2 arquivos migrados com autorizacao do usuario).
            0.4.0 - F1 U1: +portao canonico (VerificarPortaoCanonico): 'forja fmt <arq>' em dry-run nas pastas migradas (std, engine\\forja, tests\\lowering, tests\\semantica ok_*) tem de sair 0; nao_analisado (std\\fmt\\date.fj) nao e falha.
            0.3.0 - F1 P3: +(c) texto sem espaco fora de string e comentario; +(d) execucao de 40 programas (run e build --modo c); +negativo de token grande em arquivo; corpus com vendor, engine\\forja e benchmark\\corpus; resumo por prova (a), (b), (c).
@@ -227,7 +227,8 @@ def MedirCorpus(Forja):
             with Trava:
                 if Pasta not in Espelhos:
                     Destino = os.path.join(Raiz, str(len(Espelhos)))
-                    shutil.copytree(Pasta, Destino, ignore=shutil.ignore_patterns("*.exe", "*.o", "*.dll"))
+                    Ignorar = shutil.ignore_patterns("*.exe", "*.o", "*.dll")
+                    shutil.copytree(Pasta, Destino, ignore=lambda Dir, Nomes: [N for N in Ignorar(Dir, Nomes) if N != "webview.dll"])
                     Espelhos[Pasta] = Destino
                 return Espelhos[Pasta]
 

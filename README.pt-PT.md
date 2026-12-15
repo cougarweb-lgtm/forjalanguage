@@ -261,7 +261,7 @@ As bibliotecas C pré-compiladas (`.a`/`.dll`, usadas por `vendor:*`) e a biblio
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -270,6 +270,15 @@ forja run shaping_basico.fj -- oraculos\dados
 ```
 
 O `import "vendor:..."` procura uma pasta `vendor` ao lado do ficheiro principal. Por isso é preciso a junção; faça o mesmo (ou copie `language\vendor`) no seu projeto. Execute os exemplos de dentro de `language\exemplos_libs`; o comentário no topo de cada um diz como compilar e onde está a saída esperada.
+
+**Exemplo de aplicação de secretária (Windows x64): `language/exemplos_libs/app_desktop/`.** Uma aplicação completa, feita de uma janela HTML/CSS/JS (WebView2, Bootstrap) e código Forja nativo com SQLite, uma ponte JS de uma única função, um servidor MCP e um autoteste, compilada num único `.exe` pequeno: o que faz uma aplicação Electron + Node.js, sem Node.js. Tem a sua própria junção `vendor` (o mesmo comando, com `app_desktop` no caminho) e um `README.txt`; a explicação, com uma demonstração ao vivo, está em [forjalanguage.online/pt-pt/desktop.html](https://forjalanguage.online/pt-pt/desktop.html).
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
 
 **Servidores de teste locais e e-mail (Python 3).** Estes seis exemplos correm através de um script que inicia o servidor de teste por si. Os que usam TLS precisam antes dos certificados de teste: execute `language/tests/rede/certs/gerar_certs.sh` no Git Bash (veja o cabeçalho dele). Na pasta do repositório:
 
@@ -302,4 +311,4 @@ Bibliotecas de terceiros mantêm as próprias licenças: [`THIRD_PARTY_NOTICES.t
 
 ## Estado
 
-Compilador **0.49.0**, linguagem **v1.14**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256.
+Compilador **0.49.1**, linguagem **v1.14**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256.

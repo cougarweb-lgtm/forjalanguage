@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -270,6 +270,15 @@ forja run shaping_basico.fj -- oraculos\dados
 ```
 
 `import "vendor:..."`는 주 파일 옆의 `vendor` 폴더를 찾습니다. 그래서 정션(junction)이 필요하며, 자신의 프로젝트에서도 같은 방식으로 하거나 `language\vendor`를 복사하십시오. 예제는 `language\exemplos_libs` 안에서 실행하십시오. 각 파일 맨 위의 주석에 빌드 방법과 기대 출력의 위치가 적혀 있습니다.
+
+**데스크톱 앱 예제 (Windows x64): `language/exemplos_libs/app_desktop/`.** HTML/CSS/JS 창(WebView2, Bootstrap)과 SQLite, 함수 하나짜리 JS 브리지, MCP 서버, 자가 테스트를 갖춘 네이티브 Forja 코드로 이루어진 완전한 앱이며, 작은 `.exe` 하나로 빌드됩니다. Node.js 없이 Electron + Node.js 앱이 하는 일을 합니다. 자체 `vendor` 정션(같은 명령, 경로에 `app_desktop` 포함)과 `README.txt`가 있습니다. 라이브 데모가 포함된 설명은 [forjalanguage.online/ko/desktop.html](https://forjalanguage.online/ko/desktop.html)에 있습니다.
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
 
 **로컬 테스트 서버와 이메일 (Python 3).** 이 여섯 예제(`http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local`, `mail_mime`)는 테스트 서버를 직접 띄우는 스크립트로 실행됩니다. TLS를 쓰는 예제(`https_local`, `smtp_local`, `imap_local`, `pop3_local`)는 먼저 테스트 인증서가 필요합니다: Git Bash에서 `language/tests/rede/certs/gerar_certs.sh`를 실행하십시오(스크립트 헤더 참조). 저장소 폴더에서:
 
@@ -302,4 +311,4 @@ wsl ./json_basico.elf
 
 ## 상태
 
-컴파일러 **0.49.0**, 언어 **v1.14**. Windows에서는 `run`, `test`, `build`가 동작합니다. ARM64/Android와 iOS 타깃은 에뮬레이터, 시뮬레이터, CI에서 검증되었으며, **실물 기기에서는 검증되지 않았습니다**. `forja.exe`는 디지털 서명이 되어 있지 않으므로 Windows가 경고할 수 있습니다. SHA256을 확인하십시오.
+컴파일러 **0.49.1**, 언어 **v1.14**. Windows에서는 `run`, `test`, `build`가 동작합니다. ARM64/Android와 iOS 타깃은 에뮬레이터, 시뮬레이터, CI에서 검증되었으며, **실물 기기에서는 검증되지 않았습니다**. `forja.exe`는 디지털 서명이 되어 있지 않으므로 Windows가 경고할 수 있습니다. SHA256을 확인하십시오.

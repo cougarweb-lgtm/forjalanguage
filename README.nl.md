@@ -261,7 +261,7 @@ De vooraf gebouwde C-bibliotheken (`.a`/`.dll`, gebruikt door `vendor:*`) en de 
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -270,6 +270,15 @@ forja run shaping_basico.fj -- oraculos\dados
 ```
 
 `import "vendor:..."` zoekt een map `vendor` naast het hoofdbestand. Daarom is de junction nodig; doe hetzelfde (of kopieer `language\vendor`) in je eigen project. Voer de voorbeelden uit vanuit `language\exemplos_libs`; het commentaar bovenaan elk voorbeeld zegt hoe je het bouwt en waar de verwachte uitvoer staat.
+
+**Voorbeeld desktop-app (Windows x64): `language/exemplos_libs/app_desktop/`.** Een volledige app, bestaande uit een HTML/CSS/JS-venster (WebView2, Bootstrap) en native Forja-code met SQLite, een JS-brug met één functie, een MCP-server en een zelftest, gebouwd tot één klein `.exe`-bestand: wat een Electron- + Node.js-app doet, zonder Node.js. Het heeft een eigen `vendor`-junction (hetzelfde commando, met `app_desktop` in het pad) en een `README.txt`; de uitleg, met een live demo, staat op [forjalanguage.online/nl/desktop.html](https://forjalanguage.online/nl/desktop.html).
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
 
 **Lokale testservers en e-mail (Python 3).** Deze zes voorbeelden draaien via een script dat de testserver zelf opstart. De TLS-varianten (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) hebben eerst testcertificaten nodig: voer `language/tests/rede/certs/gerar_certs.sh` uit in Git Bash (zie de kop van het script). Vanuit de map van de repository:
 
@@ -302,4 +311,4 @@ Bibliotheken van derden behouden hun eigen licenties: [`THIRD_PARTY_NOTICES.txt`
 
 ## Status
 
-Compiler **0.49.0**, taal **v1.14**. Op Windows: `run`, `test`, `build`. De doelen ARM64/Android en iOS zijn bewezen op emulatoren, simulatoren en CI, **niet op echte toestellen**. `forja.exe` is niet digitaal ondertekend: Windows kan een waarschuwing tonen; controleer de SHA256.
+Compiler **0.49.1**, taal **v1.14**. Op Windows: `run`, `test`, `build`. De doelen ARM64/Android en iOS zijn bewezen op emulatoren, simulatoren en CI, **niet op echte toestellen**. `forja.exe` is niet digitaal ondertekend: Windows kan een waarschuwing tonen; controleer de SHA256.

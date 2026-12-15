@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -270,6 +270,15 @@ forja run shaping_basico.fj -- oraculos\dados
 ```
 
 `import "vendor:..."` ищет папку `vendor` рядом с главным файлом. Поэтому нужна junction; сделайте то же (или скопируйте `language\vendor`) в своём проекте. Запускайте примеры изнутри `language\exemplos_libs`; комментарий в начале каждого файла говорит, как его собрать и где находится ожидаемый вывод.
+
+**Пример настольного приложения (Windows x64): `language/exemplos_libs/app_desktop/`.** Полное приложение из окна HTML/CSS/JS (WebView2, Bootstrap) и нативного кода на Forja с SQLite, JS-мостом из одной функции, сервером MCP и самопроверкой, собранное в один небольшой `.exe`: то, что делает приложение на Electron + Node.js, но без Node.js. У него есть собственная junction `vendor` (та же команда, с `app_desktop` в пути) и `README.txt`; объяснение с живой демонстрацией находится по адресу [forjalanguage.online/ru/desktop.html](https://forjalanguage.online/ru/desktop.html).
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
 
 **Локальные тестовые серверы и e-mail (Python 3).** Эти шесть примеров (`http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local` и `mail_mime`) работают через скрипт, который сам запускает тестовый сервер. Примерам с TLS (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) сначала нужны тестовые сертификаты: запустите `language/tests/rede/certs/gerar_certs.sh` в Git Bash (см. его заголовок). Из папки репозитория:
 
@@ -302,4 +311,4 @@ wsl ./json_basico.elf
 
 ## Состояние
 
-Компилятор **0.49.0**, язык **v1.14**. В Windows работают `run`, `test`, `build`. Цели ARM64/Android и iOS проверены на эмуляторах, симуляторах и в CI, **но не на реальных устройствах**. `forja.exe` не имеет цифровой подписи: Windows может предупредить; проверьте SHA256.
+Компилятор **0.49.1**, язык **v1.14**. В Windows работают `run`, `test`, `build`. Цели ARM64/Android и iOS проверены на эмуляторах, симуляторах и в CI, **но не на реальных устройствах**. `forja.exe` не имеет цифровой подписи: Windows может предупредить; проверьте SHA256.

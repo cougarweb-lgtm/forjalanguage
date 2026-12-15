@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -270,6 +270,15 @@ forja run shaping_basico.fj -- oraculos\dados
 ```
 
 `import "vendor:..."` 会在主文件旁边查找 `vendor` 文件夹，因此需要这个连接点（junction）。在您自己的项目中也请照做（或复制 `language\vendor`）。请在 `language\exemplos_libs` 内运行示例；每个示例顶部的注释说明了如何构建，以及预期输出位于何处。
+
+**桌面应用示例（Windows x64）：`language/exemplos_libs/app_desktop/`。** 这是一个完整的应用，由 HTML/CSS/JS 窗口（WebView2、Bootstrap）和原生 Forja 代码组成，包含 SQLite、一个只有一个函数的 JS 桥接、一个 MCP 服务器和一个自检，并构建为一个小型 `.exe`：相当于 Electron + Node.js 应用所做的事，但无需 Node.js。它有自己的 `vendor` 目录联接（同样的命令，路径中含 `app_desktop`）和一个 `README.txt`；附带实时演示的说明位于 [forjalanguage.online/zh/desktop.html](https://forjalanguage.online/zh/desktop.html)。
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
 
 **本地测试服务器与电子邮件（Python 3）。** `http_local`、`https_local`、`smtp_local`、`imap_local`、`pop3_local` 和 `mail_mime` 通过一个脚本运行，该脚本会自动启动测试服务器。使用 TLS 的示例（`https_local`、`smtp_local`、`imap_local`、`pop3_local`）需要先生成测试证书：在 Git Bash 中运行 `language/tests/rede/certs/gerar_certs.sh`（参见其文件头）。在仓库文件夹中执行：
 
@@ -302,4 +311,4 @@ wsl ./json_basico.elf
 
 ## 状态
 
-编译器 **0.49.0**，语言 **v1.14**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。
+编译器 **0.49.1**，语言 **v1.14**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。

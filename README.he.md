@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -270,6 +270,15 @@ forja run shaping_basico.fj -- oraculos\dados
 ```
 
 `import "vendor:..."` מחפש תיקייה בשם `vendor` ליד הקובץ הראשי. לכן צריך את ה-junction; עשו את אותו דבר (או העתיקו את `language\vendor`) בפרויקט שלכם. הריצו את הדוגמאות מתוך `language\exemplos_libs`; ההערה בראש כל אחת מהן מסבירה איך לבנות אותה ואיפה נמצא הפלט הצפוי.
+
+**דוגמה לאפליקציית שולחן עבודה (Windows x64): `language/exemplos_libs/app_desktop/`.** אפליקציה שלמה, שמורכבת מחלון HTML/CSS/JS (WebView2, Bootstrap) וקוד Forja מקורי עם SQLite, גשר JS בפונקציה אחת, שרת MCP ובדיקה עצמית, ונבנית ל-`.exe` קטן אחד: מה שאפליקציית Electron + Node.js עושה, בלי Node.js. יש לה junction `vendor` משלה (אותה פקודה, עם `app_desktop` בנתיב) ו-`README.txt`; ההסבר, עם הדגמה חיה, נמצא ב-[forjalanguage.online/he/desktop.html](https://forjalanguage.online/he/desktop.html).
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
 
 **שרתי בדיקה מקומיים ודואר אלקטרוני (Python 3).** שש הדוגמאות האלה רצות דרך סקריפט שמעלה את שרת הבדיקה בעצמו. אלה שמשתמשים ב-TLS (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) צריכים קודם תעודות בדיקה: הריצו את `language/tests/rede/certs/gerar_certs.sh` ב-Git Bash (ראו את הכותרת שלו). מתיקיית המאגר:
 
@@ -302,4 +311,4 @@ wsl ./json_basico.elf
 
 ## מצב
 
-קומפיילר **0.49.0**, שפה **v1.14**. ב-Windows: `run`, `test`, `build`. היעדים ARM64/Android ו-iOS הוכחו באמולטורים, בסימולטורים וב-CI, **לא על מכשירים אמיתיים**. `forja.exe` אינו חתום דיגיטלית: Windows עשוי להציג אזהרה; בדקו את ה-SHA256.
+קומפיילר **0.49.1**, שפה **v1.14**. ב-Windows: `run`, `test`, `build`. היעדים ARM64/Android ו-iOS הוכחו באמולטורים, בסימולטורים וב-CI, **לא על מכשירים אמיתיים**. `forja.exe` אינו חתום דיגיטלית: Windows עשוי להציג אזהרה; בדקו את ה-SHA256.

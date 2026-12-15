@@ -261,7 +261,7 @@ Le librerie C precompilate (`.a`/`.dll`, usate da `vendor:*`) e la libreria C mu
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -270,6 +270,15 @@ forja run shaping_basico.fj -- oraculos\dados
 ```
 
 `import "vendor:..."` cerca una cartella `vendor` accanto al file principale. Per questo serve la junction; fai lo stesso (oppure copia `language\vendor`) nel tuo progetto. Esegui gli esempi dall'interno di `language\exemplos_libs`; il commento in cima a ciascuno indica come compilarlo e dove si trova l'output atteso.
+
+**Esempio di app desktop (Windows x64): `language/exemplos_libs/app_desktop/`.** Un'app completa fatta di una finestra HTML/CSS/JS (WebView2, Bootstrap) e di codice Forja nativo con SQLite, un ponte JS a una sola funzione, un server MCP e un self-test, compilata in un unico piccolo `.exe`: ciò che fa un'app Electron + Node.js, senza Node.js. Ha una junction `vendor` propria (lo stesso comando, con `app_desktop` nel percorso) e un `README.txt`; la spiegazione, con una demo dal vivo, è su [forjalanguage.online/it/desktop.html](https://forjalanguage.online/it/desktop.html).
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
 
 **Server di test locali ed e-mail (Python 3).** Questi sei esempi (`http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local`, `mail_mime`) vengono eseguiti tramite uno script che avvia da sé il server di test. Quelli che usano TLS (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) richiedono prima i certificati di test: esegui `language/tests/rede/certs/gerar_certs.sh` in Git Bash (vedi la sua intestazione). Dalla cartella del repository:
 
@@ -302,4 +311,4 @@ Le librerie di terze parti mantengono le proprie licenze: [`THIRD_PARTY_NOTICES.
 
 ## Stato
 
-Compilatore **0.49.0**, linguaggio **v1.14**. Su Windows: `run`, `test`, `build`. I target ARM64/Android e iOS sono stati verificati su emulatori, simulatori e CI, **non su dispositivi reali**. `forja.exe` non è firmato digitalmente: Windows potrebbe avvisare; verifica lo SHA256.
+Compilatore **0.49.1**, linguaggio **v1.14**. Su Windows: `run`, `test`, `build`. I target ARM64/Android e iOS sono stati verificati su emulatori, simulatori e CI, **non su dispositivi reali**. `forja.exe` non è firmato digitalmente: Windows potrebbe avvisare; verifica lo SHA256.

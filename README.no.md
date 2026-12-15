@@ -261,7 +261,7 @@ De forhåndskompilerte C-bibliotekene (`.a`/`.dll`, brukt av `vendor:*`) og C-bi
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.0/forja-vendor-libs-0.49.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -270,6 +270,15 @@ forja run shaping_basico.fj -- oraculos\dados
 ```
 
 `import "vendor:..."` leter etter en mappe `vendor` ved siden av hovedfilen. Derfor trengs junctionen; gjør det samme (eller kopier `language\vendor`) i ditt eget prosjekt. Kjør eksemplene inne i `language\exemplos_libs`; kommentaren øverst i hvert eksempel forteller hvordan det bygges og hvor den forventede utdataen ligger.
+
+**Eksempel på skrivebordsapp (Windows x64): `language/exemplos_libs/app_desktop/`.** En komplett app bygget av et HTML/CSS/JS-vindu (WebView2, Bootstrap) og native Forja-kode med SQLite, en JS-bro med én funksjon, en MCP-server og en selvtest, bygget til én liten `.exe`: det en Electron- + Node.js-app gjør, uten Node.js. Den har en egen `vendor`-junction (samme kommando, med `app_desktop` i stien) og en `README.txt`; forklaringen, med en live demo, ligger på [forjalanguage.online/no/desktop.html](https://forjalanguage.online/no/desktop.html).
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
 
 **Lokale testservere og e-post (Python 3).** `http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local` og `mail_mime` kjøres via et skript som starter testserveren for deg. De som bruker TLS (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) trenger først testsertifikater: kjør `language/tests/rede/certs/gerar_certs.sh` i Git Bash (se toppen av den). Fra repositoriemappen:
 
@@ -302,4 +311,4 @@ Tredjepartsbiblioteker beholder sine egne lisenser: [`THIRD_PARTY_NOTICES.txt`](
 
 ## Status
 
-Kompilatoren **0.49.0**, språket **v1.14**. På Windows: `run`, `test`, `build`. Målene ARM64/Android og iOS er verifisert i emulatorer, simulatorer og CI, **ikke på ekte enheter**. `forja.exe` er ikke digitalt signert: Windows kan advare; sjekk SHA256.
+Kompilatoren **0.49.1**, språket **v1.14**. På Windows: `run`, `test`, `build`. Målene ARM64/Android og iOS er verifisert i emulatorer, simulatorer og CI, **ikke på ekte enheter**. `forja.exe` er ikke digitalt signert: Windows kan advare; sjekk SHA256.
