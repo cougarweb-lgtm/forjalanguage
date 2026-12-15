@@ -2,7 +2,9 @@
 // sha256 de nativo/fmt/pe_recursos.c: 59d036b61d8b0b781f0dedb910877e33fa38132fed01067f39df8ff7219384d0
 // sha256 de nativo/fmt/pe_recursos.h: fae1c8a7be80926837a4c4b72a5e54a41211ff981159aef5b99d292506dac063
 // gerado por c2forja esqueleto 0.3.2
-// Versao: 0.1.0
+// Versao: 0.2.0
+// Changelog: 0.2.0 - --icone: arvore de recursos generica (tipos 3, 14, 16, 24; ids crescentes; idioma 1033) e ico_conferir (quadro PNG ou BITMAPINFOHEADER de 40 bytes, dimensao igual a da entrada). Sem icone a saida e a mesma da 0.1.0 byte a byte.
+//            0.1.0 - porte inicial (VERSION e MANIFEST).
 
 import "common"
 
@@ -20,15 +22,16 @@ const RS_TIPO_MANIFESTO: u32 = 24
 const RS_ID_UNICO: u32 = 1
 const RS_LINGUA: u32 = 1033
 const RS_SUBDIR: u32 = 2147483648
-const RS_TAM_DIR: u32 = 16
-const RS_TAM_ENTRADA: u32 = 8
-const RS_TAM_DIR_1: u32 = 24
-const RS_TAM_DADOS: u32 = 16
-const RS_QTD: u32 = 2
-const RS_OFF_NOMES: u32 = 32
-const RS_PASSO_RECURSO: u32 = 48
-const RS_OFF_DADOS: u32 = 128
-const RS_OFF_BLOBS: u32 = 160
+const RS_TAM_DIR: u64 = 16
+const RS_TAM_ENTRADA: u64 = 8
+const RS_TAM_DADOS: u64 = 16
+const RS_TIPO_ICONE: u32 = 3
+const RS_TIPO_GRUPO_ICONE: u32 = 14
+const RS_ID_GRUPO_ICONE: u32 = 32512
+const ICO_TAM_CABECALHO: u64 = 6
+const ICO_TAM_ENTRADA: u64 = 16
+const ICO_TAM_BMP_INFO: u64 = 40
+const ICO_ASSINATURA_PNG: [8]u8 = {137, 80, 78, 71, 13, 10, 26, 10}
 const RS_TIPO_TEXTO: u32 = 1
 const RS_TIPO_BINARIO: u32 = 0
 const RS_TAM_FIXO: u32 = 52
@@ -39,7 +42,6 @@ const RS_SO_NT_WIN32: u32 = 262148
 const RS_TIPO_APP: u32 = 1
 const RS_TRADUCAO: u32 = 78644233
 const RS_MANIFESTO: str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\"><trustInfo xmlns=\"urn:schemas-microsoft-com:asm.v3\"><security><requestedPrivileges><requestedExecutionLevel level=\"asInvoker\" uiAccess=\"false\"/></requestedPrivileges></security></trustInfo><compatibility xmlns=\"urn:schemas-microsoft-com:compatibility.v1\"><application><supportedOS Id=\"{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}\"/></application></compatibility></assembly>\r\n"
-const TIPOS: [2]u32 = {16, 24}
 
 // C: nativo/fmt/pe_recursos.c:49
 proc rs_u16(b: ^[dynamic]u8, v: u32) {
@@ -211,51 +213,335 @@ proc rs_entrada(b: ^[dynamic]u8, id: u32, destino: u32) {
     rs_u32(b, destino)
 }
 
+// Uma folha da arvore: tipo, id, tamanho do blob e posicao dele no corpo (a partir do 1o blob)
+struct RsFolha {
+    tipo: u32
+    id: u32
+    tam: u32
+    pos: u32
+}
+
+// Fim da sequencia de folhas que comeca em 'ini' com o mesmo tipo (as folhas vem ordenadas por tipo)
+proc rs_fim_tipo(folhas: []RsFolha, ini: u64) -> u64 {
+    var fim: u64 = ini
+    while (fim < (len(folhas) as u64)) and (folhas[fim].tipo == folhas[ini].tipo) {
+        fim += 1
+    }
+    return fim
+}
+
+// Quantos tipos distintos ha nas folhas
+proc rs_qtd_tipos(folhas: []RsFolha) -> u64 {
+    var qtd: u64 = 0
+    var k: u64 = 0
+    while k < (len(folhas) as u64) {
+        k = rs_fim_tipo(folhas, k)
+        qtd += 1
+    }
+    return qtd
+}
+
+// Deslocamento, dentro da arvore, do diretorio de tipo que comeca em 'ini' (ini = len: onde comecam os dados).
+// Cada tipo ocupa o diretorio dele (16 + 8 por id) seguido de um diretorio de 24 bytes por id.
+proc rs_pos_tipo(folhas: []RsFolha, ini: u64) -> u64 {
+    var pos: u64 = RS_TAM_DIR + RS_TAM_ENTRADA * rs_qtd_tipos(folhas)
+    var k: u64 = 0
+    while k < ini {
+        let fim = rs_fim_tipo(folhas, k)
+        pos += (RS_TAM_DIR + RS_TAM_ENTRADA * (fim - k)) + (RS_TAM_DIR + RS_TAM_ENTRADA) * (fim - k)
+        k = fim
+    }
+    return pos
+}
+
+// Tamanho total da arvore (diretorios e entradas de dados), antes dos blobs
+proc rs_tam_arvore(folhas: []RsFolha) -> u64 {
+    return rs_pos_tipo(folhas, len(folhas) as u64) + RS_TAM_DADOS * (len(folhas) as u64)
+}
+
 // C: nativo/fmt/pe_recursos.c:203
-proc rs_arvore(b: ^[dynamic]u8, rva_blob: [2]u32, tam_blob: [2]u32) {
-    rs_dir(b, RS_QTD)
-    for k in (0 as u32)..<RS_QTD {
-        rs_entrada(b, TIPOS[k], (RS_OFF_NOMES + (k * RS_PASSO_RECURSO)) | RS_SUBDIR)
+// Arvore tipo -> id -> idioma 1033 -> dado. Ordem: raiz, e por tipo o diretorio do tipo seguido dos diretorios de id; por fim as entradas de dado.
+proc rs_arvore(b: ^[dynamic]u8, folhas: []RsFolha, rva_corpo: u64) {
+    let total: u64 = len(folhas) as u64
+    let base_dados: u64 = rs_pos_tipo(folhas, total)
+    rs_dir(b, rs_qtd_tipos(folhas) as u32)
+    var k: u64 = 0
+    while k < total {
+        rs_entrada(b, folhas[k].tipo, (rs_pos_tipo(folhas, k) as u32) | RS_SUBDIR)
+        k = rs_fim_tipo(folhas, k)
     }
-    for k in (0 as u32)..<RS_QTD {
-        let nomes: u32 = RS_OFF_NOMES + (k * RS_PASSO_RECURSO)
-        rs_dir(b, 1)
-        rs_entrada(b, RS_ID_UNICO, (nomes + RS_TAM_DIR_1) | RS_SUBDIR)
-        rs_dir(b, 1)
-        rs_entrada(b, RS_LINGUA, RS_OFF_DADOS + (k * RS_TAM_DADOS))
+    k = 0
+    while k < total {
+        let fim = rs_fim_tipo(folhas, k)
+        let n: u64 = fim - k
+        let dir_tipo: u64 = rs_pos_tipo(folhas, k)
+        rs_dir(b, n as u32)
+        for i in k..<fim {
+            let dir_id: u64 = dir_tipo + RS_TAM_DIR + RS_TAM_ENTRADA * n + (RS_TAM_DIR + RS_TAM_ENTRADA) * (i - k)
+            rs_entrada(b, folhas[i].id, (dir_id as u32) | RS_SUBDIR)
+        }
+        for i in k..<fim {
+            rs_dir(b, 1)
+            rs_entrada(b, RS_LINGUA, (base_dados + RS_TAM_DADOS * i) as u32)
+        }
+        k = fim
     }
-    for k in (0 as u32)..<RS_QTD {
-        rs_u32(b, rva_blob[k])
-        rs_u32(b, tam_blob[k])
+    for i in (0 as u64)..<total {
+        rs_u32(b, (rva_corpo + (folhas[i].pos as u64)) as u32)
+        rs_u32(b, folhas[i].tam)
         rs_u32(b, 0)
         rs_u32(b, 0)
     }
 }
 
+// Guarda um blob no corpo (alinhado a 4 bytes) e a folha dele; as folhas entram por tipo crescente
+proc rs_guardar_blob(folhas: ^[dynamic]RsFolha, corpo: ^[dynamic]u8, tipo: u32, id: u32, dados: []u8) {
+    append(folhas, item = RsFolha{tipo = tipo, id = id, tam = (len(dados) as u64) as u32, pos = (len(corpo^) as u64) as u32})
+    append(corpo, items = dados)
+    rs_pad4(corpo)
+}
+
+// Quadros do .ico: cada um vira o RT_ICON de id 1..N (bytes iguais aos da entrada) e o RT_GROUP_ICON de id 32512 lista os quadros
+proc rs_icones(folhas: ^[dynamic]RsFolha, corpo: ^[dynamic]u8, ico: []u8) {
+    let qtd: u64 = ico_le(ico, 4, 2)
+    var grupo = make([dynamic]u8, alloc = heap)
+    defer delete(grupo)
+    rs_u16(&grupo, 0)
+    rs_u16(&grupo, 1)
+    rs_u16(&grupo, qtd as u32)
+    for k in (0 as u64)..<qtd {
+        let e: u64 = ICO_TAM_CABECALHO + ICO_TAM_ENTRADA * k
+        let tam: u64 = ico_le(ico, e + 8, 4)
+        let off: u64 = ico_le(ico, e + 12, 4)
+        rs_guardar_blob(folhas, corpo, RS_TIPO_ICONE, (k + 1) as u32, ico[off..<(off + tam)])
+        append(&grupo, items = ico[e..<(e + 8)])
+        rs_u32(&grupo, tam as u32)
+        rs_u16(&grupo, (k + 1) as u32)
+    }
+    rs_guardar_blob(folhas, corpo, RS_TIPO_GRUPO_ICONE, RS_ID_GRUPO_ICONE, grupo[..])
+}
+
 // C: nativo/fmt/pe_recursos.c:225
-// C2F-INDECIDIVEL: blobs[RS_QTD] (versao e manifesto) viram dois buffers nomeados (sem array de [dynamic])
-pub proc pe_acrescentar_recursos(im: ^Imagem, versao: str, erro: ^common.Diag) -> bool {
+// icone: bytes de um .ico ja conferidos por ico_conferir (none = sem icone; a saida fica igual a da 0.1.0)
+pub proc pe_acrescentar_recursos(im: ^Imagem, versao: str, icone: ?str, erro: ^common.Diag) -> bool {
     let rva: u32 = imagem_proximo_rva(im)
+    var folhas = make([dynamic]RsFolha, alloc = heap)
+    var corpo = make([dynamic]u8, alloc = heap)
     var blob_versao: [dynamic]u8 = make([dynamic]u8, alloc = heap)
-    var blob_manifesto: [dynamic]u8 = make([dynamic]u8, alloc = heap)
     var secao: [dynamic]u8 = make([dynamic]u8, alloc = heap)
+    if icone != none {
+        rs_icones(&folhas, &corpo, as_bytes(icone or_else ""))
+    }
     rs_montar_versao(&blob_versao, versao)
-    append(&blob_manifesto, items = as_bytes(RS_MANIFESTO))
-    var rva_blob: [2]u32 = {0, 0}
-    var tam_blob: [2]u32 = {0, 0}
-    tam_blob[0] = (len(blob_versao) as u64) as u32
-    rva_blob[0] = wrapping_add(rva, RS_OFF_BLOBS)
-    rva_blob[1] = wrapping_add(rva_blob[0], (wrapping_add(tam_blob[0], 3) & ~3))
-    tam_blob[1] = (len(blob_manifesto) as u64) as u32
-    rs_arvore(&secao, rva_blob, tam_blob)
-    append(&secao, items = blob_versao[..])
-    rs_pad4(&secao)
-    append(&secao, items = blob_manifesto[..])
-    rs_pad4(&secao)
-    delete(blob_versao)
-    delete(blob_manifesto)
+    rs_guardar_blob(&folhas, &corpo, RS_TIPO_VERSAO, RS_ID_UNICO, blob_versao[..])
+    rs_guardar_blob(&folhas, &corpo, RS_TIPO_MANIFESTO, RS_ID_UNICO, as_bytes(RS_MANIFESTO))
+    let base_corpo: u64 = (rva as u64) + rs_tam_arvore(folhas[..])
+    rs_arvore(&secao, folhas[..], base_corpo)
+    append(&secao, items = corpo[..])
     var pedido: PeSecaoPedido = PeSecaoPedido{nome = ".rsrc", caracteristicas = RS_SECAO, bytes = &secao, tam_virtual = (len(secao) as u64) as u32}
     let rva_rsrc: u32 = imagem_secao(im, &pedido, erro)
+    delete(folhas)
+    delete(corpo)
+    delete(blob_versao)
     delete(secao)
     return rva_rsrc != 0
+}
+
+// Little-endian de n bytes a partir de pos (quem chama confere os limites)
+proc ico_le(b: []u8, pos: u64, n: u64) -> u64 {
+    var v: u64 = 0
+    var k: u64 = n
+    while k > 0 {
+        k -= 1
+        v = (v << 8) | (b[pos + k] as u64)
+    }
+    return v
+}
+
+// Big-endian de n bytes a partir de pos (o IHDR do PNG)
+proc ico_be(b: []u8, pos: u64, n: u64) -> u64 {
+    var v: u64 = 0
+    for k in (0 as u64)..<n {
+        v = (v << 8) | (b[pos + k] as u64)
+    }
+    return v
+}
+
+// A assinatura do PNG (8 bytes) esta em off? (indexa a constante, nao a fatia: const nao vira fatia)
+proc ico_e_png(b: []u8, off: u64, tam: u64) -> bool {
+    if tam < 8 {
+        return false
+    }
+    for k in (0 as u64)..<8 {
+        if b[off + k] != ICO_ASSINATURA_PNG[k] {
+            return false
+        }
+    }
+    return true
+}
+
+// Os bytes de marca estao em pos? (false se nao cabem no arquivo)
+proc ico_casa(b: []u8, pos: u64, marca: []u8) -> bool {
+    if pos + (len(marca) as u64) > (len(b) as u64) {
+        return false
+    }
+    for k in (0 as u64)..<(len(marca) as u64) {
+        if b[pos + k] != marca[k] {
+            return false
+        }
+    }
+    return true
+}
+
+// Confere um .ico inteiro antes da arvore: cabecalho, tabela e cada quadro. none = ok; senao a causa (sem o caminho do arquivo).
+pub proc ico_conferir(ico: []u8) -> ?str {
+    let total: u64 = len(ico) as u64
+    if total == 0 {
+        return "arquivo vazio"
+    }
+    if total < ICO_TAM_CABECALHO {
+        return "cabecalho ICO incompleto"
+    }
+    if (ico_le(ico, 0, 2) != 0) or (ico_le(ico, 2, 2) != 1) {
+        return "cabecalho ICO com reservado diferente de 0 ou tipo diferente de 1 (nao e um .ico)"
+    }
+    let qtd: u64 = ico_le(ico, 4, 2)
+    if qtd == 0 {
+        return "o .ico nao tem quadros"
+    }
+    if total < ICO_TAM_CABECALHO + ICO_TAM_ENTRADA * qtd {
+        return "tabela de quadros fora do arquivo"
+    }
+    for k in (0 as u64)..<qtd {
+        let causa: ?str = ico_conferir_quadro(ico, k)
+        if causa != none {
+            return causa
+        }
+    }
+    return none
+}
+
+// Um quadro contra a sua entrada da tabela (largura 0 = 256); a mensagem sai no alocador frame
+proc ico_conferir_quadro(ico: []u8, k: u64) -> ?str {
+    let total: u64 = len(ico) as u64
+    let e: u64 = ICO_TAM_CABECALHO + ICO_TAM_ENTRADA * k
+    let n: u64 = k + 1
+    var w: u64 = ico_le(ico, e, 1)
+    var h: u64 = ico_le(ico, e + 1, 1)
+    if w == 0 {
+        w = 256
+    }
+    if h == 0 {
+        h = 256
+    }
+    let tam: u64 = ico_le(ico, e + 8, 4)
+    let off: u64 = ico_le(ico, e + 12, 4)
+    if (tam == 0) or (off > total) or (tam > total - off) {
+        return format(f"quadro {n}: offset {off} ou tamanho {tam} fora do arquivo", alloc = frame)
+    }
+    if ico_e_png(ico, off, tam) {
+        return ico_conferir_png(ico, n, off, tam, w, h)
+    }
+    return ico_conferir_bmp(ico, n, off, tam, w, h)
+}
+
+// Quadro PNG: o IHDR (largura e altura em big-endian) tem de bater com a entrada
+proc ico_conferir_png(ico: []u8, n: u64, off: u64, tam: u64, w: u64, h: u64) -> ?str {
+    if (tam < 24) or (not ico_casa(ico, off + 12, as_bytes("IHDR"))) {
+        return format(f"quadro {n}: PNG sem IHDR logo depois da assinatura", alloc = frame)
+    }
+    let wp: u64 = ico_be(ico, off + 16, 4)
+    let hp: u64 = ico_be(ico, off + 20, 4)
+    if (wp != w) or (hp != h) {
+        return format(f"quadro {n}: dimensao do PNG {wp}x{hp} difere da entrada {w}x{h}", alloc = frame)
+    }
+    return none
+}
+
+// Quadro BMP: BITMAPINFOHEADER de 40 bytes; a altura guardada e o dobro (XOR + AND), por isso biHeight = 2 * altura
+proc ico_conferir_bmp(ico: []u8, n: u64, off: u64, tam: u64, w: u64, h: u64) -> ?str {
+    if (tam < ICO_TAM_BMP_INFO) or (ico_le(ico, off, 4) != ICO_TAM_BMP_INFO) {
+        return format(f"quadro {n}: nao e PNG nem BITMAPINFOHEADER de 40 bytes", alloc = frame)
+    }
+    let bw: u64 = ico_le(ico, off + 4, 4)
+    let bh: u64 = ico_le(ico, off + 8, 4)
+    if (bw != w) or (bh != 2 * h) {
+        return format(f"quadro {n}: dimensao do BMP {bw}x{bh} difere da entrada {w}x{h} (a altura do BMP e o dobro)", alloc = frame)
+    }
+    return none
+}
+
+// Um .ico de teste com um quadro BMP de w x h (altura guardada dobrada) e BITMAPINFOHEADER de bi_size bytes
+proc ico_teste_bmp(b: ^[dynamic]u8, w: u8, h: u8, bi_size: u8, tipo: u8) {
+    var cab: [22]u8 = {0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0, 40, 0, 0, 0, 22, 0, 0, 0}
+    cab[2] = tipo
+    cab[6] = w
+    cab[7] = h
+    append(b, items = cab[..])
+    var bmp: [40]u8 = {}
+    bmp[0] = bi_size
+    bmp[4] = w
+    bmp[8] = h * 2
+    bmp[12] = 1
+    bmp[14] = 32
+    append(b, items = bmp[..])
+}
+
+test "icone: arvore sem icone tem 160 bytes e com 2 quadros tem 352" {
+    var sem = make([dynamic]RsFolha, alloc = heap)
+    defer delete(sem)
+    append(&sem, item = RsFolha{tipo = RS_TIPO_VERSAO, id = 1, tam = 10, pos = 0})
+    append(&sem, item = RsFolha{tipo = RS_TIPO_MANIFESTO, id = 1, tam = 10, pos = 12})
+    expect(rs_tam_arvore(sem[..]) == 160)
+    var com = make([dynamic]RsFolha, alloc = heap)
+    defer delete(com)
+    append(&com, item = RsFolha{tipo = RS_TIPO_ICONE, id = 1, tam = 10, pos = 0})
+    append(&com, item = RsFolha{tipo = RS_TIPO_ICONE, id = 2, tam = 10, pos = 12})
+    append(&com, item = RsFolha{tipo = RS_TIPO_GRUPO_ICONE, id = RS_ID_GRUPO_ICONE, tam = 20, pos = 24})
+    append(&com, item = RsFolha{tipo = RS_TIPO_VERSAO, id = 1, tam = 10, pos = 44})
+    append(&com, item = RsFolha{tipo = RS_TIPO_MANIFESTO, id = 1, tam = 10, pos = 56})
+    expect(rs_qtd_tipos(com[..]) == 4)
+    expect(rs_tam_arvore(com[..]) == 352)
+}
+
+test "icone: ico valido com um quadro BMP 16x16 passa" {
+    var ico = make([dynamic]u8, alloc = heap)
+    defer delete(ico)
+    ico_teste_bmp(&ico, 16, 16, 40, 1)
+    expect(ico_conferir(ico[..]) == none)
+}
+
+test "icone: arquivo vazio e cabecalho com tipo errado sao recusados" {
+    var vazio = make([dynamic]u8, alloc = heap)
+    defer delete(vazio)
+    expect((ico_conferir(vazio[..]) or_else "") == "arquivo vazio")
+    var ico = make([dynamic]u8, alloc = heap)
+    defer delete(ico)
+    ico_teste_bmp(&ico, 16, 16, 40, 2)
+    expect((ico_conferir(ico[..]) or_else "") == "cabecalho ICO com reservado diferente de 0 ou tipo diferente de 1 (nao e um .ico)")
+}
+
+test "icone: contagem zero e quadro fora do arquivo sao recusados" {
+    var sem_quadros = make([dynamic]u8, alloc = heap)
+    defer delete(sem_quadros)
+    ico_teste_bmp(&sem_quadros, 16, 16, 40, 1)
+    sem_quadros[4] = 0
+    expect((ico_conferir(sem_quadros[..]) or_else "") == "o .ico nao tem quadros")
+    var fora = make([dynamic]u8, alloc = heap)
+    defer delete(fora)
+    ico_teste_bmp(&fora, 16, 16, 40, 1)
+    fora[18] = 100
+    expect((ico_conferir(fora[..]) or_else "") == "quadro 1: offset 100 ou tamanho 40 fora do arquivo")
+}
+
+test "icone: quadro que nao e PNG nem BMP de 40 bytes e dimensao diferente da entrada sao recusados" {
+    var tam_errado = make([dynamic]u8, alloc = heap)
+    defer delete(tam_errado)
+    ico_teste_bmp(&tam_errado, 16, 16, 41, 1)
+    expect((ico_conferir(tam_errado[..]) or_else "") == "quadro 1: nao e PNG nem BITMAPINFOHEADER de 40 bytes")
+    var dim = make([dynamic]u8, alloc = heap)
+    defer delete(dim)
+    ico_teste_bmp(&dim, 16, 16, 40, 1)
+    dim[6] = 20
+    expect((ico_conferir(dim[..]) or_else "") == "quadro 1: dimensao do BMP 16x32 difere da entrada 20x16 (a altura do BMP e o dobro)")
 }

@@ -261,7 +261,7 @@ De forhåndskompilerte C-bibliotekene (`.a`/`.dll`, brukt av `vendor:*`) og C-bi
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.0/forja-vendor-libs-0.50.0.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -311,4 +311,4 @@ Tredjepartsbiblioteker beholder sine egne lisenser: [`THIRD_PARTY_NOTICES.txt`](
 
 ## Status
 
-Kompilatoren **0.49.1**, språket **v1.14**. På Windows: `run`, `test`, `build`. Målene ARM64/Android og iOS er verifisert i emulatorer, simulatorer og CI, **ikke på ekte enheter**. `forja.exe` er ikke digitalt signert: Windows kan advare; sjekk SHA256.
+Kompilatoren **0.50.0**, språket **v1.14**. På Windows: `run`, `test`, `build`. Målene ARM64/Android og iOS er verifisert i emulatorer, simulatorer og CI, **ikke på ekte enheter**. `forja.exe` er ikke digitalt signert: Windows kan advare; sjekk SHA256. Ikon: `forja build --icon app.ico` setter ikonet for `.exe`- og `.dll`-filer på Windows (nøkkelen `icon` i `forja.proj`).

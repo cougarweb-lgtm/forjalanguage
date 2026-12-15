@@ -1,9 +1,9 @@
-# build.py 0.2.0 - builds ForjaTodoExample.exe with the Forja compiler and turns the console subsystem off (GUI), so no black window opens.
+# build.py 0.3.0 - builds ForjaTodoExample.exe with the Forja compiler, icon app.ico (--icon), and turns the console subsystem off (GUI), so no black window opens.
 # Also writes a standalone page (--pagina) for a plain browser: the same ui\ files with the CSS and the scripts inlined, no bridge (the page then uses its in-memory stand-in).
 # Run: python build.py [--dev] [--forja forja.exe]        -> build\ForjaTodoExample.exe
 #      python build.py --pagina <arquivo.html>            -> standalone page for a browser (no compiler needed)
 # Depends on: the `forja` compiler (default: forja on PATH) only for the exe; the optional tool PE_SUBSISTEMA (env var, path of pe_subsistema.py) is used when set, else SetSubsystemGui does the same in pure Python.
-# Changelog: 0.2.0 (15/12/2026) MontarPaginaUnica for browser preview. 0.1.0 (15/12/2026) creation.
+# Changelog: 0.3.0 (15/12/2026) --icon app.ico on the forja build (needs Forja 0.50.0 or newer). 0.2.0 (15/12/2026) MontarPaginaUnica for browser preview. 0.1.0 (15/12/2026) creation.
 import argparse
 import os
 import shutil
@@ -44,7 +44,7 @@ def Construir(Forja, Dev):
     Comando = [Forja, "build"]
     if not Dev:
         Comando.append("--release")
-    Comando += ["app.fj", "-o", CaminhoExe]
+    Comando += ["--icon", "app.ico", "app.fj", "-o", CaminhoExe]
     subprocess.run(Comando, cwd=PastaDoScript, check=True)
     TirarConsole(CaminhoExe)
     return CaminhoExe

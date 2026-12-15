@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.0/forja-vendor-libs-0.50.0.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -311,4 +311,4 @@ wsl ./json_basico.elf
 
 ## Стан
 
-Компілятор **0.49.1**, мова **v1.14**. У Windows працюють `run`, `test`, `build`. Цілі ARM64/Android та iOS перевірено на емуляторах, симуляторах і в CI, **але не на реальних пристроях**. `forja.exe` не має цифрового підпису: Windows може попередити; перевірте SHA256.
+Компілятор **0.50.0**, мова **v1.14**. У Windows працюють `run`, `test`, `build`. Цілі ARM64/Android та iOS перевірено на емуляторах, симуляторах і в CI, **але не на реальних пристроях**. `forja.exe` не має цифрового підпису: Windows може попередити; перевірте SHA256. Значок: `forja build --icon app.ico` задає значок для `.exe` і `.dll` у Windows (ключ `icon` у `forja.proj`).

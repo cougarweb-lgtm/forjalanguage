@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.49.1/forja-vendor-libs-0.49.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.0/forja-vendor-libs-0.50.0.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -311,4 +311,4 @@ wsl ./json_basico.elf
 
 ## 状态
 
-编译器 **0.49.1**，语言 **v1.14**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。
+编译器 **0.50.0**，语言 **v1.14**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。 图标：`forja build --icon app.ico` 为 Windows 上的 `.exe` 和 `.dll` 设置图标（`forja.proj` 中的 `icon` 键）。

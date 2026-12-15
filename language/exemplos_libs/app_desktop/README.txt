@@ -45,6 +45,7 @@ Files
     test_app.fj            forja tests of the command layer and the database (in-memory)
     test_mcp.fj            forja tests of the MCP layer
     test_mcp.py            end-to-end test: starts the .exe with --mcp and speaks JSON-RPC
+    app.ico                icon of the .exe (original drawing, made with PIL; build.py passes it with --icon)
     build.py               builds the .exe (release, GUI subsystem) and a standalone browser page
     vendor\                junction or copy of language\vendor (see "Before you build"; not in git)
 
@@ -66,7 +67,7 @@ Compile, run, test
     forja check app.fj                         (silent and exit 0 = no diagnostics)
     forja test test_app.fj                     (10 tests, in-memory database, no window)
     forja test test_mcp.fj                     (7 tests, MCP answers)
-    python build.py                            (release: build\ForjaTodoExample.exe, GUI subsystem)
+    python build.py                            (release: build\ForjaTodoExample.exe, with app.ico as its icon, GUI subsystem)
     python build.py --dev                      (development build, with checks and debug info)
     build\ForjaTodoExample.exe                 (opens the window; data in %LOCALAPPDATA%\ForjaTodoExample\todo.db)
     build\ForjaTodoExample.exe --selftest out.json --db tmp.db
@@ -137,4 +138,4 @@ Security notes
 - SQL always uses placeholders (?); no value is pasted into a statement.
 - MCP is limited to an allowlist; the window is the only origin allowed to delete.
 
-Version 0.1.0 (15/12/2026). Forja 0.49.0 or newer.
+Version 0.1.0 (15/12/2026). Forja 0.50.0 or newer (build.py passes --icon app.ico).
