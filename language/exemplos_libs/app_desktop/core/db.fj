@@ -1,0 +1,176 @@
+// core\db.fj 0.1.0 - local SQLite of the example: opens the file (WAL, busy_timeout), migrates by PRAGMA user_version and reads/writes the task table.
+// Every user value enters by placeholder (?); no text is pasted into the SQL.
+// Changelog: 0.1.0 (15/12/2026) creation.
+import "vendor:db/db"
+import "std:file"
+import "std:json" as json
+import "std:mem"
+import "std:os"
+
+pub const VERSAO_BANCO: int = 1
+
+// Data folder and database path: %LOCALAPPDATA%\ForjaTodoExample\todo.db (creates the folder if missing).
+pub proc caminho_padrao(a: mem.Arena) -> cstr ! AppError {
+    let base = os.env("LOCALAPPDATA") or_else "."
+    let pasta = format(f"{base}\\ForjaTodoExample", alloc = a)
+    if file.make_dir(pasta, all = true) != none {
+        return AppError.folder
+    }
+    return format_c(f"{pasta}\\todo.db", alloc = a)
+}
+
+// Opens the database (":memory:" works), applies the pragmas and migrates. If it fails after opening, closes it.
+pub proc abrir(caminho: cstr) -> db.Db ! AppError {
+    switch aberto in db.open(caminho) {
+    case db.Db:
+        switch r in preparar(aberto) {
+        case AppError:
+            db.close(aberto)
+            return r
+        default:
+            return aberto
+        }
+    case db.DbError:
+        return AppError.database
+    }
+}
+
+proc preparar(bd: db.Db) -> ! AppError {
+    try executar(bd, sql = "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")
+    try migrar(bd)
+}
+
+// Runs SQL without result; a SQLite failure becomes AppError.database.
+proc executar(bd: db.Db, sql: cstr) -> ! AppError {
+    switch r in db.exec(bd, sql = sql) {
+    case db.DbError:
+        return AppError.database
+    default:
+    }
+}
+
+// Schema 0 -> 1: creates the task table. A database made by a newer version is not touched.
+proc migrar(bd: db.Db) -> ! AppError {
+    let versao = versao_do_banco(bd)
+    if versao > VERSAO_BANCO {
+        return AppError.newer_schema
+    }
+    if versao == 0 {
+        try executar(bd, sql = "CREATE TABLE task (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)), created_at TEXT NOT NULL); PRAGMA user_version = 1;")
+    }
+}
+
+proc versao_do_banco(bd: db.Db) -> int {
+    switch q in db.prepare(bd, sql = "PRAGMA user_version") {
+    case db.DbError:
+        return 0
+    case db.Query:
+        defer db.finalize(q)
+        return ler_inteiro(q)
+    }
+}
+
+proc ler_inteiro(q: db.Query) -> int {
+    switch achou in db.next(q) {
+    case db.DbError:
+        return 0
+    case bool:
+        if achou {
+            return db.column_int(q, index = 0) as int
+        }
+        return 0
+    }
+}
+
+proc consulta(bd: db.Db, sql: cstr) -> db.Query ! AppError {
+    switch q in db.prepare(bd, sql = sql) {
+    case db.DbError:
+        return AppError.database
+    case db.Query:
+        return q
+    }
+}
+
+proc ligar_texto(q: db.Query, indice: i32, valor: str, a: mem.Arena) -> ! AppError {
+    let cstr_valor = format_c(f"{valor}", alloc = a)
+    switch r in db.bind_text(q, index = indice, value = cstr_valor) {
+    case db.DbError:
+        return AppError.database
+    default:
+    }
+}
+
+proc ligar_inteiro(q: db.Query, indice: i32, valor: int) -> ! AppError {
+    switch r in db.bind_int(q, index = indice, value = valor) {
+    case db.DbError:
+        return AppError.database
+    default:
+    }
+}
+
+// Runs a statement that returns no rows.
+proc passo(q: db.Query) -> ! AppError {
+    switch r in db.next(q) {
+    case db.DbError:
+        return AppError.database
+    default:
+    }
+}
+
+// Inserts a task (title already validated) and returns the new id.
+pub proc criar_tarefa(bd: db.Db, titulo: str, a: mem.Arena) -> int ! AppError {
+    let q = try consulta(bd, sql = "INSERT INTO task (title, done, created_at) VALUES (?, 0, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))")
+    defer db.finalize(q)
+    try ligar_texto(q, 1, titulo, a)
+    try passo(q)
+    return db.last_id(bd) as int
+}
+
+// Flips the done flag of task `id`. Returns false when there is no such task.
+pub proc alternar_tarefa(bd: db.Db, id: int) -> bool ! AppError {
+    let q = try consulta(bd, sql = "UPDATE task SET done = 1 - done WHERE id = ?")
+    defer db.finalize(q)
+    try ligar_inteiro(q, 1, id)
+    try passo(q)
+    return db.changes(bd) > 0
+}
+
+// Deletes task `id`. Returns false when there is no such task.
+pub proc apagar_tarefa(bd: db.Db, id: int) -> bool ! AppError {
+    let q = try consulta(bd, sql = "DELETE FROM task WHERE id = ?")
+    defer db.finalize(q)
+    try ligar_inteiro(q, 1, id)
+    try passo(q)
+    return db.changes(bd) > 0
+}
+
+// Writes every task, oldest first, as objects inside the JSON list `lista`.
+pub proc listar_tarefas(bd: db.Db, lista: json.Json, a: mem.Arena) -> ! AppError {
+    let q = try consulta(bd, sql = "SELECT id, title, done, created_at FROM task ORDER BY id")
+    defer db.finalize(q)
+    while try proxima_linha(q) {
+        try gravar_linha(q, lista, a)
+    }
+}
+
+proc proxima_linha(q: db.Query) -> bool ! AppError {
+    switch ha in db.next(q) {
+    case db.DbError:
+        return AppError.database
+    case bool:
+        return ha
+    }
+}
+
+// Copies the row to the JSON list: the text is copied to the arena because SQLite's buffer dies at the next step.
+proc gravar_linha(q: db.Query, lista: json.Json, a: mem.Arena) -> ! AppError {
+    let item = try objeto_da_lista(lista)
+    let titulo = format(f"{db.column_text(q, index = 1)}", alloc = a)
+    let criada = format(f"{db.column_text(q, index = 3)}", alloc = a)
+    let id = db.column_int(q, index = 0) as int
+    let feita = db.column_int(q, index = 2) != 0
+    try gravar_inteiro(item, "id", id)
+    try gravar_texto(item, "title", titulo)
+    try gravar_bool(item, "done", feita)
+    try gravar_texto(item, "created_at", criada)
+}

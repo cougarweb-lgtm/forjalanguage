@@ -1,0 +1,108 @@
+// core\window.fj 0.1.0 - the window: WebView2 through webview_dyn with the DLL embedded in the .exe, plus the JS bridge call(command, args) -> despachar.
+// The page (ui\) is embedded with #load. --selftest: the page also runs ui\selftest.js and reports to a file; the exit code says whether it passed.
+// Windows x64 only. Threads: every call stays on the UI thread (the commands are local and take milliseconds).
+// Changelog: 0.1.0 (15/12/2026) creation.
+import "std:file"
+import "std:json" as json
+import "std:mem"
+import "std:text" as tx
+import "vendor:webview/webview_dyn"
+
+const DLL: str = #load("vendor/webview.dll")
+const HTML_BASE: str = #load("ui/index.html")
+const BOOTSTRAP_CSS: str = #load("ui/bootstrap.min.css")
+const APP_CSS: str = #load("ui/app.css")
+const APP_JS: str = #load("ui/app.js")
+const SELFTEST_JS: str = #load("ui/selftest.js")
+
+struct Ponte {
+    janela: webview_dyn.Janela
+    ctx: Contexto
+    saida: str
+    falhas: int
+}
+
+// Page assembled once: the markers of index.html receive the CSS and the scripts; SELFTEST_JS only in --selftest.
+pub proc montar_pagina(com_selftest: bool, a: mem.Arena) -> cstr {
+    let com_bootstrap = tx.replace(HTML_BASE, "/*@BOOTSTRAP@*/", BOOTSTRAP_CSS, alloc = a)
+    let com_estilo = tx.replace(com_bootstrap, "/*@APP_CSS@*/", APP_CSS, alloc = a)
+    let com_app = tx.replace(com_estilo, "/*@APP_JS@*/", APP_JS, alloc = a)
+    var teste = ""
+    if com_selftest {
+        teste = SELFTEST_JS
+    }
+    let pagina = tx.replace(com_app, "/*@SELFTEST@*/", teste, alloc = a)
+    return format_c(f"{pagina}", alloc = a)
+}
+
+// The JS side calls window.call(command, args): every call arrives as req = ["command", {arguments}]; the answer is the envelope text.
+proc ao_chamar(id: cstr, req: cstr, arg: rawptr) {
+    let p = arg as ^Ponte
+    let a = mem.arena_create()
+    defer mem.arena_destroy(a)
+    let resposta = despachar(p.ctx, req as str, a)
+    let texto = format_c(f"{resposta}", alloc = a)
+    _ = webview_dyn.responder(&p.janela, id, 0, texto)
+}
+
+// Only in --selftest: req = [report]; the report is written to the output file, the failures are counted and the window closes.
+proc ao_fim(id: cstr, req: cstr, arg: rawptr) {
+    let p = arg as ^Ponte
+    let a = mem.arena_create()
+    defer mem.arena_destroy(a)
+    _ = file.append_str(p.saida, req as str)
+    p.falhas = falhas_do_relatorio(req as str, a)
+    _ = webview_dyn.responder(&p.janela, id, 0, "null")
+    _ = webview_dyn.terminar(&p.janela)
+}
+
+// Reads failed from the report: req = [{"passed":n,"failed":n,...}]. Missing field or bad format = -1.
+pub proc falhas_do_relatorio(req: str, a: mem.Arena) -> int {
+    switch doc in json.parse(req, alloc = a) {
+    case json.JsonError:
+        return -1
+    case json.Json:
+        switch relatorio in json.item(doc, 0) {
+        case json.JsonError:
+            return -1
+        case json.Json:
+            return json.field_int(relatorio, "failed") or_else -1
+        }
+    }
+}
+
+// Opens the window and runs until it closes. With `saida` (the --selftest file) it returns 0 only if the report has no failure.
+pub proc abrir_janela(ctx: Contexto, saida: str) -> int {
+    if len(saida) > 0 {
+        _ = file.remove_file(saida)
+    }
+    switch janela in webview_dyn.abrir(as_bytes(DLL), "ForjaTodoExample", 0) {
+    case webview_dyn.Janela:
+        return rodar_janela(janela, ctx, saida)
+    case webview_dyn.ErroApi:
+        return 3
+    }
+}
+
+proc rodar_janela(janela: webview_dyn.Janela, ctx: Contexto, saida: str) -> int {
+    var ponte = Ponte{janela = janela, ctx = ctx, saida = saida, falhas = -1}
+    let a = mem.arena_create()
+    defer mem.arena_destroy(a)
+    let pagina = montar_pagina(len(saida) > 0, a)
+    _ = webview_dyn.titulo(&ponte.janela, "Forja Todo Example")
+    _ = webview_dyn.tamanho(&ponte.janela, 480, 760)
+    _ = webview_dyn.ligar(&ponte.janela, "call", ao_chamar as rawptr, &ponte as rawptr)
+    if len(saida) > 0 {
+        _ = webview_dyn.ligar(&ponte.janela, "finish", ao_fim as rawptr, &ponte as rawptr)
+    }
+    _ = webview_dyn.html(&ponte.janela, pagina)
+    _ = webview_dyn.rodar(&ponte.janela)
+    _ = webview_dyn.destruir(&ponte.janela)
+    if len(saida) == 0 {
+        return 0
+    }
+    if ponte.falhas == 0 {
+        return 0
+    }
+    return 1
+}

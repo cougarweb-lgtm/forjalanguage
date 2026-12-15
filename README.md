@@ -280,6 +280,16 @@ forja run shaping_basico.fj -- oraculos\dados
 `import "vendor:..."` looks for a `vendor` folder next to the main file. That is why the junction is needed; do the same (or copy `language\vendor`) in your own project. Run the examples from inside `language\exemplos_libs`; the comment at the top of each one says how to build it and where the expected output is.
 O `import "vendor:..."` procura uma pasta `vendor` ao lado do arquivo principal. Por isso a junção; faça o mesmo (ou copie `language\vendor`) no seu projeto. Rode os exemplos de dentro de `language\exemplos_libs`; o comentário no topo de cada um diz como compilar e onde está a saída esperada.
 
+**Desktop app example (Windows x64): `language/exemplos_libs/app_desktop/`.** A complete app made of an HTML/CSS/JS window (WebView2, Bootstrap) and native Forja code with SQLite, a one-function JS bridge, an MCP server and a self-test, built into one small `.exe`: what an Electron + Node.js app does, without Node.js. It has its own `vendor` junction (same command, with `app_desktop` in the path) and a `README.txt`; the explanation, with a live demo, is at [forjalanguage.online/en/desktop.html](https://forjalanguage.online/en/desktop.html).
+**Exemplo de app desktop (Windows x64): `language/exemplos_libs/app_desktop/`.** Um app completo com janela HTML/CSS/JS (WebView2, Bootstrap) e código nativo em Forja com SQLite, uma ponte JS de uma função só, servidor MCP e autoteste, num `.exe` pequeno: o que um app Electron + Node.js faz, sem Node.js. Tem a própria junção `vendor` (o mesmo comando, com `app_desktop` no caminho) e um `README.txt`; a explicação, com demo ao vivo, está em [forjalanguage.online/en/desktop.html](https://forjalanguage.online/en/desktop.html).
+
+```powershell
+New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
+cd language\exemplos_libs\app_desktop
+forja test test_app.fj
+python build.py --forja "$PWD\..\..\..\bin\windows-x64\forja.exe"
+```
+
 **Local test servers and e-mail (Python 3).** `http_local`, `https_local`, `smtp_local`, `imap_local`, `pop3_local` and `mail_mime` run through a script that starts the test server for you. The TLS ones (`https_local`, `smtp_local`, `imap_local`, `pop3_local`) need test certificates first: run `language/tests/rede/certs/gerar_certs.sh` in Git Bash (see its header). From the repository folder:
 **Servidores de teste locais e e-mail (Python 3).** Esses seis exemplos rodam por um script que sobe o servidor de teste sozinho. Os que usam TLS precisam antes dos certificados de teste: rode o `gerar_certs.sh` no Git Bash (veja o cabeçalho dele). Na pasta do repositório:
 

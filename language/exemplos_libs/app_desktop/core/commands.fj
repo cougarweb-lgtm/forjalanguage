@@ -1,0 +1,285 @@
+// core\commands.fj 0.1.0 - the single door of the app: despachar(context, request, arena) -> envelope JSON. Pure: no window, no stdin, so `forja test` runs it.
+// Request: ["command", {arguments}] (what the JS sends). Envelope: {"ok":true,"data":{...}} or {"ok":false,"error":{"code":"...","message":"..."}}.
+// Commands: app.state, tasks.list, tasks.create {title}, tasks.toggle {id}, tasks.delete {id} (origin "ui" only).
+// Changelog: 0.1.0 (15/12/2026) creation.
+import "std:json" as json
+import "std:mem"
+import "vendor:db/db"
+
+pub struct Contexto {
+    bd: db.Db
+    origem: str
+}
+
+pub const NOME_APP: str = "Forja Todo Example"
+pub const VERSAO_APP: str = "0.1.0"
+const TITULO_MAXIMO: int = 120
+const ERRO_DE_EMERGENCIA: str = "{\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"Internal error.\"}}"
+
+// Opens the database at `caminho` for an origin ("ui" or "mcp").
+pub proc contexto_em(caminho: cstr, origem: str) -> Contexto ! AppError {
+    let bd = try abrir(caminho)
+    return Contexto{bd = bd, origem = origem}
+}
+
+pub proc fechar(ctx: Contexto) {
+    db.close(ctx.bd)
+}
+
+// Entry point: a request that is not JSON, or a command that fails, comes back as an error envelope.
+pub proc despachar(ctx: Contexto, pedido: str, a: mem.Arena) -> str {
+    switch doc in json.parse(pedido, alloc = a) {
+    case json.JsonError:
+        return envelope_erro(AppError.bad_args, a)
+    case json.Json:
+        switch resposta in montar(ctx, doc, a) {
+        case str:
+            return resposta
+        case AppError:
+            return envelope_erro(resposta, a)
+        }
+    }
+}
+
+proc montar(ctx: Contexto, doc: json.Json, a: mem.Arena) -> str ! AppError {
+    let raiz = try objeto_novo(a)
+    try gravar_bool(raiz, "ok", true)
+    let dados = try objeto_filho(raiz, "data")
+    try rotear(ctx, doc, dados, a)
+    return try texto_do_json(raiz, a)
+}
+
+// Envelope de erro; se nem ele puder ser montado, sai o texto fixo de emergencia.
+proc envelope_erro(e: AppError, a: mem.Arena) -> str {
+    switch texto in montar_erro(e, a) {
+    case str:
+        return texto
+    case AppError:
+        return ERRO_DE_EMERGENCIA
+    }
+}
+
+proc montar_erro(e: AppError, a: mem.Arena) -> str ! AppError {
+    let raiz = try objeto_novo(a)
+    try gravar_bool(raiz, "ok", false)
+    let erro = try objeto_filho(raiz, "error")
+    try gravar_texto(erro, "code", error_code(e))
+    try gravar_texto(erro, "message", error_message(e))
+    return try texto_do_json(raiz, a)
+}
+
+// Chooses the command by name: a chain of ifs, one proc per command.
+proc rotear(ctx: Contexto, doc: json.Json, dados: json.Json, a: mem.Arena) -> ! AppError {
+    let nome = try texto_do_item(doc, 0)
+    if nome == "app.state" {
+        try app_estado(ctx, dados)
+        return
+    }
+    if nome == "tasks.list" {
+        try listar(ctx, dados, a)
+        return
+    }
+    if nome == "tasks.create" {
+        try criar(ctx, doc, dados, a)
+        return
+    }
+    if nome == "tasks.toggle" {
+        try alternar(ctx, doc, dados)
+        return
+    }
+    if nome == "tasks.delete" {
+        try apagar(ctx, doc, dados)
+        return
+    }
+    return AppError.unknown_command
+}
+
+proc app_estado(ctx: Contexto, dados: json.Json) -> ! AppError {
+    try gravar_texto(dados, "app", NOME_APP)
+    try gravar_texto(dados, "version", VERSAO_APP)
+    try gravar_texto(dados, "origin", ctx.origem)
+    try gravar_inteiro(dados, "schema", VERSAO_BANCO)
+}
+
+proc listar(ctx: Contexto, dados: json.Json, a: mem.Arena) -> ! AppError {
+    let lista = try lista_filha(dados, "tasks")
+    try listar_tarefas(ctx.bd, lista, a)
+}
+
+proc criar(ctx: Contexto, doc: json.Json, dados: json.Json, a: mem.Arena) -> ! AppError {
+    let args = try argumentos(doc)
+    let titulo = try campo_texto(args, "title")
+    try validar_titulo(titulo)
+    let id = try criar_tarefa(ctx.bd, titulo, a)
+    try gravar_inteiro(dados, "id", id)
+}
+
+proc alternar(ctx: Contexto, doc: json.Json, dados: json.Json) -> ! AppError {
+    let args = try argumentos(doc)
+    let id = try campo_inteiro(args, "id")
+    let achou = try alternar_tarefa(ctx.bd, id)
+    if not achou {
+        return AppError.not_found
+    }
+    try gravar_inteiro(dados, "id", id)
+}
+
+// Only the window may delete: MCP (origin "mcp") is refused.
+proc apagar(ctx: Contexto, doc: json.Json, dados: json.Json) -> ! AppError {
+    if ctx.origem != "ui" {
+        return AppError.refused
+    }
+    let args = try argumentos(doc)
+    let id = try campo_inteiro(args, "id")
+    let achou = try apagar_tarefa(ctx.bd, id)
+    if not achou {
+        return AppError.not_found
+    }
+    try gravar_inteiro(dados, "id", id)
+}
+
+// Title: 1 to 120 bytes, at least one non-space character, no control characters (byte < 32 or 127).
+proc validar_titulo(titulo: str) -> ! AppError {
+    if len(titulo) == 0 or len(titulo) > TITULO_MAXIMO {
+        return AppError.bad_args
+    }
+    var tem_texto = false
+    let bytes = as_bytes(titulo)
+    for i in 0..<len(bytes) {
+        let c = bytes[i] as int
+        if c < 32 or c == 127 {
+            return AppError.bad_args
+        }
+        if c != 32 {
+            tem_texto = true
+        }
+    }
+    if not tem_texto {
+        return AppError.bad_args
+    }
+}
+
+// Arguments are the second item of the request: ["command", {...}].
+proc argumentos(doc: json.Json) -> json.Json ! AppError {
+    if json.size(doc) < 2 {
+        return AppError.bad_args
+    }
+    switch r in json.item(doc, 1) {
+    case json.Json:
+        return r
+    case json.JsonError:
+        return AppError.bad_args
+    }
+    return AppError.bad_args
+}
+
+proc texto_do_item(doc: json.Json, indice: i32) -> str ! AppError {
+    switch it in json.item(doc, indice) {
+    case json.JsonError:
+        return AppError.bad_args
+    case json.Json:
+        switch t in json.text(it) {
+        case json.JsonError:
+            return AppError.bad_args
+        case str:
+            return t
+        }
+    }
+    return AppError.bad_args
+}
+
+proc campo_texto(args: json.Json, nome: str) -> str ! AppError {
+    switch t in json.field_text(args, nome) {
+    case json.JsonError:
+        return AppError.bad_args
+    case str:
+        return t
+    }
+    return AppError.bad_args
+}
+
+proc campo_inteiro(args: json.Json, nome: str) -> int ! AppError {
+    switch n in json.field_int(args, nome) {
+    case json.JsonError:
+        return AppError.bad_args
+    case int:
+        return n
+    }
+    return AppError.bad_args
+}
+
+// ---- JSON writers: a JsonError here only means out of memory, so it becomes AppError.serialization ----
+
+proc objeto_novo(a: mem.Arena) -> json.Json ! AppError {
+    switch r in json.new_object(alloc = a) {
+    case json.Json:
+        return r
+    case json.JsonError:
+        return AppError.serialization
+    }
+    return AppError.serialization
+}
+
+proc objeto_filho(o: json.Json, nome: str) -> json.Json ! AppError {
+    switch r in json.set_object(o, nome) {
+    case json.Json:
+        return r
+    case json.JsonError:
+        return AppError.serialization
+    }
+    return AppError.serialization
+}
+
+proc lista_filha(o: json.Json, nome: str) -> json.Json ! AppError {
+    switch r in json.set_list(o, nome) {
+    case json.Json:
+        return r
+    case json.JsonError:
+        return AppError.serialization
+    }
+    return AppError.serialization
+}
+
+proc objeto_da_lista(lista: json.Json) -> json.Json ! AppError {
+    switch r in json.push_object(lista) {
+    case json.Json:
+        return r
+    case json.JsonError:
+        return AppError.serialization
+    }
+    return AppError.serialization
+}
+
+proc gravar_texto(o: json.Json, nome: str, valor: str) -> ! AppError {
+    switch r in json.set_text(o, nome, valor) {
+    case json.JsonError:
+        return AppError.serialization
+    default:
+    }
+}
+
+proc gravar_inteiro(o: json.Json, nome: str, valor: int) -> ! AppError {
+    switch r in json.set_int(o, nome, valor) {
+    case json.JsonError:
+        return AppError.serialization
+    default:
+    }
+}
+
+proc gravar_bool(o: json.Json, nome: str, valor: bool) -> ! AppError {
+    switch r in json.set_bool(o, nome, valor) {
+    case json.JsonError:
+        return AppError.serialization
+    default:
+    }
+}
+
+proc texto_do_json(raiz: json.Json, a: mem.Arena) -> str ! AppError {
+    switch t in json.dump(raiz, false, a) {
+    case str:
+        return t
+    case json.JsonError:
+        return AppError.serialization
+    }
+    return AppError.serialization
+}
