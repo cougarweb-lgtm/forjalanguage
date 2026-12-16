@@ -1,0 +1,300 @@
+// vendor:swal/entrada: o que o usuario digita ou escolhe na caixa aberta: EDIT de 1 linha e multilinha (criar, ler, teclas),
+// teclas e cliques dos controles desenhados (lista, radio, marcar) e a montagem da Resposta.
+// Versao 0.2.0. Changelog: 0.2.0 - criacao (campo saiu do nucleo.fj; texto longo, controles desenhados, limite e leitura sem corte).
+// Verificar: forja check language\vendor\swal\swal_demo\demo.fj
+import "vendor:win32/win32"
+import "vendor:win32/ajuda"
+
+const SWAL_CLASSE_CAMPO: str = "EDIT"
+const SWAL_ESTILO_CAMPO: u32 = 0x50000080
+// WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN
+const SWAL_ESTILO_MULTILINHA: u32 = 0x50201044
+const SWAL_ESTILO_SENHA: u32 = 0x00000020
+const SWAL_GWLP_WNDPROC: i32 = -4
+const SWAL_WM_SETFOCUS: u32 = 7
+const SWAL_WM_CHAR: u32 = 258
+const SWAL_WM_SETFONT: u32 = 48
+const SWAL_EM_SETMARGINS: u32 = 211
+const SWAL_EC_MARGEM_ESQUERDA: u64 = 1
+const SWAL_EM_SETSEL: u32 = 177
+const SWAL_EM_SETLIMITTEXT: u32 = 197
+// Tecla A e o caractere que o Ctrl+A gera no WM_CHAR (engolido para o EDIT nao apitar)
+const SWAL_VK_A: i32 = 65
+const SWAL_CHAR_CTRL_A: i32 = 1
+// Caractere que o Ctrl+Enter gera no WM_CHAR
+const SWAL_CHAR_CTRL_ENTER: i32 = 10
+const SWAL_INSET_CAMPO: i32 = 2
+const SWAL_RECUO_CAMPO: i32 = 12
+const SWAL_RECUO_VERTICAL: i32 = 8
+// Altura da linha de texto do EDIT: menor que a caixa desenhada, para o texto ficar no meio dela
+const SWAL_ALTURA_TEXTO_CAMPO: i32 = 20
+const SWAL_LIMITE_LINHA: i32 = 599
+const SWAL_LIMITE_TEXTO: i32 = 32767
+
+// true se a caixa tem campo ou controle (ocupa a vaga -1 do ciclo de foco)
+proc swal_tem_controle(cfg: CartaoConfig) -> bool {
+    return cfg.tem_entrada or cfg.controle != Controle.nenhum
+}
+
+// true se o campo ou o controle e um EDIT nativo (quem recebe o teclado e ele)
+proc swal_usa_edit(cfg: CartaoConfig) -> bool {
+    return cfg.tem_entrada or cfg.controle == Controle.texto_longo
+}
+
+// Ajusta o CartaoConfig antes de abrir: o controle vence o campo de 1 linha; corta opcoes alem do maximo e
+// zera a escolha fora da lista
+pub proc swal_normalizar(cfg: CartaoConfig) -> CartaoConfig {
+    var c = cfg
+    if c.controle == Controle.nenhum {
+        return c
+    }
+    c.tem_entrada = false
+    c.mascarar = false
+    if c.controle == Controle.radio and len(c.opcoes) > (SWAL_MAX_RADIOS as int) {
+        c.opcoes = cfg.opcoes[0..<(SWAL_MAX_RADIOS as int)]
+    }
+    if c.controle == Controle.lista and len(c.opcoes) > (SWAL_MAX_ITENS_LISTA as int) {
+        c.opcoes = cfg.opcoes[0..<(SWAL_MAX_ITENS_LISTA as int)]
+    }
+    if c.selecionado < 0 or c.selecionado >= (len(c.opcoes) as i32) {
+        c.selecionado = -1
+    }
+    return c
+}
+
+// Texto em UTF-16 com NUL para o EDIT: "\n" vira "\r\n" (lista heap; quem chama solta com delete)
+proc swal_wide_para_edit(texto: str) -> [dynamic]u16 {
+    var bytes = make([dynamic]u8, alloc = heap, cap = len(texto) + 1)
+    defer delete(bytes)
+    var anterior: u8 = 0
+    for b in as_bytes(texto) {
+        if b == '\n' and anterior != '\r' {
+            append(&bytes, item = '\r')
+        }
+        append(&bytes, item = b)
+        anterior = b
+    }
+    var wide = make([dynamic]u16, alloc = heap, cap = len(bytes) + 1)
+    resize(&wide, len(bytes) + 1)
+    _ = ajuda.bytes_para_wide(bytes[..], wide[..])
+    return wide
+}
+
+// Cria o EDIT sobre a caixa desenhada: 1 linha (no meio da caixa) ou multilinha (caixa menos o recuo), com fonte,
+// margem, limite e subclasse
+proc swal_criar_campo(e: ^EstadoSwal) {
+    let r = e.render.campo
+    let dpi = e.cfg.dpi
+    let multilinha = e.cfg.controle == Controle.texto_longo
+    var estilo: u32 = SWAL_ESTILO_CAMPO
+    var limite = SWAL_LIMITE_LINHA
+    // o EDIT de uma linha nao centraliza o texto: ele fica do tamanho da linha, no meio da caixa
+    var altura = desenho_escala(SWAL_ALTURA_TEXTO_CAMPO, dpi)
+    var topo = r.y + (r.altura - altura) / 2
+    if multilinha {
+        estilo = SWAL_ESTILO_MULTILINHA
+        limite = SWAL_LIMITE_TEXTO
+        let vertical = desenho_escala(SWAL_RECUO_VERTICAL, dpi)
+        altura = r.altura - vertical * 2
+        topo = r.y + vertical
+    }
+    if e.cfg.mascarar {
+        estilo = estilo | SWAL_ESTILO_SENHA
+    }
+    if e.cfg.limite > 0 {
+        limite = e.cfg.limite
+    }
+    var wtexto = swal_wide_para_edit(e.cfg.entrada)
+    defer delete(wtexto)
+    var wclasse: [8]u16 = {}
+    let instancia = win32.GetModuleHandleW(none)
+    e.fonte = desenho_fonte(11, 400, dpi)
+    e.campo = win32.CreateWindowExW(0 as c_ulong, swal_wide(SWAL_CLASSE_CAMPO, wclasse[..]), &wtexto[0] as ?^u16, estilo as c_ulong, r.x + SWAL_INSET_CAMPO, topo, r.largura - SWAL_INSET_CAMPO * 2, altura, e.janela, none, instancia, none)
+    if e.campo == none {
+        return
+    }
+    ajuda.guardar_dados_da_janela(e.campo, e as rawptr)
+    _ = win32.SendMessageW(e.campo, SWAL_WM_SETFONT, swal_ponteiro_u64(e.fonte as rawptr), 1)
+    let recuo = desenho_escala(SWAL_RECUO_CAMPO, dpi) - SWAL_INSET_CAMPO
+    _ = win32.SendMessageW(e.campo, SWAL_EM_SETMARGINS, SWAL_EC_MARGEM_ESQUERDA, recuo as i64)
+    _ = win32.SendMessageW(e.campo, SWAL_EM_SETLIMITTEXT, limite as u64, 0)
+    e.proc_campo = win32.SetWindowLongPtrW(e.campo, SWAL_GWLP_WNDPROC, transmute(procedimento_campo as rawptr, to = i64))
+}
+
+// Foco inicial no EDIT: 1 linha vem com o valor selecionado (digitar substitui); texto longo com o cursor no fim
+proc swal_focar_campo_inicial(e: ^EstadoSwal) {
+    _ = win32.SetFocus(e.campo)
+    if e.cfg.controle == Controle.texto_longo {
+        let fim = win32.GetWindowTextLengthW(e.campo)
+        _ = win32.SendMessageW(e.campo, SWAL_EM_SETSEL, fim as u64, fim as i64)
+        return
+    }
+    _ = win32.SendMessageW(e.campo, SWAL_EM_SETSEL, 0, -1)
+}
+
+// Texto do EDIT em UTF-8, com "\r\n" trocado por "\n" (heap; quem chama solta com delete)
+proc swal_texto_do_campo(campo: ?^win32.Hwnd) -> str {
+    let unidades = win32.GetWindowTextLengthW(campo) as int
+    if unidades <= 0 {
+        return format(f"", alloc = heap)
+    }
+    var wide = make([dynamic]u16, alloc = heap, cap = unidades + 1)
+    defer delete(wide)
+    resize(&wide, unidades + 1)
+    _ = win32.GetWindowTextW(campo, &wide[0], (unidades + 1) as i32)
+    var utf8 = make([dynamic]u8, alloc = heap, cap = unidades * 3 + 1)
+    defer delete(utf8)
+    resize(&utf8, unidades * 3 + 1)
+    let n = ajuda.wide_para_utf8(wide[..], utf8[..])
+    if n <= 0 {
+        return format(f"", alloc = heap)
+    }
+    var saida = make([dynamic]u8, alloc = heap, cap = n)
+    defer delete(saida)
+    for i in 0..<n {
+        if utf8[i] != '\r' or i + 1 >= n or utf8[i + 1] != '\n' {
+            append(&saida, item = utf8[i])
+        }
+    }
+    return to_str(&saida)
+}
+
+// Monta a resposta da caixa: texto do EDIT, escolha (lista/radio) e estado da caixa de marcar
+proc swal_recolher(e: ^EstadoSwal) {
+    e.indice = -1
+    if e.cfg.controle == Controle.lista or e.cfg.controle == Controle.radio {
+        e.indice = e.cfg.selecionado
+    }
+    e.marcado = e.cfg.controle == Controle.marcar and e.cfg.marcado
+    if swal_usa_edit(e.cfg) {
+        e.valor = swal_texto_do_campo(e.campo)
+    } else {
+        e.valor = format(f"", alloc = heap)
+    }
+}
+
+// Teclas que o EDIT nao pode consumir: ESC e Tab vao para a caixa; Enter so no de 1 linha (no multilinha, Ctrl+Enter)
+proc swal_tecla_do_campo(cfg: CartaoConfig, tecla: i32) -> bool {
+    if tecla == win32.VK_ESCAPE or tecla == win32.VK_TAB {
+        return true
+    }
+    return tecla == win32.VK_RETURN and cfg.controle != Controle.texto_longo
+}
+
+// WndProc do campo (subclasse do EDIT): Enter, ESC e Tab vao para a caixa; o resto e do EDIT
+proc procedimento_campo(h: ?^win32.Hwnd, msg: u32, w: u64, l: i64) -> i64 {
+    let e = ajuda.dados_da_janela(h) as ^EstadoSwal
+    let tecla = (w & 0xFFFF) as i32
+    let ctrl = win32.GetKeyState(win32.VK_CONTROL) < 0
+    if msg == (win32.WM_KEYDOWN as u32) {
+        if tecla == win32.VK_RETURN and e.cfg.controle == Controle.texto_longo and ctrl {
+            swal_concluir(e, 0)
+            return 0
+        }
+        if swal_tecla_do_campo(e.cfg, tecla) {
+            swal_tecla(e, tecla)
+            return 0
+        }
+        // o EDIT nao trata Ctrl+A sozinho
+        if tecla == SWAL_VK_A and ctrl {
+            _ = win32.SendMessageW(h, SWAL_EM_SETSEL, 0, -1)
+            return 0
+        }
+    }
+    if msg == SWAL_WM_CHAR and (swal_tecla_do_campo(e.cfg, tecla) or tecla == SWAL_CHAR_CTRL_A or tecla == SWAL_CHAR_CTRL_ENTER) {
+        return 0
+    }
+    // clicar no EDIT leva o foco da caixa para ele
+    if msg == SWAL_WM_SETFOCUS and e.foco != SWAL_FOCO_CAMPO {
+        e.foco = SWAL_FOCO_CAMPO
+        e.cfg.botao_foco = SWAL_FOCO_CAMPO
+        swal_redesenhar(e)
+    }
+    return swal_chamar_proc_antiga(transmute(e.proc_campo, to = rawptr), h as rawptr, msg, w, l)
+}
+
+// Escolhe a opcao (presa na faixa) do radio ou da lista e redesenha
+proc swal_escolher(e: ^EstadoSwal, indice: i32) {
+    let total = len(e.cfg.opcoes) as i32
+    if total == 0 {
+        return
+    }
+    e.cfg.selecionado = max(0, min(indice, total - 1))
+    swal_redesenhar(e)
+}
+
+// Cima/Baixo/Home/End trocam a escolha (lista fechada e radio); true se a tecla era uma delas
+proc swal_tecla_de_escolha(e: ^EstadoSwal, tecla: i32) -> bool {
+    if tecla == win32.VK_UP {
+        swal_escolher(e, e.cfg.selecionado - 1)
+        return true
+    }
+    if tecla == win32.VK_DOWN {
+        swal_escolher(e, e.cfg.selecionado + 1)
+        return true
+    }
+    if tecla == win32.VK_HOME {
+        swal_escolher(e, 0)
+        return true
+    }
+    if tecla == win32.VK_END {
+        swal_escolher(e, (len(e.cfg.opcoes) as i32) - 1)
+        return true
+    }
+    return false
+}
+
+// Teclas do controle desenhado com o foco (antes das teclas da caixa); true se consumiu
+proc swal_controle_tecla(e: ^EstadoSwal, tecla: i32) -> bool {
+    if e.foco != SWAL_FOCO_CAMPO {
+        return false
+    }
+    switch e.cfg.controle {
+    case Controle.marcar:
+        if tecla == win32.VK_SPACE {
+            e.cfg.marcado = not e.cfg.marcado
+            swal_redesenhar(e)
+            return true
+        }
+    case Controle.radio:
+        return swal_tecla_de_escolha(e, tecla)
+    case Controle.lista:
+        if tecla == win32.VK_F4 or tecla == win32.VK_SPACE {
+            swal_lista_abrir(e)
+            return true
+        }
+        return swal_tecla_de_escolha(e, tecla)
+    case Controle.nenhum, Controle.texto_longo:
+        return false
+    }
+    return false
+}
+
+// Botao do mouse apertado: a lista abre ja no aperto (o soltar cai no popup, fora dele, e e ignorado)
+proc swal_controle_apertou(e: ^EstadoSwal, x: i32, y: i32) {
+    if e.cfg.controle != Controle.lista or not swal_dentro(e.render.campo, x, y) {
+        return
+    }
+    swal_focar(e, SWAL_FOCO_CAMPO)
+    swal_lista_abrir(e)
+}
+
+// Clique num controle desenhado: marcar alterna (caixa ou texto), radio escolhe a linha
+proc swal_controle_clicou(e: ^EstadoSwal, x: i32, y: i32) {
+    if e.cfg.controle == Controle.marcar and swal_dentro(e.render.opcoes[0], x, y) {
+        e.cfg.marcado = not e.cfg.marcado
+        swal_focar(e, SWAL_FOCO_CAMPO)
+        return
+    }
+    if e.cfg.controle != Controle.radio {
+        return
+    }
+    let total = min(len(e.cfg.opcoes) as i32, SWAL_MAX_RADIOS)
+    for i in 0..<(total as int) {
+        if swal_dentro(e.render.opcoes[i], x, y) {
+            e.cfg.selecionado = i as i32
+            swal_focar(e, SWAL_FOCO_CAMPO)
+            return
+        }
+    }
+}

@@ -261,7 +261,7 @@ De förkompilerade C-biblioteken (`.a`/`.dll`, används av `vendor:*`) och C-bib
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.0/forja-vendor-libs-0.50.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -272,6 +272,8 @@ forja run shaping_basico.fj -- oraculos\dados
 `import "vendor:..."` letar efter en mapp `vendor` bredvid huvudfilen. Därför behövs junctionen; gör detsamma (eller kopiera `language\vendor`) i ditt eget projekt. Kör exemplen inifrån `language\exemplos_libs`; kommentaren överst i varje exempel säger hur det byggs och var den förväntade utdatan finns.
 
 **Exempel på skrivbordsapp (Windows x64): `language/exemplos_libs/app_desktop/`.** En komplett app, uppbyggd av ett HTML/CSS/JS-fönster (WebView2, Bootstrap) och native Forja-kod med SQLite, en JS-brygga med en enda funktion, en MCP-server och ett självtest, byggd till en liten `.exe`: det en Electron- + Node.js-app gör, utan Node.js. Den har en egen `vendor`-junction (samma kommando, med `app_desktop` i sökvägen) och en `README.txt`; förklaringen, med en live-demo, finns på [forjalanguage.online/sv/desktop.html](https://forjalanguage.online/sv/desktop.html).
+
+Inbyggda dialogrutor i SweetAlert2-stil (meddelanden, bekräftelse, text, lista, alternativknappar, kryssruta, flerradig text) medföljer `vendor:swal`, endast Windows; exempel i `language/exemplos_libs/swal_basico.fj`.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -311,4 +313,4 @@ Tredjepartsbibliotek behåller sina egna licenser: [`THIRD_PARTY_NOTICES.txt`](T
 
 ## Status
 
-Kompilatorn **0.50.0**, språket **v1.14**. På Windows: `run`, `test`, `build`. Målen ARM64/Android och iOS har verifierats i emulatorer, simulatorer och CI, **men inte på riktiga enheter**. `forja.exe` är inte digitalt signerad: Windows kan varna; kontrollera SHA256. Ikon: `forja build --icon app.ico` sätter ikonen för `.exe`- och `.dll`-filer på Windows (nyckeln `icon` i `forja.proj`).
+Kompilatorn **0.50.1**, språket **v1.14**. På Windows: `run`, `test`, `build`. Målen ARM64/Android och iOS har verifierats i emulatorer, simulatorer och CI, **men inte på riktiga enheter**. `forja.exe` är inte digitalt signerad: Windows kan varna; kontrollera SHA256. Ikon: `forja build --icon app.ico` sätter ikonen för `.exe`- och `.dll`-filer på Windows (nyckeln `icon` i `forja.proj`).

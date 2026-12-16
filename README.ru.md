@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.0/forja-vendor-libs-0.50.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -272,6 +272,8 @@ forja run shaping_basico.fj -- oraculos\dados
 `import "vendor:..."` ищет папку `vendor` рядом с главным файлом. Поэтому нужна junction; сделайте то же (или скопируйте `language\vendor`) в своём проекте. Запускайте примеры изнутри `language\exemplos_libs`; комментарий в начале каждого файла говорит, как его собрать и где находится ожидаемый вывод.
 
 **Пример настольного приложения (Windows x64): `language/exemplos_libs/app_desktop/`.** Полное приложение из окна HTML/CSS/JS (WebView2, Bootstrap) и нативного кода на Forja с SQLite, JS-мостом из одной функции, сервером MCP и самопроверкой, собранное в один небольшой `.exe`: то, что делает приложение на Electron + Node.js, но без Node.js. У него есть собственная junction `vendor` (та же команда, с `app_desktop` в пути) и `README.txt`; объяснение с живой демонстрацией находится по адресу [forjalanguage.online/ru/desktop.html](https://forjalanguage.online/ru/desktop.html).
+
+Нативные диалоговые окна в стиле SweetAlert2 (сообщения, подтверждение, текст, список, переключатели, флажок, многострочный текст) входят в `vendor:swal`, только для Windows; пример в `language/exemplos_libs/swal_basico.fj`.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -311,4 +313,4 @@ wsl ./json_basico.elf
 
 ## Состояние
 
-Компилятор **0.50.0**, язык **v1.14**. В Windows работают `run`, `test`, `build`. Цели ARM64/Android и iOS проверены на эмуляторах, симуляторах и в CI, **но не на реальных устройствах**. `forja.exe` не имеет цифровой подписи: Windows может предупредить; проверьте SHA256. Значок: `forja build --icon app.ico` задаёт значок для `.exe` и `.dll` в Windows (ключ `icon` в `forja.proj`).
+Компилятор **0.50.1**, язык **v1.14**. В Windows работают `run`, `test`, `build`. Цели ARM64/Android и iOS проверены на эмуляторах, симуляторах и в CI, **но не на реальных устройствах**. `forja.exe` не имеет цифровой подписи: Windows может предупредить; проверьте SHA256. Значок: `forja build --icon app.ico` задаёт значок для `.exe` и `.dll` в Windows (ключ `icon` в `forja.proj`).

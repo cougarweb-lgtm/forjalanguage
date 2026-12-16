@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.0/forja-vendor-libs-0.50.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -272,6 +272,8 @@ forja run shaping_basico.fj -- oraculos\dados
 `import "vendor:..."` はメインファイルの隣にある `vendor` フォルダを探します。そのためジャンクションが必要です。自分のプロジェクトでも同じように（または `language\vendor` をコピーして）ください。例は `language\exemplos_libs` の中から実行してください。各例の先頭のコメントに、ビルド方法と期待される出力の場所が書かれています。
 
 **デスクトップアプリの例（Windows x64）: `language/exemplos_libs/app_desktop/`。** HTML/CSS/JS のウィンドウ（WebView2、Bootstrap）と、SQLite・1 関数だけの JS ブリッジ・MCP サーバー・セルフテストを備えたネイティブ Forja コードからなる完全なアプリで、小さな `.exe` 1 つにビルドされます。Node.js なしで Electron + Node.js アプリと同じことができます。独自の `vendor` ジャンクション（同じコマンドで、パスに `app_desktop` を含む）と `README.txt` があります。ライブデモ付きの解説は [forjalanguage.online/ja/desktop.html](https://forjalanguage.online/ja/desktop.html) にあります。
+
+SweetAlert2 風のネイティブダイアログ（メッセージ、確認、テキスト、リスト、ラジオボタン、チェックボックス、複数行テキスト）は `vendor:swal` で使えます。Windows のみ。例は `language/exemplos_libs/swal_basico.fj` にあります。
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -311,4 +313,4 @@ wsl ./json_basico.elf
 
 ## ステータス
 
-コンパイラ **0.50.0**、言語 **v1.14**。Windows では `run`、`test`、`build` が使えます。ARM64/Android と iOS のターゲットはエミュレータ、シミュレータ、CI で検証済みですが、**実機では検証していません**。`forja.exe` はコードサイニングされていないため、Windows が警告を出すことがあります。SHA256 を確認してください。 アイコン: `forja build --icon app.ico` で Windows の `.exe` と `.dll` にアイコンを設定します（`forja.proj` のキー `icon`）。
+コンパイラ **0.50.1**、言語 **v1.14**。Windows では `run`、`test`、`build` が使えます。ARM64/Android と iOS のターゲットはエミュレータ、シミュレータ、CI で検証済みですが、**実機では検証していません**。`forja.exe` はコードサイニングされていないため、Windows が警告を出すことがあります。SHA256 を確認してください。 アイコン: `forja build --icon app.ico` で Windows の `.exe` と `.dll` にアイコンを設定します（`forja.proj` のキー `icon`）。

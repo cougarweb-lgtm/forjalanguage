@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.0/forja-vendor-libs-0.50.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -272,6 +272,8 @@ forja run shaping_basico.fj -- oraculos\dados
 `import "vendor:..."` מחפש תיקייה בשם `vendor` ליד הקובץ הראשי. לכן צריך את ה-junction; עשו את אותו דבר (או העתיקו את `language\vendor`) בפרויקט שלכם. הריצו את הדוגמאות מתוך `language\exemplos_libs`; ההערה בראש כל אחת מהן מסבירה איך לבנות אותה ואיפה נמצא הפלט הצפוי.
 
 **דוגמה לאפליקציית שולחן עבודה (Windows x64): `language/exemplos_libs/app_desktop/`.** אפליקציה שלמה, שמורכבת מחלון HTML/CSS/JS (WebView2, Bootstrap) וקוד Forja מקורי עם SQLite, גשר JS בפונקציה אחת, שרת MCP ובדיקה עצמית, ונבנית ל-`.exe` קטן אחד: מה שאפליקציית Electron + Node.js עושה, בלי Node.js. יש לה junction `vendor` משלה (אותה פקודה, עם `app_desktop` בנתיב) ו-`README.txt`; ההסבר, עם הדגמה חיה, נמצא ב-[forjalanguage.online/he/desktop.html](https://forjalanguage.online/he/desktop.html).
+
+תיבות דו-שיח מקוריות בסגנון SweetAlert2 (הודעות, אישור, טקסט, רשימה, כפתורי בחירה, תיבת סימון, טקסט רב-שורתי) מגיעות עם `vendor:swal`, רק ב-Windows; דוגמה ב-`language/exemplos_libs/swal_basico.fj`.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -311,4 +313,4 @@ wsl ./json_basico.elf
 
 ## מצב
 
-קומפיילר **0.50.0**, שפה **v1.14**. ב-Windows: `run`, `test`, `build`. היעדים ARM64/Android ו-iOS הוכחו באמולטורים, בסימולטורים וב-CI, **לא על מכשירים אמיתיים**. `forja.exe` אינו חתום דיגיטלית: Windows עשוי להציג אזהרה; בדקו את ה-SHA256. סמל: `forja build --icon app.ico` קובע את הסמל של קובצי `.exe` ו-`.dll` ב-Windows (המפתח `icon` ב-`forja.proj`).
+קומפיילר **0.50.1**, שפה **v1.14**. ב-Windows: `run`, `test`, `build`. היעדים ARM64/Android ו-iOS הוכחו באמולטורים, בסימולטורים וב-CI, **לא על מכשירים אמיתיים**. `forja.exe` אינו חתום דיגיטלית: Windows עשוי להציג אזהרה; בדקו את ה-SHA256. סמל: `forja build --icon app.ico` קובע את הסמל של קובצי `.exe` ו-`.dll` ב-Windows (המפתח `icon` ב-`forja.proj`).

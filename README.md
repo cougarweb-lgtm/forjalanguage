@@ -269,7 +269,7 @@ As bibliotecas C pré-compiladas (`.a`/`.dll`, usadas por `vendor:*`) e a biblio
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.0/forja-vendor-libs-0.50.0.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -281,7 +281,12 @@ forja run shaping_basico.fj -- oraculos\dados
 O `import "vendor:..."` procura uma pasta `vendor` ao lado do arquivo principal. Por isso a junção; faça o mesmo (ou copie `language\vendor`) no seu projeto. Rode os exemplos de dentro de `language\exemplos_libs`; o comentário no topo de cada um diz como compilar e onde está a saída esperada.
 
 **Desktop app example (Windows x64): `language/exemplos_libs/app_desktop/`.** A complete app made of an HTML/CSS/JS window (WebView2, Bootstrap) and native Forja code with SQLite, a one-function JS bridge, an MCP server and a self-test, built into one small `.exe`: what an Electron + Node.js app does, without Node.js. It has its own `vendor` junction (same command, with `app_desktop` in the path) and a `README.txt`; the explanation, with a live demo, is at [forjalanguage.online/en/desktop.html](https://forjalanguage.online/en/desktop.html).
+
+Native dialog boxes in the SweetAlert2 style (messages, confirmation, text, list, radio, checkbox, multiline text) come with `vendor:swal`, Windows only; example in `language/exemplos_libs/swal_basico.fj`.
+
 **Exemplo de app desktop (Windows x64): `language/exemplos_libs/app_desktop/`.** Um app completo com janela HTML/CSS/JS (WebView2, Bootstrap) e código nativo em Forja com SQLite, uma ponte JS de uma função só, servidor MCP e autoteste, num `.exe` pequeno: o que um app Electron + Node.js faz, sem Node.js. Tem a própria junção `vendor` (o mesmo comando, com `app_desktop` no caminho) e um `README.txt`; a explicação, com demo ao vivo, está em [forjalanguage.online/en/desktop.html](https://forjalanguage.online/en/desktop.html).
+
+Caixas de diálogo nativas no estilo SweetAlert2 (mensagens, confirmação, texto, lista, botões de opção, caixa de seleção, texto de várias linhas) vêm com `vendor:swal`, só para Windows; exemplo em `language/exemplos_libs/swal_basico.fj`.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -329,5 +334,5 @@ Bibliotecas de terceiros mantêm as próprias licenças: [`THIRD_PARTY_NOTICES.t
 
 ## Status / Estado
 
-Compiler **0.50.0**, language **v1.14**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256. Icon: `forja build --icon app.ico` sets the icon of `.exe` and `.dll` files on Windows (key `icon` in `forja.proj`).
-Compilador **0.50.0**, linguagem **v1.14**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256. Ícone: `forja build --icon app.ico` põe o ícone no `.exe` e na `.dll` no Windows (chave `icon` no `forja.proj`).
+Compiler **0.50.1**, language **v1.14**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256. Icon: `forja build --icon app.ico` sets the icon of `.exe` and `.dll` files on Windows (key `icon` in `forja.proj`).
+Compilador **0.50.1**, linguagem **v1.14**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256. Ícone: `forja build --icon app.ico` põe o ícone no `.exe` e na `.dll` no Windows (chave `icon` no `forja.proj`).

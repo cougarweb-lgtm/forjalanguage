@@ -1,0 +1,144 @@
+// vendor:swal/swal: API publica da swal (caixa SweetAlert2 em Win32 puro, sem webview). Importavel como `import "vendor:swal"` (o pacote e a pasta).
+// Cada chamada e SINCRONA (laco modal proprio): so volta quando o usuario responde. pai = HWND (rawptr) da janela dona, ou none.
+// NUNCA chamar de dentro de callback COM do WebView2 (o laco modal bombeia mensagens e reentra no COM): o app so posta WM_APP_* e trata no WndProc.
+// Textos em UTF-8. Valores devolvidos (str) sao heap: quem chama solta com delete.
+// Versao 0.2.0. Changelog: 0.2.0 (16/12/2026) - texto_longo, escolher_lista, escolher_opcao, marcar; CartaoConfig.controle
+//   (texto longo, lista, radio, marcar) e Resposta.indice/marcado; 0.1.1 (16/12/2026) - confirmar destrutivo comeca com o foco no segundo botao (Enter nao executa a acao);
+//   0.1.0 - sucesso/erro/aviso/info, confirmar (Opcoes), entrada (texto ou senha), disparar (1 a 3 botoes, campo), cartao_padrao.
+// Verificar: forja run language\vendor\swal\swal_demo\demo.fj --janela <caso>  (abre a caixa real e imprime a resposta)
+import "vendor:win32/win32"
+
+// Textos e tipo dos botoes de confirmar; destrutivo pinta o primeiro botao e o icone de erro e poe o foco no segundo
+pub struct Opcoes {
+    destrutivo: bool
+    texto_sim: str
+    texto_nao: str
+}
+
+// Cartao com um botao (OK), sem campo. O chamador troca botoes/total_botoes/campo antes de disparar.
+pub proc cartao_padrao(tipo: Tipo, titulo: str, mensagem: str) -> CartaoConfig {
+    return CartaoConfig{tipo = tipo, titulo = titulo, mensagem = mensagem, botoes = {"OK", "", ""}, total_botoes = 1, botao_foco = 0, sob_mouse = -1, tem_entrada = false, entrada = "", mascarar = false, compacto = false, dpi = 96, cor_fora = 0xE9ECEF, selecionado = -1}
+}
+
+// Caixa de um botao (OK): mostra e volta
+proc caixa_ok(pai: rawptr, tipo: Tipo, titulo: str, mensagem: str) {
+    let r = disparar(pai, cartao_padrao(tipo, titulo, mensagem))
+    delete(r.valor)
+}
+
+pub proc sucesso(pai: rawptr, titulo: str, mensagem: str) {
+    caixa_ok(pai, Tipo.sucesso, titulo, mensagem)
+}
+
+pub proc erro(pai: rawptr, titulo: str, mensagem: str) {
+    caixa_ok(pai, Tipo.erro, titulo, mensagem)
+}
+
+pub proc aviso(pai: rawptr, titulo: str, mensagem: str) {
+    caixa_ok(pai, Tipo.aviso, titulo, mensagem)
+}
+
+pub proc info(pai: rawptr, titulo: str, mensagem: str) {
+    caixa_ok(pai, Tipo.info, titulo, mensagem)
+}
+
+// Pergunta Sim/Nao: true se o usuario escolheu o primeiro botao. ESC ou Nao = false.
+// Enter vai para o primeiro botao; com destrutivo, o foco comeca no segundo e o Enter devolve false.
+pub proc confirmar(pai: rawptr, titulo: str, mensagem: str, opcoes: Opcoes) -> bool {
+    var cfg = cartao_padrao(Tipo.pergunta, titulo, mensagem)
+    cfg.botoes = {opcoes.texto_sim, opcoes.texto_nao, ""}
+    cfg.total_botoes = 2
+    if opcoes.destrutivo {
+        cfg.tipo = Tipo.erro
+        cfg.botao_foco = 1
+    }
+    let r = disparar(pai, cfg)
+    delete(r.valor)
+    return r.botao == 0
+}
+
+// Campo de texto (senha = bolinhas) com valor inicial. Devolve o texto em OK; none se cancelou/ESC.
+pub proc entrada(pai: rawptr, titulo: str, mensagem: str, valor: str, senha: bool) -> ?str {
+    var cfg = cartao_padrao(Tipo.pergunta, titulo, mensagem)
+    cfg.botoes = {"OK", "Cancelar", ""}
+    cfg.total_botoes = 2
+    cfg.tem_entrada = true
+    cfg.entrada = valor
+    cfg.mascarar = senha
+    let r = disparar(pai, cfg)
+    if r.botao != 0 {
+        delete(r.valor)
+        return none
+    }
+    return r.valor
+}
+
+// Cartao OK/Cancelar com um controle (atalhos abaixo)
+proc cartao_com_controle(titulo: str, mensagem: str, controle: Controle) -> CartaoConfig {
+    var cfg = cartao_padrao(Tipo.pergunta, titulo, mensagem)
+    cfg.botoes = {"OK", "Cancelar", ""}
+    cfg.total_botoes = 2
+    cfg.controle = controle
+    return cfg
+}
+
+// Texto de varias linhas com valor inicial (linhas <= 0 = 4). Enter quebra a linha, Ctrl+Enter confirma.
+// Devolve o texto ("\n" entre linhas; heap) em OK; none se cancelou/ESC.
+pub proc texto_longo(pai: rawptr, titulo: str, mensagem: str, valor: str, linhas: i32) -> ?str {
+    var cfg = cartao_com_controle(titulo, mensagem, Controle.texto_longo)
+    cfg.entrada = valor
+    cfg.linhas = linhas
+    let r = disparar(pai, cfg)
+    if r.botao != 0 {
+        delete(r.valor)
+        return none
+    }
+    return r.valor
+}
+
+// Lista ou radio: indice escolhido em OK (-1 = OK sem escolha); none se cancelou/ESC
+proc escolher(pai: rawptr, cfg: CartaoConfig) -> ?i32 {
+    let r = disparar(pai, cfg)
+    delete(r.valor)
+    if r.botao != 0 {
+        return none
+    }
+    return r.indice
+}
+
+// Lista suspensa (ate 256 itens); inicial = item ja escolhido (-1 = nenhum)
+pub proc escolher_lista(pai: rawptr, titulo: str, mensagem: str, opcoes: []str, inicial: i32) -> ?i32 {
+    var cfg = cartao_com_controle(titulo, mensagem, Controle.lista)
+    cfg.opcoes = opcoes
+    cfg.selecionado = inicial
+    return escolher(pai, cfg)
+}
+
+// Botoes de radio (ate 8 opcoes); inicial = opcao ja marcada (-1 = nenhuma)
+pub proc escolher_opcao(pai: rawptr, titulo: str, mensagem: str, opcoes: []str, inicial: i32) -> ?i32 {
+    var cfg = cartao_com_controle(titulo, mensagem, Controle.radio)
+    cfg.opcoes = opcoes
+    cfg.selecionado = inicial
+    return escolher(pai, cfg)
+}
+
+// Caixa de marcar com rotulo: o estado em OK; none se cancelou/ESC
+pub proc marcar(pai: rawptr, titulo: str, mensagem: str, rotulo: str, marcado: bool) -> ?bool {
+    var cfg = cartao_com_controle(titulo, mensagem, Controle.marcar)
+    cfg.rotulo = rotulo
+    cfg.marcado = marcado
+    let r = disparar(pai, cfg)
+    delete(r.valor)
+    if r.botao != 0 {
+        return none
+    }
+    return r.marcado
+}
+
+// Caixa generica: o chamador monta o CartaoConfig (cartao_padrao + botoes/campo/controle). Devolve o botao (-1 = ESC),
+// o texto, o indice escolhido e o estado da caixa de marcar.
+pub proc disparar(pai: rawptr, cfg: CartaoConfig) -> Resposta {
+    var c = swal_normalizar(cfg)
+    c.dpi = swal_dpi_do_pai(pai as ?^win32.Hwnd)
+    return disparar_janela(pai as ?^win32.Hwnd, c)
+}

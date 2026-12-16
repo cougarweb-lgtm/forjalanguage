@@ -1,0 +1,485 @@
+// vendor:swal/nucleo: janela modal da swal em Win32 puro. SINCRONA: quem chama fica no laco modal proprio ate o usuario responder.
+// Janela "ForjaSwal" (WS_POPUP, dona do pai, regiao arredondada). O pai fica desabilitado enquanto a caixa existe; ao fechar,
+// reabilita e ativa o pai ANTES de DestroyWindow. Escala = dpi do pai (ou do sistema sem pai).
+// NUNCA chamar daqui de dentro de callback COM do WebView2: o laco modal bombeia mensagens e reentra no COM.
+// Campo e controles ficam em entrada.fj; a lista aberta em lista_suspensa.fj.
+// Versao 0.2.0. Changelog: 0.2.0 - controles (texto longo, lista, radio, marcar), Shift+Tab, WS_CLIPCHILDREN (a repintura nao
+//   cobre o EDIT), foco volta ao EDIT ao reativar, campo movido para entrada.fj; 0.1.0 - janela, laco modal, botoes com
+//   foco/hover/clique, campo EDIT subclassado (Enter/ESC/Tab), teclas Enter/ESC/Tab/setas; WM_QUIT repostado; GDI+ iniciado
+//   e encerrado por caixa (sem global).
+import "vendor:win32/win32"
+import "vendor:win32/ajuda"
+
+foreign {
+    link "user32"
+    proc swal_monitor_da_janela = "MonitorFromWindow"(janela: rawptr, sinalizador: u32) -> rawptr
+    proc swal_info_monitor = "GetMonitorInfoW"(monitor: rawptr, info: rawptr) -> i32
+    proc swal_retangulo_janela = "GetWindowRect"(janela: rawptr, retangulo: rawptr) -> i32
+    proc swal_rastrear_mouse = "TrackMouseEvent"(evento: rawptr) -> i32
+    proc swal_regiao_janela = "SetWindowRgn"(janela: rawptr, regiao: rawptr, redesenhar: i32) -> i32
+    proc swal_chamar_proc_antiga = "CallWindowProcW"(anterior: rawptr, janela: rawptr, msg: u32, w: u64, l: i64) -> i64
+}
+
+foreign {
+    link "gdi32"
+    proc swal_regiao_arredondada = "CreateRoundRectRgn"(x1: i32, y1: i32, x2: i32, y2: i32, largura: i32, altura: i32) -> rawptr
+}
+
+const SWAL_CLASSE: str = "ForjaSwal"
+// WS_POPUP
+const SWAL_ESTILO_JANELA: u32 = 0x80000000
+// WS_POPUP | WS_CLIPCHILDREN: a repintura do cartao nao passa por cima do EDIT
+const SWAL_ESTILO_CAIXA: u32 = 0x82000000
+const SWAL_ESTILO_EX: u32 = 0x00000080
+const SWAL_WM_LBUTTONUP: u32 = 514
+const SWAL_WM_MOUSEMOVE: u32 = 512
+const SWAL_WM_MOUSELEAVE: u32 = 675
+const SWAL_TME_LEAVE: u64 = 2
+const SWAL_MONITOR_PROXIMO: u32 = 2
+const SWAL_SPI_AREA_TRABALHO: u32 = 48
+const SWAL_SRCCOPY: u32 = 0x00CC0020
+const SWAL_SEM_BOTAO: i32 = -1
+const SWAL_FOCO_CAMPO: i32 = -1
+const SWAL_MARGEM_TELA: i32 = 16
+const SWAL_RAIO_CARTAO: i32 = 12
+const SWAL_MOSTRAR: i32 = 5
+const SWAL_DPI_PADRAO: i32 = 96
+
+// Resposta da caixa: botao = indice do botao (0 = primeiro) ou -1 (ESC ou fechou); valor = texto do campo ou do texto longo,
+// ou "" (heap; quem chama solta com delete); indice = escolha da lista ou do radio (-1 = nada); marcado = caixa de marcar
+pub struct Resposta {
+    botao: i32
+    valor: str
+    indice: i32
+    marcado: bool
+}
+
+// Estado da caixa aberta: vive no stack de disparar_janela; o WndProc acha pelo GWLP_USERDATA (ajuda.guardar_dados_da_janela)
+struct EstadoSwal {
+    pai: ?^win32.Hwnd
+    janela: ?^win32.Hwnd
+    campo: ?^win32.Hwnd
+    fonte: ?^win32.Hfont
+    cfg: CartaoConfig
+    render: CartaoRender
+    foco: i32
+    proc_campo: i64
+    botao: i32
+    valor: str
+    indice: i32
+    marcado: bool
+    fim: bool
+    saindo: bool
+    lista: ?^win32.Hwnd
+    lista_render: CartaoRender
+    vista: VistaLista
+    // o aperto que fechou a lista nao pode acionar um botao no soltar
+    engolir_soltar: bool
+}
+
+// Ponteiro como u64 (para wParam/lParam)
+proc swal_ponteiro_u64(p: rawptr) -> u64 {
+    return transmute(p, to = u64)
+}
+
+// Texto UTF-8 para UTF-16 com NUL no fim, no buffer do chamador; devolve o LPWSTR para as APIs do Windows
+proc swal_wide(texto: str, buf: []u16) -> ?^u16 {
+    _ = ajuda.bytes_para_wide(as_bytes(texto), buf)
+    return &buf[0] as ?^u16
+}
+
+// x e y do lParam de mouse (coordenadas do cliente, positivas dentro do cartao)
+proc swal_x_de(l: i64) -> i32 {
+    let bits = transmute(l, to = u64)
+    return (bits & 0xFFFF) as i32
+}
+
+proc swal_y_de(l: i64) -> i32 {
+    let bits = transmute(l, to = u64)
+    return ((bits >> 16) & 0xFFFF) as i32
+}
+
+// Escala do cartao: dpi do pai; sem pai, o dpi do sistema. Nunca zero.
+proc swal_dpi_do_pai(pai: ?^win32.Hwnd) -> i32 {
+    var dpi: u32 = 0
+    if pai == none {
+        dpi = win32.GetDpiForSystem()
+    }
+    if pai != none {
+        dpi = win32.GetDpiForWindow(pai)
+    }
+    if dpi == 0 {
+        return SWAL_DPI_PADRAO
+    }
+    return dpi as i32
+}
+
+// Area de trabalho (sem a barra de tarefas) do monitor do pai; sem pai, a do monitor principal
+proc swal_area_do_pai(pai: ?^win32.Hwnd) -> Retangulo {
+    var rc: [4]i32 = {}
+    if pai == none {
+        _ = win32.SystemParametersInfoW(SWAL_SPI_AREA_TRABALHO, 0, &rc[0] as rawptr, 0)
+        return Retangulo{x = rc[0], y = rc[1], largura = rc[2] - rc[0], altura = rc[3] - rc[1]}
+    }
+    var mi: [10]i32 = {}
+    mi[0] = 40
+    let monitor = swal_monitor_da_janela(pai as rawptr, SWAL_MONITOR_PROXIMO)
+    _ = swal_info_monitor(monitor, &mi[0] as rawptr)
+    return Retangulo{x = mi[5], y = mi[6], largura = mi[7] - mi[5], altura = mi[8] - mi[6]}
+}
+
+// Retangulo do pai em tela; sem pai, a propria area (a caixa fica no centro da tela)
+proc swal_retangulo_do_pai(pai: ?^win32.Hwnd, area: Retangulo) -> Retangulo {
+    if pai == none {
+        return area
+    }
+    var rc: [4]i32 = {}
+    _ = swal_retangulo_janela(pai as rawptr, &rc[0] as rawptr)
+    return Retangulo{x = rc[0], y = rc[1], largura = rc[2] - rc[0], altura = rc[3] - rc[1]}
+}
+
+// Desabilita o pai enquanto a caixa estiver aberta
+proc swal_travar_pai(e: ^EstadoSwal) {
+    if e.pai != none {
+        _ = win32.EnableWindow(e.pai, 0)
+    }
+}
+
+// Reabilita e ativa o pai (chamado ANTES de DestroyWindow)
+proc swal_liberar_pai(e: ^EstadoSwal) {
+    if e.pai != none {
+        _ = win32.EnableWindow(e.pai, 1)
+        _ = win32.SetForegroundWindow(e.pai)
+    }
+}
+
+// Registra a classe "ForjaSwal" (se ja existir, o Windows recusa e segue)
+proc swal_registrar_classe() {
+    var nome: [16]u16 = {}
+    let instancia = win32.GetModuleHandleW(none)
+    var classe = win32.TagWndclassexw{cb_size = 80, style = 0, lpfn_wnd_proc = procedimento_swal, cb_cls_extra = 0, cb_wnd_extra = 0, h_instance = instancia, h_icon = none, h_cursor = none, hbr_background = none, lpsz_menu_name = none, lpsz_class_name = swal_wide(SWAL_CLASSE, nome[..]), h_icon_sm = none}
+    _ = win32.RegisterClassExW(&classe)
+}
+
+// Recorte arredondado: a janela so mostra o cartao (cantos com o raio do desenho)
+proc swal_aplicar_regiao(e: ^EstadoSwal) {
+    let raio = desenho_escala(SWAL_RAIO_CARTAO, e.cfg.dpi) * 2
+    let regiao = swal_regiao_arredondada(0, 0, e.render.largura + 1, e.render.altura + 1, raio, raio)
+    _ = swal_regiao_janela(e.janela as rawptr, regiao, 1)
+}
+
+// Cria a janela ForjaSwal centralizada no pai (area com margem), recorte, EDIT (se houver), trava o pai e mostra.
+// Devolve false se a janela nao foi criada.
+proc swal_abrir_janela(e: ^EstadoSwal) -> bool {
+    let area = swal_area_do_pai(e.pai)
+    let pai_rect = swal_retangulo_do_pai(e.pai, area)
+    let caixa = posic_centralizar(pai_rect, area, Tamanho{largura = e.render.largura, altura = e.render.altura}, desenho_escala(SWAL_MARGEM_TELA, e.cfg.dpi))
+    swal_registrar_classe()
+    var wclasse: [16]u16 = {}
+    var wtitulo: [200]u16 = {}
+    let instancia = win32.GetModuleHandleW(none)
+    e.janela = win32.CreateWindowExW(SWAL_ESTILO_EX as c_ulong, swal_wide(SWAL_CLASSE, wclasse[..]), swal_wide(e.cfg.titulo, wtitulo[..]), SWAL_ESTILO_CAIXA as c_ulong, caixa.x, caixa.y, caixa.largura, caixa.altura, e.pai, none, instancia, none)
+    if e.janela == none {
+        return false
+    }
+    ajuda.guardar_dados_da_janela(e.janela, e as rawptr)
+    swal_aplicar_regiao(e)
+    if swal_usa_edit(e.cfg) {
+        swal_criar_campo(e)
+    }
+    swal_travar_pai(e)
+    _ = win32.ShowWindow(e.janela, SWAL_MOSTRAR)
+    _ = win32.SetForegroundWindow(e.janela)
+    if swal_usa_edit(e.cfg) {
+        swal_focar_campo_inicial(e)
+    }
+    if not swal_usa_edit(e.cfg) {
+        _ = win32.SetFocus(e.janela)
+    }
+    return true
+}
+
+// Refaz o render (foco, hover) e pede repintura; o layout nao muda, so as cores e o anel
+proc swal_redesenhar(e: ^EstadoSwal) {
+    let novo = desenho_renderizar(e.cfg)
+    desenho_liberar(e.render)
+    e.render = novo
+    _ = win32.InvalidateRect(e.janela, none, 0)
+}
+
+// Fecha a caixa com a resposta: le o campo antes de destruir, reabilita e ativa o pai ANTES de DestroyWindow.
+// Uma vez so (saindo); WM_DESTROY marca `fim` e encerra o laco modal.
+proc swal_concluir(e: ^EstadoSwal, botao: i32) {
+    if e.saindo {
+        return
+    }
+    e.saindo = true
+    e.botao = botao
+    swal_lista_fechar(e)
+    swal_recolher(e)
+    swal_liberar_pai(e)
+    _ = win32.DestroyWindow(e.janela)
+}
+
+// Foco vai para o campo/controle (indice -1) ou para um botao; o teclado fica no EDIT ou na janela; redesenha o anel
+proc swal_focar(e: ^EstadoSwal, indice: i32) {
+    e.foco = indice
+    e.cfg.botao_foco = indice
+    if indice == SWAL_FOCO_CAMPO and e.campo != none {
+        _ = win32.SetFocus(e.campo)
+    }
+    if indice != SWAL_FOCO_CAMPO or e.campo == none {
+        _ = win32.SetFocus(e.janela)
+    }
+    swal_redesenhar(e)
+}
+
+// Tab/setas: anda pelo ciclo (campo ou controle, se houver, e os botoes) em volta; passo = +1 ou -1
+proc swal_mover_foco(e: ^EstadoSwal, passo: i32) {
+    var deslocamento: i32 = 0
+    if swal_tem_controle(e.cfg) {
+        deslocamento = 1
+    }
+    let ciclo = e.cfg.total_botoes + deslocamento
+    if ciclo <= 1 {
+        return
+    }
+    let atual = e.foco + deslocamento
+    let proximo = (atual + passo + ciclo) % ciclo
+    swal_focar(e, proximo - deslocamento)
+}
+
+// Indice do botao sob o ponto (x, y) do cartao, ou SWAL_SEM_BOTAO
+proc swal_botao_em(e: ^EstadoSwal, x: i32, y: i32) -> i32 {
+    var i: i32 = 0
+    while i < e.cfg.total_botoes {
+        if swal_dentro(e.render.botoes[i as int], x, y) {
+            return i
+        }
+        i += 1
+    }
+    return SWAL_SEM_BOTAO
+}
+
+// Ponto dentro do retangulo (borda esquerda/topo incluida)
+proc swal_dentro(r: Retangulo, x: i32, y: i32) -> bool {
+    return x >= r.x and x < r.x + r.largura and y >= r.y and y < r.y + r.altura
+}
+
+// Teclas da caixa: Enter aciona o foco (campo/controle = botao 0), ESC cancela, Tab (Shift+Tab volta) e setas trocam o foco
+proc swal_tecla(e: ^EstadoSwal, tecla: i32) {
+    if tecla == win32.VK_RETURN {
+        var botao = e.foco
+        if botao == SWAL_FOCO_CAMPO {
+            botao = 0
+        }
+        swal_concluir(e, botao)
+        return
+    }
+    if tecla == win32.VK_ESCAPE {
+        swal_concluir(e, SWAL_SEM_BOTAO)
+        return
+    }
+    if tecla == win32.VK_TAB and win32.GetKeyState(win32.VK_SHIFT) < 0 {
+        swal_mover_foco(e, -1)
+        return
+    }
+    if tecla == win32.VK_TAB or tecla == win32.VK_RIGHT {
+        swal_mover_foco(e, 1)
+        return
+    }
+    if tecla == win32.VK_LEFT {
+        swal_mover_foco(e, -1)
+    }
+}
+
+// WM_KEYDOWN na caixa: lista aberta primeiro, depois o controle com o foco, depois as teclas da caixa
+proc swal_tecla_da_janela(e: ^EstadoSwal, tecla: i32) {
+    if e.lista != none {
+        swal_lista_tecla(e, tecla)
+        return
+    }
+    if not swal_controle_tecla(e, tecla) {
+        swal_tecla(e, tecla)
+    }
+}
+
+// Alt+Baixo (WM_SYSKEYDOWN) abre a lista com o foco nela; com a lista aberta, Alt+seta fecha
+proc swal_tecla_de_sistema(e: ^EstadoSwal, tecla: i32) -> bool {
+    if e.cfg.controle != Controle.lista or (tecla != win32.VK_DOWN and tecla != win32.VK_UP) {
+        return false
+    }
+    if e.lista != none {
+        swal_lista_fechar(e)
+        return true
+    }
+    if tecla == win32.VK_DOWN and e.foco == SWAL_FOCO_CAMPO {
+        swal_lista_abrir(e)
+        return true
+    }
+    return false
+}
+
+// WM_ACTIVATE: perder a ativacao fecha a lista; ao voltar, o teclado volta ao EDIT que estava com o foco
+proc swal_ativacao(e: ^EstadoSwal, w: u64) -> bool {
+    if (w & 0xFFFF) == 0 {
+        swal_lista_fechar(e)
+        return false
+    }
+    if e.foco == SWAL_FOCO_CAMPO and e.campo != none {
+        _ = win32.SetFocus(e.campo)
+        return true
+    }
+    return false
+}
+
+// TrackMouseEvent(TME_LEAVE): WM_MOUSELEAVE quando o mouse sai da janela (limpa o hover)
+proc swal_rastrear_saida(janela: ?^win32.Hwnd) {
+    var tme: [3]u64 = {}
+    tme[0] = (24 as u64) | (SWAL_TME_LEAVE << 32)
+    tme[1] = swal_ponteiro_u64(janela as rawptr)
+    _ = swal_rastrear_mouse(&tme[0] as rawptr)
+}
+
+// Mouse sobre o cartao: hover no botao sob o ponteiro
+proc swal_mouse_movido(janela: ?^win32.Hwnd, e: ^EstadoSwal, l: i64) {
+    swal_rastrear_saida(janela)
+    let idx = swal_botao_em(e, swal_x_de(l), swal_y_de(l))
+    if idx != e.cfg.sob_mouse {
+        e.cfg.sob_mouse = idx
+        swal_redesenhar(e)
+    }
+}
+
+// Mouse saiu da janela: nenhum botao em hover
+proc swal_mouse_saiu(e: ^EstadoSwal) {
+    if e.cfg.sob_mouse != SWAL_SEM_BOTAO {
+        e.cfg.sob_mouse = SWAL_SEM_BOTAO
+        swal_redesenhar(e)
+    }
+}
+
+// Clique (soltar o botao): botao fecha com ele; senao e um controle desenhado. O aperto que fechou a lista nao vale.
+proc swal_clicou(e: ^EstadoSwal, l: i64) {
+    if e.engolir_soltar {
+        e.engolir_soltar = false
+        return
+    }
+    let idx = swal_botao_em(e, swal_x_de(l), swal_y_de(l))
+    if idx != SWAL_SEM_BOTAO {
+        swal_concluir(e, idx)
+        return
+    }
+    swal_controle_clicou(e, swal_x_de(l), swal_y_de(l))
+}
+
+// Pintura: copia o bitmap do render para a janela (a regiao recorta os cantos); serve a caixa e a lista aberta
+proc swal_pintar(janela: ?^win32.Hwnd, render: CartaoRender) {
+    var ps: [16]u64 = {}
+    let dc = win32.BeginPaint(janela, &ps[0] as rawptr as ?^win32.TagPaintstruct)
+    let memoria = win32.CreateCompatibleDC(dc)
+    _ = win32.SelectObject(memoria, render.bitmap as rawptr)
+    _ = win32.BitBlt(dc, 0, 0, render.largura, render.altura, memoria, 0, 0, SWAL_SRCCOPY as c_ulong)
+    _ = win32.DeleteDC(memoria)
+    _ = win32.EndPaint(janela, &ps[0] as rawptr as ?^win32.TagPaintstruct)
+}
+
+// WndProc da caixa: pinta, teclas, mouse (hover/clique/roda), ativacao, fechamento. O resto vai para o padrao.
+proc procedimento_swal(h: ?^win32.Hwnd, msg: u32, w: u64, l: i64) -> i64 {
+    let bruto = ajuda.dados_da_janela(h)
+    if swal_ponteiro_u64(bruto) == 0 {
+        return win32.DefWindowProcW(h, msg, w, l)
+    }
+    let e = bruto as ^EstadoSwal
+    if msg == (win32.WM_PAINT as u32) {
+        swal_pintar(h, e.render)
+        return 0
+    }
+    if msg == (win32.WM_ERASEBKGND as u32) {
+        return 1
+    }
+    if msg == (win32.WM_KEYDOWN as u32) {
+        swal_tecla_da_janela(e, (w & 0xFFFF) as i32)
+        return 0
+    }
+    if msg == (win32.WM_SYSKEYDOWN as u32) and swal_tecla_de_sistema(e, (w & 0xFFFF) as i32) {
+        return 0
+    }
+    if msg == (win32.WM_LBUTTONDOWN as u32) {
+        e.engolir_soltar = false
+        swal_controle_apertou(e, swal_x_de(l), swal_y_de(l))
+        return 0
+    }
+    if msg == (win32.WM_MOUSEWHEEL as u32) and e.lista != none {
+        swal_lista_rolar(e, w)
+        return 0
+    }
+    if msg == (win32.WM_ACTIVATE as u32) and swal_ativacao(e, w) {
+        return 0
+    }
+    if msg == SWAL_WM_MOUSEMOVE {
+        swal_mouse_movido(h, e, l)
+        return 0
+    }
+    if msg == SWAL_WM_MOUSELEAVE {
+        swal_mouse_saiu(e)
+        return 0
+    }
+    if msg == SWAL_WM_LBUTTONUP {
+        swal_clicou(e, l)
+        return 0
+    }
+    if msg == (win32.WM_CLOSE as u32) {
+        swal_concluir(e, SWAL_SEM_BOTAO)
+        return 0
+    }
+    if msg == (win32.WM_DESTROY as u32) {
+        e.fim = true
+        return 0
+    }
+    return win32.DefWindowProcW(h, msg, w, l)
+}
+
+// Laco modal proprio: despacha mensagens ate WM_DESTROY marcar `fim`. WM_QUIT volta para o laco do app (repostado).
+proc laco_swal(e: ^EstadoSwal) {
+    var msg: [6]u64 = {}
+    let pm = &msg[0] as rawptr as ?^win32.TagMsg
+    while not e.fim {
+        let r = win32.GetMessageW(pm, none, 0, 0)
+        if r == 0 {
+            win32.PostQuitMessage(msg[2] as i32)
+            return
+        }
+        if r < 0 {
+            return
+        }
+        _ = win32.TranslateMessage(pm)
+        _ = win32.DispatchMessageW(pm)
+    }
+}
+
+// Abre a caixa, roda o laco modal ate a resposta e devolve. Pai travado durante; GDI+ iniciado so por esta caixa.
+proc disparar_janela(pai: ?^win32.Hwnd, cfg: CartaoConfig) -> Resposta {
+    let token = gdip_iniciar()
+    var c = cfg
+    if swal_tem_controle(c) {
+        c.botao_foco = SWAL_FOCO_CAMPO
+    }
+    let render = desenho_renderizar(c)
+    var e = EstadoSwal{pai = pai, janela = none, campo = none, fonte = none, cfg = c, render = render, foco = c.botao_foco, proc_campo = 0, botao = SWAL_SEM_BOTAO, valor = "", indice = -1, fim = false, saindo = false}
+    if not swal_abrir_janela(&e) {
+        desenho_liberar(e.render)
+        gdip_encerrar(token)
+        return Resposta{botao = SWAL_SEM_BOTAO, valor = format(f"", alloc = heap), indice = -1}
+    }
+    laco_swal(&e)
+    if not e.saindo {
+        swal_concluir(&e, SWAL_SEM_BOTAO)
+    }
+    desenho_liberar(e.render)
+    if e.fonte != none {
+        _ = win32.DeleteObject(e.fonte as rawptr)
+    }
+    gdip_encerrar(token)
+    return Resposta{botao = e.botao, valor = e.valor, indice = e.indice, marcado = e.marcado}
+}
