@@ -261,7 +261,7 @@ Las bibliotecas C precompiladas (`.a`/`.dll`, usadas por `vendor:*`) y la biblio
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -273,7 +273,7 @@ forja run shaping_basico.fj -- oraculos\dados
 
 **Ejemplo de app de escritorio (Windows x64): `language/exemplos_libs/app_desktop/`.** Una app completa formada por una ventana HTML/CSS/JS (WebView2, Bootstrap) y código nativo de Forja con SQLite, un puente JS de una sola función, un servidor MCP y una autoprueba, compilada en un único `.exe` pequeño: lo que hace una app de Electron + Node.js, sin Node.js. Tiene su propia unión `vendor` (el mismo comando, con `app_desktop` en la ruta) y un `README.txt`; la explicación, con una demo en vivo, está en [forjalanguage.online/es/desktop.html](https://forjalanguage.online/es/desktop.html).
 
-Los cuadros de diálogo nativos al estilo SweetAlert2 (mensajes, confirmación, texto, lista, opciones, casilla, texto de varias líneas) vienen con `vendor:swal`, solo en Windows; ejemplo en `language/exemplos_libs/swal_basico.fj`.
+Los cuadros de diálogo nativos al estilo SweetAlert2 (mensajes, confirmación, texto, lista, opciones, casilla, texto de varias líneas) vienen con `vendor:swal`, solo en Windows; ejemplo en `language/exemplos_libs/swal_basico.fj`. Desde la 0.50.2 el paquete también valida un campo antes de cerrar, muestra una pista dentro de un campo vacío, desplaza los mensajes largos, admite hasta seis botones con etiquetas y colores propios, y añade un botón de cerrar, un cuadro temporizado con barra de progreso, un pie, una imagen, pasos de progreso y avisos toast que no toman el foco. Construye el cuadro con `swal.cartao_padrao`, define sus campos y llama a `swal.disparar`.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -313,4 +313,4 @@ Las bibliotecas de terceros mantienen sus propias licencias: [`THIRD_PARTY_NOTIC
 
 ## Estado
 
-Compilador **0.50.1**, lenguaje **v1.14**. En Windows: `run`, `test`, `build`. Los objetivos ARM64/Android e iOS se probaron en emuladores, simuladores y CI, **no en dispositivos reales**. `forja.exe` no está firmado digitalmente: Windows puede avisar; verifica el SHA256. Icono: `forja build --icon app.ico` pone el icono en los `.exe` y `.dll` de Windows (clave `icon` en `forja.proj`).
+Compilador **0.50.2**, lenguaje **v1.14**. En Windows: `run`, `test`, `build`. Los objetivos ARM64/Android e iOS se probaron en emuladores, simuladores y CI, **no en dispositivos reales**. `forja.exe` no está firmado digitalmente: Windows puede avisar; verifica el SHA256. Icono: `forja build --icon app.ico` pone el icono en los `.exe` y `.dll` de Windows (clave `icon` en `forja.proj`).

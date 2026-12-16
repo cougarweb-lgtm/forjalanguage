@@ -1,10 +1,11 @@
 // vendor:swal/desenho: layout e render do cartao SweetAlert2 num DIB de 32 bits em memoria. Sem janela.
 // Entrada: CartaoConfig (tipo, textos, botoes, foco, campo ou controle, dpi). Saida: CartaoRender (bitmap + retangulos dos botoes, do campo/controle e das opcoes, em px).
-// Os controles (texto longo, lista, radio, marcar) ficam em desenho_entrada.fj.
+// Os controles (texto longo, lista, radio, marcar) ficam em desenho_entrada.fj; as partes novas (etapas, imagem, faixa de erro, rodape, barra de tempo, X, mensagem com rolagem) em desenho_extras.fj.
 // Fluxo: gdip_iniciar uma vez no processo; desenho_renderizar a cada cartao; desenho_liberar no bitmap ja usado.
 // Medidas em pixel de 96 dpi passam por desenho_escala (UMA funcao de escala); fonte em pontos usa dpi/72 em desenho_fonte.
 // Texto: GDI DrawTextW (com quebra por DT_CALCRECT); formas: GDI+ com antialias. Limite: 2048 unidades UTF-16 por texto.
-// Versao 0.2.0. Changelog: 0.2.0 - campos de controle em CartaoConfig, opcoes em CartaoRender, abrir/terminar o bitmap separados;
+// Versao 0.3.0. Changelog: 0.3.0 - altura do botao medida sem DT_VCENTER (era metade da altura); ate 6 botoes (lista_botoes, cores_botoes, 2 linhas quando nao cabem);
+//   campos novos do CartaoConfig e do CartaoRender das partes novas; 0.2.0 - campos de controle em CartaoConfig, opcoes em CartaoRender, abrir/terminar o bitmap separados;
 //   0.1.0 - cartao (icone 84 px, titulo, mensagem, campo, 1 a 3 botoes com foco e hover) e toast compacto (icone 38 px).
 // Verificar: forja run language\vendor\swal\swal_demo\demo.fj --png <caso> <arquivo.png>
 import "vendor:win32/win32"
@@ -39,11 +40,15 @@ const DESENHO_MAX_TEXTO: int = 2048
 const DESENHO_FMT_CENTRO: u32 = 0x811
 const DESENHO_FMT_ESQUERDA: u32 = 0x810
 const DESENHO_FMT_BOTAO: u32 = 0x825
+// Como DESENHO_FMT_BOTAO, sem DT_VCENTER (0x4): com ele o DT_CALCRECT devolve metade da altura
+const DESENHO_FMT_BOTAO_ALTURA: u32 = 0x821
 const DESENHO_FMT_CAMPO: u32 = 0x824
 const DESENHO_CALCULO: u32 = 0x400
 const DESENHO_PONTO_BOLA: u32 = 0x2022
+// Quantos botoes o cartao aceita (2 linhas no maximo)
+pub const SWAL_MAX_BOTOES: i32 = 6
 
-// Entrada do render: o que mostrar e como
+// Entrada do render: o que mostrar e como. Os campos novos (0.3.0) com valor zero = comportamento de antes.
 pub struct CartaoConfig {
     tipo: Tipo
     titulo: str
@@ -65,6 +70,21 @@ pub struct CartaoConfig {
     rotulo: str
     linhas: i32
     limite: i32
+    dica: str
+    lista_botoes: []str
+    cores_botoes: []u32
+    mostrar_fechar: bool
+    tempo_ms: i32
+    barra_tempo: bool
+    rodape: str
+    imagem: str
+    imagem_largura: i32
+    imagem_altura: i32
+    etapas: []str
+    etapa_atual: i32
+    rolagem: i32
+    tempo_decorrido_ms: i32
+    erro_validacao: str
 }
 
 // Saida do render: bitmap (32 bpp, topo para baixo) e as caixas em px dentro dele
@@ -73,10 +93,13 @@ pub struct CartaoRender {
     largura: i32
     altura: i32
     total_botoes: i32
-    botoes: [3]Retangulo
+    botoes: [SWAL_MAX_BOTOES]Retangulo
     tem_campo: bool
     campo: Retangulo
     opcoes: [8]Retangulo
+    fechar: Retangulo
+    mensagem: Retangulo
+    rolagem_max: i32
 }
 
 // Caixas calculadas antes de pintar
@@ -85,9 +108,17 @@ struct Quadro {
     icone: Retangulo
     titulo: Retangulo
     mensagem: Retangulo
+    mensagem_texto: Retangulo
     campo: Retangulo
-    botoes: [3]Retangulo
+    erro: Retangulo
+    botoes: [SWAL_MAX_BOTOES]Retangulo
     opcoes: [8]Retangulo
+    etapas: Retangulo
+    imagem: Retangulo
+    rodape: Retangulo
+    rodape_linha: Retangulo
+    barra_tempo: Retangulo
+    fechar: Retangulo
 }
 
 // Um texto com fonte, cor e formato de DrawTextW; mascara > 0 troca o texto por N bolinhas (senha)
@@ -99,7 +130,7 @@ struct Rotulo {
     formato: u32
 }
 
-// Contexto da pintura: DC de memoria, grafico GDI+ e as fontes da swal
+// Contexto da pintura: DC de memoria, grafico GDI+, fontes da swal e a imagem aberta (none = sem imagem)
 struct Pintura {
     dc: ?^win32.Hdc
     grafico: rawptr
@@ -108,6 +139,16 @@ struct Pintura {
     f_destaque: ?^win32.Hfont
     f_texto: ?^win32.Hfont
     f_botao: ?^win32.Hfont
+    f_pequena: ?^win32.Hfont
+    imagem: rawptr
+    tam_imagem: Tamanho
+}
+
+// Posicao da rolagem em qualquer unidade (itens da lista ou px da mensagem): total, parte visivel e o topo atual
+struct Rolagem {
+    total: i32
+    visiveis: i32
+    topo: i32
 }
 
 // Escala de 96 dpi para o dpi real: UMA funcao para toda medida em pixel
@@ -123,11 +164,20 @@ proc desenho_fonte(pt: i32, peso: i32, dpi: i32) -> ?^win32.Hfont {
     return win32.CreateFontW(altura, 0, 0, 0, peso, 0, 0, 0, 1, 0, 0, 5, 0, &face[0])
 }
 
-// Abre o DC de memoria (compativel com a tela) e as 4 fontes
-proc desenho_abrir(dpi: i32) -> Pintura {
+// Abre o DC de memoria (compativel com a tela) e as fontes; com imagem, guarda o tamanho dela
+proc desenho_abrir_com(dpi: i32, imagem: rawptr) -> Pintura {
     let dc = win32.CreateCompatibleDC(none)
     _ = win32.SetBkMode(dc, 1)
-    return Pintura{dc = dc, grafico = none, dpi = dpi, f_titulo = desenho_fonte(16, 700, dpi), f_destaque = desenho_fonte(11, 700, dpi), f_texto = desenho_fonte(11, 400, dpi), f_botao = desenho_fonte(10, 700, dpi)}
+    var tam = Tamanho{}
+    if imagem != none {
+        tam = gdip_tamanho_imagem(imagem)
+    }
+    return Pintura{dc = dc, grafico = none, dpi = dpi, f_titulo = desenho_fonte(16, 700, dpi), f_destaque = desenho_fonte(11, 700, dpi), f_texto = desenho_fonte(11, 400, dpi), f_botao = desenho_fonte(10, 700, dpi), f_pequena = desenho_fonte(9, 400, dpi), imagem = imagem, tam_imagem = tam}
+}
+
+// Pintura sem imagem
+proc desenho_abrir(dpi: i32) -> Pintura {
+    return desenho_abrir_com(dpi, none)
 }
 
 // Libera o que o render criou (DC antes das fontes; o bitmap fica com o chamador)
@@ -137,6 +187,7 @@ proc desenho_fechar(pin: Pintura) {
     _ = win32.DeleteObject(pin.f_destaque as rawptr)
     _ = win32.DeleteObject(pin.f_texto as rawptr)
     _ = win32.DeleteObject(pin.f_botao as rawptr)
+    _ = win32.DeleteObject(pin.f_pequena as rawptr)
 }
 
 // 0xRRGGBB para o COLORREF (0x00BBGGRR) do GDI
@@ -219,42 +270,99 @@ proc desenho_preencher(grafico: rawptr, cor: u32, caixa: Retangulo, raio: i32) {
     gdip_liberar_caminho(caminho)
 }
 
-// Altura de uma linha de botao: fonte do botao mais o padding vertical
+// Barra de rolagem na `pista` (a largura da pista e a propria barra): polegar proporcional a parte visivel; sem barra se cabe tudo
+proc desenho_barra_rolagem(pin: Pintura, pista: Retangulo, rolagem: Rolagem) {
+    if rolagem.total <= rolagem.visiveis {
+        return
+    }
+    let altura = max(pista.largura * 3, pista.altura * rolagem.visiveis / rolagem.total)
+    let y = pista.y + (pista.altura - altura) * rolagem.topo / (rolagem.total - rolagem.visiveis)
+    desenho_preencher(pin.grafico, COR_BORDA_CAMPO, Retangulo{x = pista.x, y = y, largura = pista.largura, altura = altura}, pista.largura / 2)
+}
+
+// Altura de uma linha de botao: fonte do botao mais o padding vertical (medida sem DT_VCENTER)
 proc desenho_altura_botao(pin: Pintura) -> i32 {
-    let m = desenho_medir(pin, desenho_rotulo("Ag", pin.f_botao, 0, DESENHO_FMT_BOTAO), 10000)
+    let m = desenho_medir(pin, desenho_rotulo("Ag", pin.f_botao, 0, DESENHO_FMT_BOTAO_ALTURA), 10000)
     return m.altura + desenho_escala(DESENHO_BTN_PAD_Y, pin.dpi) * 2
 }
 
+// Texto do botao i: lista_botoes (quando tem itens) vence o vetor botoes de 3
+proc swal_texto_botao(cfg: CartaoConfig, indice: int) -> str {
+    if len(cfg.lista_botoes) > 0 {
+        return cfg.lista_botoes[indice]
+    }
+    return cfg.botoes[indice]
+}
+
 // Largura de cada botao (texto em uma linha + padding horizontal)
-proc desenho_larguras_botoes(pin: Pintura, cfg: CartaoConfig) -> [3]i32 {
-    var larguras: [3]i32 = {}
+proc desenho_larguras_botoes(pin: Pintura, cfg: CartaoConfig) -> [SWAL_MAX_BOTOES]i32 {
+    var larguras: [SWAL_MAX_BOTOES]i32 = {}
     let pad = desenho_escala(DESENHO_BTN_PAD_X, pin.dpi) * 2
     for i in 0..<(cfg.total_botoes as int) {
-        let m = desenho_medir(pin, desenho_rotulo(cfg.botoes[i], pin.f_botao, 0, DESENHO_FMT_BOTAO), 10000)
+        let m = desenho_medir(pin, desenho_rotulo(swal_texto_botao(cfg, i), pin.f_botao, 0, DESENHO_FMT_BOTAO), 10000)
         larguras[i] = m.largura + pad
     }
     return larguras
 }
 
-// Posiciona os botoes em uma linha centrada no cartao, a partir de y
-proc desenho_botoes_em_linha(pin: Pintura, cfg: CartaoConfig, largura: i32, y: i32) -> [3]Retangulo {
-    var caixas: [3]Retangulo = {}
-    let larguras = desenho_larguras_botoes(pin, cfg)
-    let gap = desenho_escala(DESENHO_BTN_GAP, pin.dpi)
+// Largura de uma linha de botoes: os de indice de `de` ate `ate` (com os espacos entre eles)
+proc desenho_largura_linha(larguras: [SWAL_MAX_BOTOES]i32, de: int, ate: int, gap: i32) -> i32 {
     var total: i32 = 0
-    for i in 0..<(cfg.total_botoes as int) {
+    for i in de..<ate {
         total += larguras[i]
     }
-    total += gap * (cfg.total_botoes - 1)
-    var x = (largura - total) / 2
-    for i in 0..<(cfg.total_botoes as int) {
-        caixas[i] = Retangulo{x = x, y = y, largura = larguras[i], altura = desenho_altura_botao(pin)}
+    if ate > de {
+        total += gap * ((ate - de - 1) as i32)
+    }
+    return total
+}
+
+// Onde comeca a 2a linha: se tudo cabe na largura do texto, uma linha so (devolve total); senao a 1a leva metade, arredondada para cima
+proc desenho_corte_botoes(larguras: [SWAL_MAX_BOTOES]i32, total: int, gap: i32, largura: i32) -> int {
+    if desenho_largura_linha(larguras, 0, total, gap) <= largura {
+        return total
+    }
+    return (total + 1) / 2
+}
+
+// Quantas linhas de botoes o cartao usa: 1, ou 2 quando a soma nao cabe na largura do texto
+proc desenho_linhas_botoes(pin: Pintura, cfg: CartaoConfig) -> i32 {
+    let total = cfg.total_botoes as int
+    let corte = desenho_corte_botoes(desenho_larguras_botoes(pin, cfg), total, desenho_escala(DESENHO_BTN_GAP, pin.dpi), desenho_escala(DESENHO_LARGURA_TEXTO, pin.dpi))
+    if corte < total {
+        return 2
+    }
+    return 1
+}
+
+// Altura do bloco de botoes: linhas x altura do botao, com o espaco entre as linhas
+proc desenho_altura_botoes(pin: Pintura, cfg: CartaoConfig) -> i32 {
+    let linhas = desenho_linhas_botoes(pin, cfg)
+    return linhas * desenho_altura_botao(pin) + (linhas - 1) * desenho_escala(DESENHO_BTN_GAP, pin.dpi)
+}
+
+// Posiciona os botoes centrados no cartao, a partir de y; a 2a linha (se houver) vem logo abaixo da 1a
+proc desenho_botoes_em_linha(pin: Pintura, cfg: CartaoConfig, largura: i32, y: i32) -> [SWAL_MAX_BOTOES]Retangulo {
+    var caixas: [SWAL_MAX_BOTOES]Retangulo = {}
+    let larguras = desenho_larguras_botoes(pin, cfg)
+    let gap = desenho_escala(DESENHO_BTN_GAP, pin.dpi)
+    let altura = desenho_altura_botao(pin)
+    let total = cfg.total_botoes as int
+    let corte = desenho_corte_botoes(larguras, total, gap, desenho_escala(DESENHO_LARGURA_TEXTO, pin.dpi))
+    var x = (largura - desenho_largura_linha(larguras, 0, corte, gap)) / 2
+    var linha_y = y
+    for i in 0..<total {
+        if i == corte {
+            x = (largura - desenho_largura_linha(larguras, corte, total, gap)) / 2
+            linha_y = y + altura + gap
+        }
+        caixas[i] = Retangulo{x = x, y = linha_y, largura = larguras[i], altura = altura}
         x += larguras[i] + gap
     }
     return caixas
 }
 
-// Layout do cartao: icone, titulo, mensagem, campo e botoes empilhados, cada bloco com seu espaco
+// Layout do cartao: etapas, icone, imagem, titulo, mensagem, campo, controle, faixa de erro, botoes, rodape, barra de tempo
 proc desenho_quadro_cartao(pin: Pintura, cfg: CartaoConfig) -> Quadro {
     let dpi = pin.dpi
     let pad_x = desenho_escala(DESENHO_PAD_X, dpi)
@@ -263,11 +371,13 @@ proc desenho_quadro_cartao(pin: Pintura, cfg: CartaoConfig) -> Quadro {
     let largura = texto_w + pad_x * 2
     var q = Quadro{}
     var y = pad_y
+    y += desenho_quadro_etapas(pin, cfg, &q, Retangulo{x = pad_x, y = y, largura = texto_w, altura = 0})
     if cfg.tipo != Tipo.neutro {
         let icone = desenho_escala(DESENHO_ICONE, dpi)
         q.icone = Retangulo{x = (largura - icone) / 2, y = y, largura = icone, altura = icone}
         y += icone
     }
+    y += desenho_quadro_imagem(pin, cfg, &q, Retangulo{x = pad_x, y = y, largura = texto_w, altura = 0})
     if len(cfg.titulo) > 0 {
         if y > pad_y {
             y += desenho_escala(DESENHO_GAP_ICONE, dpi)
@@ -280,9 +390,7 @@ proc desenho_quadro_cartao(pin: Pintura, cfg: CartaoConfig) -> Quadro {
         if y > pad_y {
             y += desenho_escala(DESENHO_GAP_TITULO, dpi)
         }
-        let m = desenho_medir(pin, desenho_rotulo(cfg.mensagem, pin.f_texto, COR_TEXTO, DESENHO_FMT_CENTRO), texto_w)
-        q.mensagem = Retangulo{x = pad_x, y = y, largura = texto_w, altura = m.altura}
-        y += m.altura
+        y += desenho_quadro_mensagem(pin, cfg, &q, pad_x, y, texto_w)
     }
     if cfg.tem_entrada {
         y += desenho_escala(DESENHO_GAP_CAMPO, dpi)
@@ -293,12 +401,16 @@ proc desenho_quadro_cartao(pin: Pintura, cfg: CartaoConfig) -> Quadro {
         y += desenho_escala(DESENHO_GAP_CAMPO, dpi)
         y += desenho_quadro_controle(pin, cfg, &q, Retangulo{x = pad_x, y = y, largura = texto_w, altura = 0})
     }
+    y += desenho_quadro_erro(pin, cfg, &q, Retangulo{x = pad_x, y = y, largura = texto_w, altura = 0})
     if cfg.total_botoes > 0 {
         y += desenho_escala(DESENHO_GAP_BOTOES, dpi)
         q.botoes = desenho_botoes_em_linha(pin, cfg, largura, y)
-        y += desenho_altura_botao(pin)
+        y += desenho_altura_botoes(pin, cfg)
     }
+    y += desenho_quadro_rodape(pin, cfg, &q, Retangulo{x = pad_x, y = y, largura = texto_w, altura = 0})
+    y += desenho_quadro_barra(pin, cfg, &q, Retangulo{x = pad_x, y = y, largura = texto_w, altura = 0})
     q.cartao = Retangulo{x = 0, y = 0, largura = largura, altura = y + pad_y}
+    desenho_quadro_fechar(pin, cfg, &q, largura)
     return q
 }
 
@@ -328,7 +440,7 @@ proc desenho_quadro_toast(pin: Pintura, cfg: CartaoConfig) -> Quadro {
     return q
 }
 
-// Campo de entrada: caixa com borda fina e o texto (ou as bolinhas da senha) recuado
+// Campo de entrada: caixa com borda fina e o texto (ou as bolinhas da senha) recuado; sem texto, mostra a dica em cinza
 proc desenho_pintar_campo(pin: Pintura, cfg: CartaoConfig, caixa: Retangulo) {
     let raio = desenho_escala(DESENHO_RAIO_BTN, pin.dpi)
     let borda = desenho_escala(DESENHO_BORDA, pin.dpi)
@@ -342,13 +454,21 @@ proc desenho_pintar_campo(pin: Pintura, cfg: CartaoConfig, caixa: Retangulo) {
         mascara = desenho_contar_caracteres(cfg.entrada)
     }
     desenho_escrever(pin, Rotulo{texto = cfg.entrada, mascara = mascara, fonte = pin.f_texto, cor = COR_TEXTO, formato = DESENHO_FMT_CAMPO}, miolo)
+    if len(cfg.entrada) == 0 and len(cfg.dica) > 0 {
+        desenho_escrever(pin, desenho_rotulo(cfg.dica, pin.f_texto, DESENHO_COR_DICA, DESENHO_FMT_CAMPO), miolo)
+    }
 }
 
-// Um botao: indice 0 usa a cor do tipo, os demais neutro; hover escurece; foco pinta um anel fora da caixa
+// Um botao: indice 0 usa a cor do tipo, os demais neutro; cores_botoes (se houver e nao zero) vence; hover escurece; foco pinta um anel fora da caixa
 proc desenho_pintar_botao(pin: Pintura, cfg: CartaoConfig, indice: i32, caixa: Retangulo) {
     var cor = COR_NEUTRO
     if indice == 0 {
         cor = paleta_cor_tipo(cfg.tipo)
+    }
+    if (indice as int) < len(cfg.cores_botoes) {
+        if cfg.cores_botoes[indice as int] != 0 {
+            cor = cfg.cores_botoes[indice as int]
+        }
     }
     if indice == cfg.sob_mouse {
         cor = paleta_escurecer(cor, DESENHO_HOVER_PCT)
@@ -361,24 +481,34 @@ proc desenho_pintar_botao(pin: Pintura, cfg: CartaoConfig, indice: i32, caixa: R
         gdip_tracar_caminho(pin.grafico, Traco{cor = cor, espessura = (anel as f32) * 0.7}, caminho)
         gdip_liberar_caminho(caminho)
     }
-    desenho_escrever(pin, desenho_rotulo(cfg.botoes[indice as int], pin.f_botao, COR_SIMBOLO_PADRAO, DESENHO_FMT_BOTAO), caixa)
+    desenho_escrever(pin, desenho_rotulo(swal_texto_botao(cfg, indice as int), pin.f_botao, COR_SIMBOLO_PADRAO, DESENHO_FMT_BOTAO), caixa)
 }
 
-// Cartao completo: fundo, icone, titulo, mensagem, campo e botoes
+// Cartao completo: fundo, etapas, icone, imagem, titulo, mensagem, campo, controle, faixa de erro, botoes, rodape, barra de tempo e X
 proc desenho_pintar_cartao(pin: Pintura, cfg: CartaoConfig, q: Quadro) {
     gdip_limpar(pin.grafico, cfg.cor_fora)
     desenho_preencher(pin.grafico, COR_FUNDO, q.cartao, desenho_escala(DESENHO_RAIO_CARTAO, pin.dpi))
+    desenho_pintar_etapas(pin, cfg, q.etapas)
     if cfg.tipo != Tipo.neutro {
         icone_desenhar(pin.grafico, cfg.tipo, desenho_para_f(q.icone))
     }
+    if pin.tam_imagem.largura > 0 {
+        gdip_desenhar_imagem(pin.grafico, pin.imagem, q.imagem)
+    }
     desenho_escrever(pin, desenho_rotulo(cfg.titulo, pin.f_titulo, COR_TITULO, DESENHO_FMT_CENTRO), q.titulo)
-    desenho_escrever(pin, desenho_rotulo(cfg.mensagem, pin.f_texto, COR_TEXTO, DESENHO_FMT_CENTRO), q.mensagem)
+    desenho_pintar_mensagem(pin, cfg, q)
     if cfg.tem_entrada {
         desenho_pintar_campo(pin, cfg, q.campo)
     }
     desenho_pintar_controle(pin, cfg, q)
+    desenho_pintar_erro(pin, cfg, q.erro)
     for i in 0..<(cfg.total_botoes as int) {
         desenho_pintar_botao(pin, cfg, i as i32, q.botoes[i])
+    }
+    desenho_pintar_rodape(pin, cfg, q)
+    desenho_pintar_barra_tempo(pin, cfg, q.barra_tempo)
+    if cfg.mostrar_fechar {
+        desenho_pintar_fechar(pin, q.fechar)
     }
 }
 
@@ -414,13 +544,18 @@ proc desenho_opacar(bits: ?^u8, pixels: int) {
     }
 }
 
-// DC, fontes, bitmap do tamanho da caixa e grafico GDI+ prontos para pintar; feche com desenho_terminar
-proc desenho_comecar(dpi: i32, caixa: Retangulo, bits: ^?^u8) -> (pin: Pintura, dib: ?^win32.Hbitmap) {
-    var pin = desenho_abrir(dpi)
+// DC, fontes, bitmap do tamanho da caixa e grafico GDI+ prontos para pintar (com a imagem, se houver); feche com desenho_terminar
+proc desenho_comecar_com(dpi: i32, caixa: Retangulo, bits: ^?^u8, imagem: rawptr) -> (pin: Pintura, dib: ?^win32.Hbitmap) {
+    var pin = desenho_abrir_com(dpi, imagem)
     let dib = desenho_criar_dib(pin.dc, caixa, bits)
     _ = win32.SelectObject(pin.dc, dib as rawptr)
     pin.grafico = gdip_grafico_do_dc(pin.dc)
     return pin, dib
+}
+
+// Como desenho_comecar_com, sem imagem
+proc desenho_comecar(dpi: i32, caixa: Retangulo, bits: ^?^u8) -> (pin: Pintura, dib: ?^win32.Hbitmap) {
+    return desenho_comecar_com(dpi, caixa, bits, none)
 }
 
 // Descarrega o GDI+, opaca os pixels e libera DC e fontes (o bitmap fica com o chamador)
@@ -432,8 +567,23 @@ proc desenho_terminar(pin: Pintura, bits: ?^u8, caixa: Retangulo) {
 }
 
 // Renderiza o cartao (ou o toast) para um bitmap novo. GDI+ precisa estar iniciado (gdip_iniciar).
+// Com cfg.imagem (cartao, nao toast): abre o arquivo, usa e solta antes de devolver. Botoes limitados por swal_limitar_botoes.
 pub proc desenho_renderizar(cfg: CartaoConfig) -> CartaoRender {
-    let medida = desenho_abrir(cfg.dpi)
+    let c = swal_limitar_botoes(cfg)
+    var imagem: rawptr = none
+    if not c.compacto and len(c.imagem) > 0 {
+        imagem = desenho_abrir_imagem(c.imagem)
+    }
+    let render = desenho_renderizar_com(c, imagem)
+    if imagem != none {
+        gdip_soltar_imagem(imagem)
+    }
+    return render
+}
+
+// Render com a imagem ja aberta (ou none); a imagem e do chamador
+proc desenho_renderizar_com(cfg: CartaoConfig, imagem: rawptr) -> CartaoRender {
+    let medida = desenho_abrir_com(cfg.dpi, imagem)
     var q = Quadro{}
     if cfg.compacto {
         q = desenho_quadro_toast(medida, cfg)
@@ -442,14 +592,14 @@ pub proc desenho_renderizar(cfg: CartaoConfig) -> CartaoRender {
     }
     desenho_fechar(medida)
     var bits: ?^u8 = none
-    let pin, dib = desenho_comecar(cfg.dpi, q.cartao, &bits)
+    let pin, dib = desenho_comecar_com(cfg.dpi, q.cartao, &bits, imagem)
     if cfg.compacto {
         desenho_pintar_toast(pin, cfg, q)
     } else {
         desenho_pintar_cartao(pin, cfg, q)
     }
     desenho_terminar(pin, bits, q.cartao)
-    return CartaoRender{bitmap = dib, largura = q.cartao.largura, altura = q.cartao.altura, total_botoes = cfg.total_botoes, botoes = q.botoes, tem_campo = cfg.tem_entrada, campo = q.campo, opcoes = q.opcoes}
+    return CartaoRender{bitmap = dib, largura = q.cartao.largura, altura = q.cartao.altura, total_botoes = cfg.total_botoes, botoes = q.botoes, tem_campo = cfg.tem_entrada, campo = q.campo, opcoes = q.opcoes, fechar = q.fechar, mensagem = q.mensagem, rolagem_max = max(0, q.mensagem_texto.altura - q.mensagem.altura)}
 }
 
 // Libera o bitmap de um render ja usado

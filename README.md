@@ -269,7 +269,7 @@ As bibliotecas C pré-compiladas (`.a`/`.dll`, usadas por `vendor:*`) e a biblio
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -282,11 +282,11 @@ O `import "vendor:..."` procura uma pasta `vendor` ao lado do arquivo principal.
 
 **Desktop app example (Windows x64): `language/exemplos_libs/app_desktop/`.** A complete app made of an HTML/CSS/JS window (WebView2, Bootstrap) and native Forja code with SQLite, a one-function JS bridge, an MCP server and a self-test, built into one small `.exe`: what an Electron + Node.js app does, without Node.js. It has its own `vendor` junction (same command, with `app_desktop` in the path) and a `README.txt`; the explanation, with a live demo, is at [forjalanguage.online/en/desktop.html](https://forjalanguage.online/en/desktop.html).
 
-Native dialog boxes in the SweetAlert2 style (messages, confirmation, text, list, radio, checkbox, multiline text) come with `vendor:swal`, Windows only; example in `language/exemplos_libs/swal_basico.fj`.
+Native dialog boxes in the SweetAlert2 style (messages, confirmation, text, list, radio, checkbox, multiline text) come with `vendor:swal`, Windows only; example in `language/exemplos_libs/swal_basico.fj`. Since 0.50.2 the package also checks a field before closing, shows a hint inside an empty field, scrolls long messages, takes up to six buttons with your own labels and colors, and adds a close button, a timed box with a progress bar, a footer, an image, progress steps and toast notices that do not take the focus. Build the box with `swal.cartao_padrao`, set its fields and call `swal.disparar`.
 
 **Exemplo de app desktop (Windows x64): `language/exemplos_libs/app_desktop/`.** Um app completo com janela HTML/CSS/JS (WebView2, Bootstrap) e código nativo em Forja com SQLite, uma ponte JS de uma função só, servidor MCP e autoteste, num `.exe` pequeno: o que um app Electron + Node.js faz, sem Node.js. Tem a própria junção `vendor` (o mesmo comando, com `app_desktop` no caminho) e um `README.txt`; a explicação, com demo ao vivo, está em [forjalanguage.online/en/desktop.html](https://forjalanguage.online/en/desktop.html).
 
-Caixas de diálogo nativas no estilo SweetAlert2 (mensagens, confirmação, texto, lista, botões de opção, caixa de seleção, texto de várias linhas) vêm com `vendor:swal`, só para Windows; exemplo em `language/exemplos_libs/swal_basico.fj`.
+Caixas de diálogo nativas no estilo SweetAlert2 (mensagens, confirmação, texto, lista, botões de opção, caixa de seleção, texto de várias linhas) vêm com `vendor:swal`, só para Windows; exemplo em `language/exemplos_libs/swal_basico.fj`. Desde a 0.50.2 o pacote também confere um campo antes de fechar, mostra uma dica dentro de campo vazio, rola mensagens longas, aceita até seis botões com rótulos e cores próprios, e traz botão de fechar, caixa com tempo e barra de progresso, rodapé, imagem, etapas de progresso e avisos toast que não tomam o foco. Monte a caixa com `swal.cartao_padrao`, defina os campos dela e chame `swal.disparar`.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -334,5 +334,5 @@ Bibliotecas de terceiros mantêm as próprias licenças: [`THIRD_PARTY_NOTICES.t
 
 ## Status / Estado
 
-Compiler **0.50.1**, language **v1.14**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256. Icon: `forja build --icon app.ico` sets the icon of `.exe` and `.dll` files on Windows (key `icon` in `forja.proj`).
-Compilador **0.50.1**, linguagem **v1.14**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256. Ícone: `forja build --icon app.ico` põe o ícone no `.exe` e na `.dll` no Windows (chave `icon` no `forja.proj`).
+Compiler **0.50.2**, language **v1.14**. On Windows: `run`, `test`, `build`. The ARM64/Android and iOS targets were proven on emulators, simulators and CI, **not on real devices**. `forja.exe` is not code-signed: Windows may warn; check the SHA256. Icon: `forja build --icon app.ico` sets the icon of `.exe` and `.dll` files on Windows (key `icon` in `forja.proj`).
+Compilador **0.50.2**, linguagem **v1.14**. No Windows: `run`, `test`, `build`. Os alvos ARM64/Android e iOS foram provados em emuladores, simuladores e CI, **não em aparelhos reais**. O `forja.exe` não é assinado digitalmente: o Windows pode avisar; confira o SHA256. Ícone: `forja build --icon app.ico` põe o ícone no `.exe` e na `.dll` no Windows (chave `icon` no `forja.proj`).

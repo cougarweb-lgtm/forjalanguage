@@ -261,7 +261,7 @@ De vooraf gebouwde C-bibliotheken (`.a`/`.dll`, gebruikt door `vendor:*`) en de 
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -273,7 +273,7 @@ forja run shaping_basico.fj -- oraculos\dados
 
 **Voorbeeld desktop-app (Windows x64): `language/exemplos_libs/app_desktop/`.** Een volledige app, bestaande uit een HTML/CSS/JS-venster (WebView2, Bootstrap) en native Forja-code met SQLite, een JS-brug met één functie, een MCP-server en een zelftest, gebouwd tot één klein `.exe`-bestand: wat een Electron- + Node.js-app doet, zonder Node.js. Het heeft een eigen `vendor`-junction (hetzelfde commando, met `app_desktop` in het pad) en een `README.txt`; de uitleg, met een live demo, staat op [forjalanguage.online/nl/desktop.html](https://forjalanguage.online/nl/desktop.html).
 
-Native dialoogvensters in de stijl van SweetAlert2 (berichten, bevestiging, tekst, lijst, keuzerondjes, selectievakje, meerregelige tekst) komen mee met `vendor:swal`, alleen Windows; voorbeeld in `language/exemplos_libs/swal_basico.fj`.
+Native dialoogvensters in de stijl van SweetAlert2 (berichten, bevestiging, tekst, lijst, keuzerondjes, selectievakje, meerregelige tekst) komen mee met `vendor:swal`, alleen Windows; voorbeeld in `language/exemplos_libs/swal_basico.fj`. Vanaf 0.50.2 controleert het pakket ook een veld voordat het sluit, toont een hint in een leeg veld, scrolt lange berichten, neemt tot zes knoppen met eigen labels en kleuren aan en voegt een sluitknop, een getimed venster met voortgangsbalk, een voettekst, een afbeelding, voortgangsstappen en toastmeldingen toe die de focus niet overnemen. Bouw het venster met `swal.cartao_padrao`, stel de velden in en roep `swal.disparar` aan.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -313,4 +313,4 @@ Bibliotheken van derden behouden hun eigen licenties: [`THIRD_PARTY_NOTICES.txt`
 
 ## Status
 
-Compiler **0.50.1**, taal **v1.14**. Op Windows: `run`, `test`, `build`. De doelen ARM64/Android en iOS zijn bewezen op emulatoren, simulatoren en CI, **niet op echte toestellen**. `forja.exe` is niet digitaal ondertekend: Windows kan een waarschuwing tonen; controleer de SHA256. Pictogram: `forja build --icon app.ico` zet het icoon van `.exe`- en `.dll`-bestanden op Windows (sleutel `icon` in `forja.proj`).
+Compiler **0.50.2**, taal **v1.14**. Op Windows: `run`, `test`, `build`. De doelen ARM64/Android en iOS zijn bewezen op emulatoren, simulatoren en CI, **niet op echte toestellen**. `forja.exe` is niet digitaal ondertekend: Windows kan een waarschuwing tonen; controleer de SHA256. Pictogram: `forja build --icon app.ico` zet het icoon van `.exe`- en `.dll`-bestanden op Windows (sleutel `icon` in `forja.proj`).

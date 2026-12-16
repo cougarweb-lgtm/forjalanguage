@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -273,7 +273,7 @@ forja run shaping_basico.fj -- oraculos\dados
 
 **桌面应用示例（Windows x64）：`language/exemplos_libs/app_desktop/`。** 这是一个完整的应用，由 HTML/CSS/JS 窗口（WebView2、Bootstrap）和原生 Forja 代码组成，包含 SQLite、一个只有一个函数的 JS 桥接、一个 MCP 服务器和一个自检，并构建为一个小型 `.exe`：相当于 Electron + Node.js 应用所做的事，但无需 Node.js。它有自己的 `vendor` 目录联接（同样的命令，路径中含 `app_desktop`）和一个 `README.txt`；附带实时演示的说明位于 [forjalanguage.online/zh/desktop.html](https://forjalanguage.online/zh/desktop.html)。
 
-SweetAlert2 风格的原生对话框（消息、确认、文本、列表、单选按钮、复选框、多行文本）随 `vendor:swal` 提供，仅限 Windows；示例见 `language/exemplos_libs/swal_basico.fj`。
+SweetAlert2 风格的原生对话框（消息、确认、文本、列表、单选按钮、复选框、多行文本）随 `vendor:swal` 提供，仅限 Windows；示例见 `language/exemplos_libs/swal_basico.fj`。自 0.50.2 起，该包还会在关闭前检查字段，在空字段内显示提示，滚动长消息，支持最多六个带自定义标签和颜色的按钮，并新增关闭按钮、带进度条的定时框、页脚、图片、进度步骤，以及不抢占焦点的 toast 通知。使用 `swal.cartao_padrao` 构建对话框，设置其字段，然后调用 `swal.disparar`。
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -313,4 +313,4 @@ wsl ./json_basico.elf
 
 ## 状态
 
-编译器 **0.50.1**，语言 **v1.14**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。 图标：`forja build --icon app.ico` 为 Windows 上的 `.exe` 和 `.dll` 设置图标（`forja.proj` 中的 `icon` 键）。
+编译器 **0.50.2**，语言 **v1.14**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。 图标：`forja build --icon app.ico` 为 Windows 上的 `.exe` 和 `.dll` 设置图标（`forja.proj` 中的 `icon` 键）。

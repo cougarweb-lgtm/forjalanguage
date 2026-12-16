@@ -3,7 +3,8 @@
 // reabilita e ativa o pai ANTES de DestroyWindow. Escala = dpi do pai (ou do sistema sem pai).
 // NUNCA chamar daqui de dentro de callback COM do WebView2: o laco modal bombeia mensagens e reentra no COM.
 // Campo e controles ficam em entrada.fj; a lista aberta em lista_suspensa.fj.
-// Versao 0.2.0. Changelog: 0.2.0 - controles (texto longo, lista, radio, marcar), Shift+Tab, WS_CLIPCHILDREN (a repintura nao
+// Versao 0.3.0 (lote 2, 16/12/2026): cronometro (tempo_ms, SWAL_BOTAO_TEMPO, KillTimer antes do DestroyWindow), roda e PgUp/PgDn sobre a
+//   mensagem longa, X de fechar (botao -1), validacao do OK (validar/dados no EstadoSwal; disparar_janela ganhou validando). Changelog: 0.2.0 - controles (texto longo, lista, radio, marcar), Shift+Tab, WS_CLIPCHILDREN (a repintura nao
 //   cobre o EDIT), foco volta ao EDIT ao reativar, campo movido para entrada.fj; 0.1.0 - janela, laco modal, botoes com
 //   foco/hover/clique, campo EDIT subclassado (Enter/ESC/Tab), teclas Enter/ESC/Tab/setas; WM_QUIT repostado; GDI+ iniciado
 //   e encerrado por caixa (sem global).
@@ -18,6 +19,9 @@ foreign {
     proc swal_rastrear_mouse = "TrackMouseEvent"(evento: rawptr) -> i32
     proc swal_regiao_janela = "SetWindowRgn"(janela: rawptr, regiao: rawptr, redesenhar: i32) -> i32
     proc swal_chamar_proc_antiga = "CallWindowProcW"(anterior: rawptr, janela: rawptr, msg: u32, w: u64, l: i64) -> i64
+    proc swal_timer = "SetTimer"(janela: rawptr, id: u64, intervalo: u32, retorno: rawptr) -> u64
+    proc swal_esconder_cursor = "HideCaret"(janela: rawptr) -> i32
+    proc swal_mostrar_cursor = "ShowCaret"(janela: rawptr) -> i32
 }
 
 foreign {
@@ -44,6 +48,15 @@ const SWAL_MARGEM_TELA: i32 = 16
 const SWAL_RAIO_CARTAO: i32 = 12
 const SWAL_MOSTRAR: i32 = 5
 const SWAL_DPI_PADRAO: i32 = 96
+// Resposta.botao quando o prazo (tempo_ms) acabou
+pub const SWAL_BOTAO_TEMPO: i32 = -2
+const SWAL_ID_TEMPO: u64 = 1
+// Tique do cronometro: 50 ms (100 ms se o render passar de 5 ms; medido no --vazamento)
+const SWAL_TIMER_MS: u32 = 50
+// Passo de uma roda do mouse (ou de PgUp/PgDn sobre a mensagem): 36 px a 96 dpi
+const SWAL_PASSO_ROLAGEM: i32 = 36
+// SWP_NOMOVE | SWP_NOZORDER: so muda o tamanho
+const SWAL_SWP_SO_TAMANHO: u32 = 6
 
 // Resposta da caixa: botao = indice do botao (0 = primeiro) ou -1 (ESC ou fechou); valor = texto do campo ou do texto longo,
 // ou "" (heap; quem chama solta com delete); indice = escolha da lista ou do radio (-1 = nada); marcado = caixa de marcar
@@ -75,6 +88,12 @@ struct EstadoSwal {
     vista: VistaLista
     // o aperto que fechou a lista nao pode acionar um botao no soltar
     engolir_soltar: bool
+    // validacao do OK (disparar_validando / entrada_validada): so com validando; dados vai ao validador
+    validando: bool
+    validar: proc(dados: rawptr, texto: cstr, indice: i32) -> ?cstr
+    dados: rawptr
+    // GetTickCount64 de quando a caixa abriu (cronometro do tempo_ms)
+    inicio_ms: u64
 }
 
 // Ponteiro como u64 (para wParam/lParam)
@@ -196,7 +215,30 @@ proc swal_abrir_janela(e: ^EstadoSwal) -> bool {
     if not swal_usa_edit(e.cfg) {
         _ = win32.SetFocus(e.janela)
     }
+    swal_iniciar_tempo(e)
     return true
+}
+
+// Cronometro da caixa (k): so com tempo_ms > 0; o WM_TIMER confere o prazo (swal_tique)
+proc swal_iniciar_tempo(e: ^EstadoSwal) {
+    if e.cfg.tempo_ms <= 0 {
+        return
+    }
+    e.inicio_ms = win32.GetTickCount64()
+    _ = swal_timer(e.janela as rawptr, SWAL_ID_TEMPO, SWAL_TIMER_MS, none)
+}
+
+// Tique do cronometro: prazo estourado fecha com SWAL_BOTAO_TEMPO; senao atualiza o tempo e redesenha a barra
+proc swal_tique(e: ^EstadoSwal) {
+    let passou = (win32.GetTickCount64() - e.inicio_ms) as i32
+    if passou >= e.cfg.tempo_ms {
+        swal_concluir(e, SWAL_BOTAO_TEMPO)
+        return
+    }
+    e.cfg.tempo_decorrido_ms = passou
+    if e.cfg.barra_tempo {
+        swal_redesenhar(e)
+    }
 }
 
 // Refaz o render (foco, hover) e pede repintura; o layout nao muda, so as cores e o anel
@@ -208,9 +250,12 @@ proc swal_redesenhar(e: ^EstadoSwal) {
 }
 
 // Fecha a caixa com a resposta: le o campo antes de destruir, reabilita e ativa o pai ANTES de DestroyWindow.
-// Uma vez so (saindo); WM_DESTROY marca `fim` e encerra o laco modal.
+// Uma vez so (saindo); WM_DESTROY marca `fim` e encerra o laco modal. So o OK (botao 0) passa pela validacao (n).
 proc swal_concluir(e: ^EstadoSwal, botao: i32) {
     if e.saindo {
+        return
+    }
+    if botao == 0 and swal_validacao_recusou(e) {
         return
     }
     e.saindo = true
@@ -218,6 +263,7 @@ proc swal_concluir(e: ^EstadoSwal, botao: i32) {
     swal_lista_fechar(e)
     swal_recolher(e)
     swal_liberar_pai(e)
+    _ = win32.KillTimer(e.janela, SWAL_ID_TEMPO)
     _ = win32.DestroyWindow(e.janela)
 }
 
@@ -290,7 +336,42 @@ proc swal_tecla(e: ^EstadoSwal, tecla: i32) {
     }
     if tecla == win32.VK_LEFT {
         swal_mover_foco(e, -1)
+        return
     }
+    if tecla == win32.VK_PRIOR {
+        swal_rolar_mensagem(e, -e.render.mensagem.altura)
+        return
+    }
+    if tecla == win32.VK_NEXT {
+        swal_rolar_mensagem(e, e.render.mensagem.altura)
+    }
+}
+
+// Rola a mensagem longa em `delta` px (roda do mouse e PgUp/PgDn); sem rolagem (rolagem_max 0) nao faz nada
+proc swal_rolar_mensagem(e: ^EstadoSwal, delta: i32) {
+    if e.render.rolagem_max <= 0 {
+        return
+    }
+    e.cfg.rolagem = max(0, min(e.cfg.rolagem + delta, e.render.rolagem_max))
+    swal_redesenhar(e)
+}
+
+// Delta da roda (WM_MOUSEWHEEL): a palavra alta do wParam com sinal; 120 = um clique
+proc swal_delta_roda(w: u64) -> i32 {
+    let alto = ((w >> 16) & 0xFFFF) as i32
+    if alto >= 32768 {
+        return alto - 65536
+    }
+    return alto
+}
+
+// Roda do mouse: com a lista aberta rola a lista; sem ela, rola a mensagem longa (uma roda = SWAL_PASSO_ROLAGEM px)
+proc swal_roda(e: ^EstadoSwal, w: u64) {
+    if e.lista != none {
+        swal_lista_rolar(e, w)
+        return
+    }
+    swal_rolar_mensagem(e, -swal_delta_roda(w) * SWAL_PASSO_ROLAGEM / 120)
 }
 
 // WM_KEYDOWN na caixa: lista aberta primeiro, depois o controle com o foco, depois as teclas da caixa
@@ -365,6 +446,10 @@ proc swal_clicou(e: ^EstadoSwal, l: i64) {
         e.engolir_soltar = false
         return
     }
+    if e.cfg.mostrar_fechar and swal_dentro(e.render.fechar, swal_x_de(l), swal_y_de(l)) {
+        swal_concluir(e, SWAL_SEM_BOTAO)
+        return
+    }
     let idx = swal_botao_em(e, swal_x_de(l), swal_y_de(l))
     if idx != SWAL_SEM_BOTAO {
         swal_concluir(e, idx)
@@ -410,8 +495,12 @@ proc procedimento_swal(h: ?^win32.Hwnd, msg: u32, w: u64, l: i64) -> i64 {
         swal_controle_apertou(e, swal_x_de(l), swal_y_de(l))
         return 0
     }
-    if msg == (win32.WM_MOUSEWHEEL as u32) and e.lista != none {
-        swal_lista_rolar(e, w)
+    if msg == (win32.WM_MOUSEWHEEL as u32) {
+        swal_roda(e, w)
+        return 0
+    }
+    if msg == (win32.WM_TIMER as u32) {
+        swal_tique(e)
         return 0
     }
     if msg == (win32.WM_ACTIVATE as u32) and swal_ativacao(e, w) {
@@ -458,15 +547,21 @@ proc laco_swal(e: ^EstadoSwal) {
     }
 }
 
+// Sem validacao (o validar do disparar comum): devolve none, o texto nunca e lido
+proc swal_sem_validacao(dados: rawptr, texto: cstr, indice: i32) -> ?cstr {
+    return none
+}
+
 // Abre a caixa, roda o laco modal ate a resposta e devolve. Pai travado durante; GDI+ iniciado so por esta caixa.
-proc disparar_janela(pai: ?^win32.Hwnd, cfg: CartaoConfig) -> Resposta {
+// validando = true: o OK passa por validar (n); senao validar nao e chamado.
+proc disparar_janela(pai: ?^win32.Hwnd, cfg: CartaoConfig, validando: bool, validar: proc(dados: rawptr, texto: cstr, indice: i32) -> ?cstr, dados: rawptr) -> Resposta {
     let token = gdip_iniciar()
     var c = cfg
     if swal_tem_controle(c) {
         c.botao_foco = SWAL_FOCO_CAMPO
     }
     let render = desenho_renderizar(c)
-    var e = EstadoSwal{pai = pai, janela = none, campo = none, fonte = none, cfg = c, render = render, foco = c.botao_foco, proc_campo = 0, botao = SWAL_SEM_BOTAO, valor = "", indice = -1, fim = false, saindo = false}
+    var e = EstadoSwal{pai = pai, janela = none, campo = none, fonte = none, cfg = c, render = render, foco = c.botao_foco, proc_campo = 0, botao = SWAL_SEM_BOTAO, valor = "", indice = -1, fim = false, saindo = false, validando = validando, validar = validar, dados = dados}
     if not swal_abrir_janela(&e) {
         desenho_liberar(e.render)
         gdip_encerrar(token)
@@ -476,6 +571,7 @@ proc disparar_janela(pai: ?^win32.Hwnd, cfg: CartaoConfig) -> Resposta {
     if not e.saindo {
         swal_concluir(&e, SWAL_SEM_BOTAO)
     }
+    swal_soltar_erro(&e)
     desenho_liberar(e.render)
     if e.fonte != none {
         _ = win32.DeleteObject(e.fonte as rawptr)

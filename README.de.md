@@ -261,7 +261,7 @@ Die vorkompilierten C-Bibliotheken (`.a`/`.dll`, verwendet von `vendor:*`) und d
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -273,7 +273,7 @@ forja run shaping_basico.fj -- oraculos\dados
 
 **Beispiel einer Desktop-App (Windows x64): `language/exemplos_libs/app_desktop/`.** Eine vollständige App aus einem HTML/CSS/JS-Fenster (WebView2, Bootstrap) und nativem Forja-Code mit SQLite, einer JS-Brücke mit einer einzigen Funktion, einem MCP-Server und einem Selbsttest, gebaut zu einer kleinen `.exe`: das, was eine Electron- + Node.js-App tut, ohne Node.js. Sie hat eine eigene `vendor`-Junction (derselbe Befehl, mit `app_desktop` im Pfad) und eine `README.txt`; die Erklärung mit einer Live-Demo steht unter [forjalanguage.online/de/desktop.html](https://forjalanguage.online/de/desktop.html).
 
-Native Dialogfenster im SweetAlert2-Stil (Meldungen, Bestätigung, Text, Liste, Optionsfelder, Kontrollkästchen, mehrzeiliger Text) kommen mit `vendor:swal`, nur unter Windows; Beispiel in `language/exemplos_libs/swal_basico.fj`.
+Native Dialogfenster im SweetAlert2-Stil (Meldungen, Bestätigung, Text, Liste, Optionsfelder, Kontrollkästchen, mehrzeiliger Text) kommen mit `vendor:swal`, nur unter Windows; Beispiel in `language/exemplos_libs/swal_basico.fj`. Seit 0.50.2 prüft das Paket außerdem ein Feld vor dem Schließen, zeigt einen Hinweis in einem leeren Feld, scrollt lange Meldungen, nimmt bis zu sechs Schaltflächen mit eigenen Beschriftungen und Farben an und ergänzt eine Schließen-Schaltfläche, einen zeitgesteuerten Dialog mit Fortschrittsbalken, eine Fußzeile, ein Bild, Fortschrittsschritte und Toast-Hinweise, die den Fokus nicht übernehmen. Baue den Dialog mit `swal.cartao_padrao`, setze seine Felder und rufe `swal.disparar` auf.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -313,4 +313,4 @@ Bibliotheken Dritter behalten ihre eigenen Lizenzen: [`THIRD_PARTY_NOTICES.txt`]
 
 ## Status
 
-Compiler **0.50.1**, Sprache **v1.14**. Unter Windows: `run`, `test`, `build`. Die Ziele ARM64/Android und iOS wurden auf Emulatoren, Simulatoren und in der CI geprüft, **nicht auf echten Geräten**. `forja.exe` ist nicht digital signiert: Windows kann warnen; prüfe die SHA256. Icon: `forja build --icon app.ico` setzt das Symbol von `.exe`- und `.dll`-Dateien unter Windows (Schlüssel `icon` in `forja.proj`).
+Compiler **0.50.2**, Sprache **v1.14**. Unter Windows: `run`, `test`, `build`. Die Ziele ARM64/Android und iOS wurden auf Emulatoren, Simulatoren und in der CI geprüft, **nicht auf echten Geräten**. `forja.exe` ist nicht digital signiert: Windows kann warnen; prüfe die SHA256. Icon: `forja build --icon app.ico` setzt das Symbol von `.exe`- und `.dll`-Dateien unter Windows (Schlüssel `icon` in `forja.proj`).

@@ -261,7 +261,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 
 ```powershell
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
-curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.1/forja-vendor-libs-0.50.1.zip
+curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
 New-Item -ItemType Junction -Path language\exemplos_libs\vendor -Target "$PWD\language\vendor"
 cd language\exemplos_libs
@@ -273,7 +273,7 @@ forja run shaping_basico.fj -- oraculos\dados
 
 **Приклад настільного застосунку (Windows x64): `language/exemplos_libs/app_desktop/`.** Повний застосунок із вікна HTML/CSS/JS (WebView2, Bootstrap) і нативного коду Forja з SQLite, JS-мостом з однієї функції, сервером MCP та самоперевіркою, зібраний в один невеликий `.exe`: те, що робить застосунок на Electron + Node.js, але без Node.js. Має власну junction `vendor` (та сама команда, з `app_desktop` у шляху) і `README.txt`; пояснення з живою демонстрацією є на [forjalanguage.online/uk/desktop.html](https://forjalanguage.online/uk/desktop.html).
 
-Нативні діалогові вікна в стилі SweetAlert2 (повідомлення, підтвердження, текст, список, перемикачі, прапорець, багаторядковий текст) є в `vendor:swal`, лише для Windows; приклад у `language/exemplos_libs/swal_basico.fj`.
+Нативні діалогові вікна в стилі SweetAlert2 (повідомлення, підтвердження, текст, список, перемикачі, прапорець, багаторядковий текст) є в `vendor:swal`, лише для Windows; приклад у `language/exemplos_libs/swal_basico.fj`. Починаючи з 0.50.2, пакет також перевіряє поле перед закриттям, показує підказку всередині порожнього поля, прокручує довгі повідомлення, приймає до шести кнопок із власними написами та кольорами, а також додає кнопку закриття, вікно з таймером і смугою прогресу, нижній колонтитул, зображення, кроки прогресу та спливаючі сповіщення toast, які не забирають фокус. Створіть вікно через `swal.cartao_padrao`, задайте його поля і викличте `swal.disparar`.
 
 ```powershell
 New-Item -ItemType Junction -Path language\exemplos_libs\app_desktop\vendor -Target "$PWD\language\vendor"
@@ -313,4 +313,4 @@ wsl ./json_basico.elf
 
 ## Стан
 
-Компілятор **0.50.1**, мова **v1.14**. У Windows працюють `run`, `test`, `build`. Цілі ARM64/Android та iOS перевірено на емуляторах, симуляторах і в CI, **але не на реальних пристроях**. `forja.exe` не має цифрового підпису: Windows може попередити; перевірте SHA256. Значок: `forja build --icon app.ico` задає значок для `.exe` і `.dll` у Windows (ключ `icon` у `forja.proj`).
+Компілятор **0.50.2**, мова **v1.14**. У Windows працюють `run`, `test`, `build`. Цілі ARM64/Android та iOS перевірено на емуляторах, симуляторах і в CI, **але не на реальних пристроях**. `forja.exe` не має цифрового підпису: Windows може попередити; перевірте SHA256. Значок: `forja build --icon app.ico` задає значок для `.exe` і `.dll` у Windows (ключ `icon` у `forja.proj`).
