@@ -25,17 +25,17 @@ enum Modo {{
     {Membros}
 }}
 
-const FATOR: i32 = {Constante}
+const i32 FATOR = {Constante};
 
-pub export proc somar_ponto({Parametro}: ^Ponto, m: Modo) -> {Retorno} {{
-    return {Corpo}
+pub export function somar_ponto(*Ponto {Parametro}, Modo m): {Retorno} {{
+    return {Corpo};
 }}
 
-proc main() {{
+function main() {{
 }}
 """
 
-BASE = {"Campos": "x: i32\n    y: i32", "Membros": "lento\n    rapido", "Constante": "2", "Parametro": "p", "Retorno": "i32", "Corpo": "p.x * FATOR + p.y"}
+BASE = {"Campos": "i32 x;\n    i32 y;", "Membros": "lento,\n    rapido", "Constante": "2", "Parametro": "p", "Retorno": "i32", "Corpo": "p.x * FATOR + p.y"}
 
 
 def FonteDll(**Mudancas):
@@ -105,9 +105,9 @@ def CasoDllInfoHashIgual(Forja, PastaSaidas):
 def CasoDllInfoHashDiferente(Forja, PastaSaidas):
     """Campo acrescentado, campos trocados de ordem, tipo de campo mudado, retorno mudado e enum com membro novo: cada um muda o hash e todos diferem entre si."""
     Pasta = PastaSaidas / "dll_info_diferente"
-    Variantes = [("base", FonteDll()), ("campo_novo", FonteDll(Campos="x: i32\n    y: i32\n    z: i32")),
-                 ("ordem", FonteDll(Campos="y: i32\n    x: i32")), ("tipo", FonteDll(Campos="x: i32\n    y: i64", Corpo="p.x * FATOR + (p.y as i32)")),
-                 ("retorno", FonteDll(Retorno="i64", Corpo="(p.x * FATOR + p.y) as i64")), ("enum_novo", FonteDll(Membros="lento\n    rapido\n    veloz"))]
+    Variantes = [("base", FonteDll()), ("campo_novo", FonteDll(Campos="i32 x;\n    i32 y;\n    i32 z;")),
+                 ("ordem", FonteDll(Campos="i32 y;\n    i32 x;")), ("tipo", FonteDll(Campos="i32 x;\n    i64 y;", Corpo="p.x * FATOR + (p.y as i32)")),
+                 ("retorno", FonteDll(Retorno="i64", Corpo="(p.x * FATOR + p.y) as i64")), ("enum_novo", FonteDll(Membros="lento,\n    rapido,\n    veloz"))]
     Problemas, Hashes = [], {}
     for Nome, Fonte in Variantes:
         Falhas, Hashes[Nome] = HashDe(Forja, Pasta, Nome, Fonte)

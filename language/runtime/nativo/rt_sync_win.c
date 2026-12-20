@@ -8,7 +8,7 @@
  *           o valor zero da palavra de 8 bytes e o SRWLOCK_INIT e o CONDITION_VARIABLE_INIT.
  *
  * Os prototipos sao a mao, sem windows.h (como rt_thread_win.c). Objeto so entra na ligacao quando o programa referencia forja_sync_* (RuntimeUsaRyu).
- * Verificacao: construir.bat e tests\nativo\m5c\sync (verificar_sync_p49.py).
+ * Verificacao: runtime\nativo\construir_rt.py e tests\nativo\m5c\sync (verificar_sync_p49.py).
  */
 #include <stdint.h>
 #include <stddef.h>

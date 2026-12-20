@@ -116,7 +116,7 @@ def SimbolosIndefinidos(Objeto: Path) -> list:
 
 def ConferirObjeto(Objeto: Path, Prefixos: tuple, Exatos: set) -> list:
     if not Objeto.is_file():
-        return [f"{Objeto.name}: nao existe (rode construir.bat)"]
+        return [f"{Objeto.name}: nao existe (rode runtime\\nativo\\construir_rt.py)"]
     Indefinidos = SimbolosIndefinidos(Objeto)
     Ruins = [S for S in Indefinidos if S.startswith("__imp_") or not (S.startswith(Prefixos) or S in Exatos)]
     return [f"{Objeto.name}: simbolo indefinido nao permitido: {S}" for S in Ruins]
@@ -131,7 +131,7 @@ def SimbolosDoObjeto(Objeto: Path) -> set:
 def ConferirNomesMem(Objeto: Path, Definir: bool) -> list:
     """D0654: nenhum dos 5 nomes sem prefixo no .o linux; com Definir, os 5 forja_* tem de estar la (dev e rel)."""
     if not Objeto.is_file():
-        return [f"{Objeto.name}: nao existe (rode construir.bat)"]
+        return [f"{Objeto.name}: nao existe (rode runtime\\nativo\\construir_rt.py)"]
     Simbolos = SimbolosDoObjeto(Objeto)
     Problemas = [f"{Objeto.name}: nome sem prefixo presente: {N}" for N in NOMES_MEM if N in Simbolos]
     if Definir:

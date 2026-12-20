@@ -136,7 +136,7 @@ def Principal():
     Analisador.add_argument("--forja", type=Path, default=ForjaPadrao, help="caminho do forja.exe")
     Forja = Analisador.parse_args().forja.resolve()
     if not Forja.exists():
-        print(f"forja.exe nao encontrado em {Forja}; rode construir.bat", file=sys.stderr)
+        print(f"forja.exe nao encontrado em {Forja}; veja semente\\LEIAME.txt", file=sys.stderr)
         return 2
     return 0 if Verificar(Forja) else 1
 

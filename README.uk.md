@@ -40,14 +40,21 @@ where.exe forja
 
 ## Синтаксис коротко
 
-- Один оператор на рядок, блоки завжди в фігурних дужках, без крапок з комою і без дужок навколо умов `if` / `while` / `for`.
-- `let` — незмінна змінна, `var` — змінна, `const` вимагає вказати тип.
-- Логічні оператори: `and`, `or`, `not`. Немає `&&`, `||` і `!`.
-- Помилки — це значення: `T ! E` означає «значення або помилка». Використовуйте `try`, щоб передати помилку далі, `or_else` для значення за замовчуванням і `switch`, щоб обробити обидва випадки.
+Починаючи з 0.54.0 синтаксис — v2.0 (Linguagem v2.0), він стандартний: схожий на C і PHP, але не є ні тим, ні іншим. Файли без позначки `/* forja v2 */` у першому рядку — це v2; позначка необов'язкова.
+
+- Оператори завершуються `;`. Блоки завжди в фігурних дужках; умови `if`, `while`, `for` і `switch` — у круглих дужках: `if (c) { }`.
+- Типи записуються першими: `int n = 1;`, `str s = "a";`. Вказівники — `*T`: `&x` бере адресу, `*p` читає її.
+- `const` ніколи не змінюється (на верхньому рівні потрібен тип); `var a = 1;` — змінна з виведеним типом; `i32 n = 0;` — змінна з типом.
+- Логічні оператори: `&&`, `||`, `!`. Побітові: `&`, `|`, `^`, `~`, `<<`, `>>`. Немає `and`, `or` і `not`.
+- Помилки — це значення: `T ! E` означає «значення або помилка». Використовуйте `try`, щоб передати помилку далі, `or_else` для значення за замовчуванням і `switch (var r = f())`, щоб обробити обидва випадки.
 - Опційні значення — `?T`; порожнє значення — `none`.
 - Неявних перетворень немає: використовуйте `as`.
-- Пам’ять явна: виділяйте через `alloc = heap`, звільняйте через `delete`, зазвичай через `defer`.
-- Іменування перевіряє компілятор: `PascalCase` для типів і одиниць, `UPPER_CASE` для констант, `snake_case` для решти. Коментарі лише `//`.
+- Пам’ять явна: виділяйте через `alloc: heap`, звільняйте через `delete`, зазвичай через `defer`.
+- Іменування перевіряє компілятор: `PascalCase` для типів і одиниць, `UPPER_CASE` для констант, `snake_case` для решти. Коментарі — `//` або `/* */`.
+
+### Міграція зі старого синтаксису
+
+Старий синтаксис (v1, використовувався до 0.53.0) має `proc`, `let`, `x: T`, `^T`, `for x in`, `and` / `or` / `not` і без крапок з комою; він більше не стандартний. Конвертуйте файл або всю папку командою `forja migrate --syntax v2 <file|folder> --apply` (без `--apply` команда лише показує, що змінилося б). Якщо компілятор повідомляє «sintaxe antiga», виконайте цю команду.
 
 ## Приклади
 
@@ -56,14 +63,14 @@ where.exe forja
 ### Привіт, значення за замовчуванням і іменовані аргументи
 
 ```forja
-proc double(n: int, times: int = 2) -> int {
-    return n * times
+function double(int n, int times = 2): int {
+    return n * times;
 }
 
-proc main() {
-    print("Hello, Forja!")
-    print(double(21))
-    print(double(7, times = 3))
+function main() {
+    print("Hello, Forja!");
+    print(double(21));
+    print(double(7, times: 3));
 }
 ```
 
@@ -72,30 +79,32 @@ proc main() {
 ```forja
 enum SearchError { not_found }
 
-proc find(id: i32) -> i32 ! SearchError {
-    if id == 0 {
-        return SearchError.not_found
+function find(i32 id): i32 ! SearchError {
+    if (id == 0) {
+        return SearchError.not_found;
     }
-    return id * 10
+    return id * 10;
 }
 
 // "try" passes the error to the caller, which must return the same error type
-proc double_of_found(id: i32) -> i32 ! SearchError {
-    let value = try find(id)
-    return value * 2
+function double_of_found(i32 id): i32 ! SearchError {
+    const value = try find(id);
+    return value * 2;
 }
 
-proc main() {
+function main() {
     // "or_else" gives a default value only when there is an error
-    print(find(3) or_else -1)
-    print(find(0) or_else -1)
+    print(find(3) or_else -1);
+    print(find(0) or_else -1);
 
     // "switch" on a result must handle both the value and the error
-    switch r in double_of_found(4) {
+    switch (var r = double_of_found(4)) {
     case i32:
-        print(r)
+        print(r);
+        break;
     case SearchError:
-        print("not found")
+        print("not found");
+        break;
     }
 }
 ```
@@ -103,24 +112,24 @@ proc main() {
 ### Одиниці виміру та діапазони значень
 
 ```forja
-unit Meters: f32
-unit Seconds: f32
-unit MetersPerSecond = Meters / Seconds
+unit f32 Meters;
+unit f32 Seconds;
+unit MetersPerSecond = Meters / Seconds;
 
 struct Target {
-    health: i32 in 0..=100 = 100
-    level: int in 1..<10 = 1
+    i32 health in 0..=100 = 100;
+    int level in 1..<10 = 1;
 }
 
-proc main() {
-    let distance: Meters = 10.0
-    let elapsed: Seconds = 2.0
-    let speed: MetersPerSecond = distance / elapsed
-    print(speed as int)
+function main() {
+    const Meters distance = 10.0;
+    const Seconds elapsed = 2.0;
+    const MetersPerSecond speed = distance / elapsed;
+    print(speed as int);
 
-    let target = Target{health = 55, level = 9}
-    print(target.health)
-    print(target.level)
+    const target = Target{health: 55, level: 9};
+    print(target.health);
+    print(target.level);
     // distance + elapsed is a compile error (mixed units)
     // a value outside 0..=100 stops a dev build with a runtime error
 }
@@ -129,28 +138,28 @@ proc main() {
 ### Цикли, `defer` і вбудовані тести
 
 ```forja
-proc sum_up_to(n: int) -> int {
-    var total = 0
-    for i in 1..=n {
-        total += i
+function sum_up_to(int n): int {
+    var total = 0;
+    for (var i = 1; i <= n; i++) {
+        total += i;
     }
-    return total
+    return total;
 }
 
-proc main() {
+function main() {
     // deferred calls run when the block ends, in reverse order
-    defer print("end")
-    defer print("almost done")
-    print(sum_up_to(10))
+    defer print("end");
+    defer print("almost done");
+    print(sum_up_to(10));
 }
 
 // run with: forja test file.fj
 test "sum from 1 to 10" {
-    expect(sum_up_to(10) == 55)
+    expect(sum_up_to(10) == 55);
 }
 
 test "sum of zero terms" {
-    expect(sum_up_to(0) == 0)
+    expect(sum_up_to(0) == 0);
 }
 ```
 
@@ -158,61 +167,61 @@ test "sum of zero terms" {
 
 ```forja
 foreign {
-    link "msvcrt"
-    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
-    proc c_free = "free"(p: rawptr)
+    link "msvcrt";
+    function c_calloc = "calloc"(u64 n, u64 size): ?*i32;
+    function c_free = "free"(rawptr p);
 }
 
 // the slice is borrowed: whoever allocated the memory releases it
-proc add_all(values: []i32) -> int {
-    var total: int = 0
-    for x in values {
-        total = total + x as int
+function add_all([]i32 values): int {
+    int total = 0;
+    foreach (values as x) {
+        total = total + x as int;
     }
-    return total
+    return total;
 }
 
-proc main() {
-    let n: i32 = 5
-    let p = c_calloc(5, size = 4)
-    var v = slice_from(p, len = n)
-    for i in 0..<len(v) {
-        v[i] = (i * i) as i32
+function main() {
+    const i32 n = 5;
+    const p = c_calloc(5, size: 4);
+    var v = slice_from(p, len: n);
+    for (var i = 0; i < len(v); i++) {
+        v[i] = (i * i) as i32;
     }
-    print(len(v))
-    print(add_all(v[..]))
-    c_free(p as rawptr)
+    print(len(v));
+    print(add_all(v[..]));
+    c_free(p as rawptr);
 }
 ```
 
 ### Підрахунок слів за допомогою map
 
 ```forja
-proc count_words(words: []str, total: ^map[str]int) {
-    for w in words {
-        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+function count_words([]str words, *map[str]int total) {
+    foreach (words as w) {
+        insert(total, key: w, value: (get(*total, key: w) or_else 0) + 1);
     }
 }
 
-proc main() {
-    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
-    var total = make(map[str]int, alloc = heap)
-    defer delete(total)
-    count_words(words[..], &total)
-    let order: [3]str = {"sun", "moon", "sea"}
-    for name in order {
-        print(f"{name}={get(total, key = name) or_else 0}")
+function main() {
+    [6]str words = {"sun", "moon", "sun", "sea", "sun", "moon"};
+    var total = make(map[str]int, alloc: heap);
+    defer delete(total);
+    count_words(words[..], &total);
+    const [3]str order = {"sun", "moon", "sea"};
+    foreach (order as name) {
+        print(f"{name}={get(total, key: name) or_else 0}");
     }
 }
 
 // run with: forja test file.fj
 test "count_words adds repeated words" {
-    var words: [3]str = {"sun", "sea", "sun"}
-    var total = make(map[str]int, alloc = heap)
-    defer delete(total)
-    count_words(words[..], &total)
-    expect((get(total, key = "sun") or_else 0) == 2)
-    expect(get(total, key = "moon") == none)
+    [3]str words = {"sun", "sea", "sun"};
+    var total = make(map[str]int, alloc: heap);
+    defer delete(total);
+    count_words(words[..], &total);
+    expect((get(total, key: "sun") or_else 0) == 2);
+    expect(get(total, key: "moon") == none);
 }
 ```
 
@@ -221,17 +230,17 @@ test "count_words adds repeated words" {
 Збірка без `--release` зберігає налагоджувальну інформацію. Повна програма — у [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj):
 
 ```forja
-proc square(n: int) -> int {
-    let result = n * n
-    return result
+function square(int n): int {
+    const result = n * n;
+    return result;
 }
 
-proc main() {
-    var total = 0
-    for i in 1..=4 {
-        total += square(i)
+function main() {
+    var total = 0;
+    for (var i = 1; i <= 4; i++) {
+        total += square(i);
     }
-    print(total)
+    print(total);
 }
 ```
 
@@ -329,4 +338,4 @@ wsl ./json_basico.elf
 
 ## Стан
 
-Компілятор **0.50.2**, мова **v1.14**. У Windows працюють `run`, `test`, `build`. Цілі ARM64/Android та iOS перевірено на емуляторах, симуляторах і в CI, **але не на реальних пристроях**. `forja.exe` не має цифрового підпису: Windows може попередити; перевірте SHA256. Значок: `forja build --icon app.ico` задає значок для `.exe` і `.dll` у Windows (ключ `icon` у `forja.proj`).
+Компілятор **0.54.0**, мова **v2.0**. У Windows працюють `run`, `test`, `build`. Цілі ARM64/Android та iOS перевірено на емуляторах, симуляторах і в CI, **але не на реальних пристроях**. `forja.exe` не має цифрового підпису: Windows може попередити; перевірте SHA256. Значок: `forja build --icon app.ico` задає значок для `.exe` і `.dll` у Windows (ключ `icon` у `forja.proj`).

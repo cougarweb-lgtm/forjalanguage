@@ -1,0 +1,432 @@
+/* forja v2 */ // driver/migrar_volta.fj - volta v2 -> v1 (F2, M6): o inverso de migrar_ida*.fj; volta(ida(x)) == canon1(x) byte a byte.
+// Versao: 0.1.0
+// O arquivo entra reaberto em v2. As edicoes nunca poem nem tiram '\n'. Forma sem volta (for com tipo, comentario /* */) devolve o motivo.
+
+import "frontend";
+
+// registra em r todas as edicoes da volta; devolve o motivo de nao converter ("" = ok)
+function volta_v1(*Reescrita r): str {
+    if (volta_tem_comentario_de_bloco(r)) {
+        return "comentario /* */ nao existe na v1";
+    }
+    var usados = make([dynamic]bool, alloc: heap); // '*' que nao e de tipo e 'break' que esta na arvore
+    defer delete(usados);
+    for (var k = 0; k < len(r.toks); k++) {
+        append(&usados, item: false);
+    }
+    Nos nos = Nos{};
+    nos_iniciar(&nos);
+    defer nos_liberar(&nos);
+    reescrita_coletar(r, &nos);
+    volta_tokens_antes(r);
+    for (var i = 0; i < len(nos.exprs); i++) {
+        volta_expr(r, nos.exprs[i], usados[..]);
+    }
+    for (var i = 0; i < len(nos.stmts); i++) {
+        const str motivo = volta_stmt(r, nos.stmts[i], usados[..]);
+        if (len(motivo) > 0) {
+            return motivo;
+        }
+    }
+    for (var i = 0; i < len(nos.tipos); i++) {
+        volta_tipo_funcao(r, nos.tipos[i]);
+    }
+    ?*frontend.Decl atual = r.parser.programa.primeira;
+    while (atual != none) {
+        const d = atual as *frontend.Decl;
+        if (!reescrita_eh_do_prefixo(r, d.pos)) {
+            volta_decl(r, d, usados[..]);
+        }
+        atual = d.prox;
+    }
+    volta_tokens_depois(r, usados[..]);
+    volta_marca(r);
+    return "";
+}
+
+// a marca e o espaco que a ida pos depois dela
+function volta_marca(*Reescrita r) {
+    u32 corte = r.ins_fim;
+    if ((corte as u64) < r.fonte.tam && r.fonte.texto[corte] == 32) { // ' '
+        corte += 1;
+    }
+    r.corte_inicio = corte;
+}
+
+function volta_comentario_no_vao(*Reescrita r, u32 ini, u32 fim): bool {
+    u32 a = ini;
+    while ((a + 1) < fim) {
+        if (r.fonte.texto[a] == BYTE_BARRA && r.fonte.texto[a + 1] == BYTE_BARRA) {
+            while (a < fim && r.fonte.texto[a] != BYTE_LF) {
+                a += 1;
+            }
+        } else if (r.fonte.texto[a] == BYTE_BARRA && r.fonte.texto[a + 1] == 42) { // '*'
+            return true;
+        }
+        a += 1;
+    }
+    return false;
+}
+
+function volta_tem_comentario_de_bloco(*Reescrita r): bool {
+    u32 a = r.ins_fim;
+    for (var k = 0; k < len(r.toks); k++) {
+        if (volta_comentario_no_vao(r, a, r.toks[k].ini)) {
+            return true;
+        }
+        a = r.toks[k].fim;
+    }
+    return volta_comentario_no_vao(r, a, r.fonte.tam as u32);
+}
+
+// troca o token por uma palavra sem grudar nas vizinhas
+function volta_palavra(*Reescrita r, i32 i, str palavra) {
+    str antes = "";
+    str depois = "";
+    if (r.toks[i].ini > 0 && eh_parte_de_palavra(r, r.toks[i].ini - 1)) {
+        antes = " ";
+    }
+    if (eh_parte_de_palavra(r, r.toks[i].fim)) {
+        depois = " ";
+    }
+    const str novo = format(f"{antes}{palavra}{depois}", alloc: frame);
+    reescrita_trocar(r, i, novo);
+}
+
+// trocas que dependem so do token; o que vem depois pode sobrepor
+function volta_tokens_antes(*Reescrita r) {
+    for (var k = 0; k < len(r.toks); k++) {
+        const i32 i = k as i32;
+        const i32 tipo = r.toks[i].tipo;
+        if (tipo == frontend.TK_SEMI) {
+            reescrita_apagar(r, i, VAO_NENHUM);
+        } else if (tipo == frontend.KW_PROC) {
+            reescrita_trocar(r, i, "proc");
+        } else if (tipo == frontend.TK_ANDAND) {
+            volta_palavra(r, i, "and");
+        } else if (tipo == frontend.TK_OROR) {
+            volta_palavra(r, i, "or");
+        } else if (tipo == frontend.TK_XOREQ) {
+            reescrita_trocar(r, i, "~=");
+        }
+    }
+}
+
+// o que sobrou: '*' de tipo e o 'break' de fim de case (nao esta na arvore)
+function volta_tokens_depois(*Reescrita r, []bool usados) {
+    for (var k = 0; k < len(r.toks); k++) {
+        const i32 i = k as i32;
+        const i32 tipo = r.toks[i].tipo;
+        if (usados[k]) {
+            continue;
+        }
+        if (tipo == frontend.TK_STAR && !r.toks[i].trocado) {
+            reescrita_trocar(r, i, "^");
+        } else if (tipo == frontend.KW_BREAK) {
+            reescrita_apagar(r, i, VAO_ANTES);
+            volta_apagar_nivel(r, i);
+        }
+    }
+}
+
+// o N de 'break N'
+function volta_apagar_nivel(*Reescrita r, i32 i) {
+    if ((i + 1) < (len(r.toks) as i32) && r.toks[i + 1].tipo == frontend.TK_INT) {
+        reescrita_apagar(r, i + 1, VAO_ANTES);
+    }
+}
+
+// ---------- expressoes ----------
+
+function volta_expr(*Reescrita r, *frontend.Expr e, []bool usados) {
+    const i32 tipo = e.tipo_no as i32;
+    const i32 op = e.op as i32;
+    if (tipo == frontend.EX_UNARIO && op == frontend.OP_DEREF) {
+        volta_deref(r, e);
+    } else if (tipo == frontend.EX_UNARIO && op == frontend.OP_NAO) {
+        volta_nao(r, e);
+    } else if (tipo == frontend.EX_BINARIO && op == frontend.OP_BIT_XOU) {
+        const i32 i = reescrita_tok_em(r, e.pos_op);
+        if (r.toks[i].tipo == frontend.TK_XOR) {
+            reescrita_trocar(r, i, "~");
+        }
+    } else if (tipo == frontend.EX_BINARIO && op == frontend.OP_MUL) {
+        usados[reescrita_tok_em(r, e.pos_op)] = true;
+    } else if (tipo == frontend.EX_CAMPO || tipo == frontend.EX_INDICE || tipo == frontend.EX_FATIA || tipo == frontend.EX_CHAMADA_IND) {
+        volta_base_deref(r, e);
+    }
+    if (tipo != frontend.EX_FTEXTO) {
+        volta_args_nomeados(r, e);
+    }
+}
+
+// *X -> X^
+function volta_deref(*Reescrita r, *frontend.Expr e) {
+    const i32 estrela = reescrita_tok_em(r, e.pos_op);
+    if (r.toks[estrela].tipo != frontend.TK_STAR) {
+        return;
+    }
+    const TokVao v = vao_expr(r, e.a as *frontend.Expr);
+    canon_apagar_parentese(r, estrela);
+    reescrita_inserir_depois(r, v.fim, "^");
+}
+
+// (*p).campo -> p^.campo
+function volta_base_deref(*Reescrita r, *frontend.Expr e) {
+    if (e.a == none) {
+        return;
+    }
+    const base = e.a as *frontend.Expr;
+    if ((base.tipo_no as i32) != frontend.EX_UNARIO || (base.op as i32) != frontend.OP_DEREF) {
+        return;
+    }
+    const TokVao v = vao_expr(r, base);
+    if (!vao_envolto(r, v) || r.toks[v.ini + 1].tipo != frontend.TK_STAR) {
+        return;
+    }
+    if (r.toks[v.ini].ini > 0 && eh_parte_de_palavra(r, r.toks[v.ini].ini - 1)) {
+        reescrita_trocar(r, v.ini, " ");
+    } else {
+        reescrita_apagar(r, v.ini, VAO_NENHUM);
+    }
+    canon_apagar_parentese(r, v.fim);
+}
+
+// !x -> not x
+function volta_nao(*Reescrita r, *frontend.Expr e) {
+    const i32 i = reescrita_tok_em(r, e.pos_op);
+    if (r.toks[i].tipo != frontend.TK_BANG) {
+        return;
+    }
+    volta_palavra(r, i, "not");
+    if (canon_fim_de_linha_depois(r, i)) {
+        return;
+    }
+    r.toks[i].come_depois = true;
+    if (!eh_parte_de_palavra(r, r.toks[i].fim)) {
+        reescrita_inserir_depois(r, i, " ");
+    }
+}
+
+// nome: valor -> nome = valor
+function volta_args_nomeados(*Reescrita r, *frontend.Expr e) {
+    const []frontend.Arg args = e.args or_else {};
+    const i32 n = len(r.toks) as i32;
+    for (var k = 0; k < len(args); k++) {
+        if (args[k].nome < 0 || args[k].pos_nome == 0) {
+            continue;
+        }
+        const i32 dois_pontos = reescrita_tok_em(r, args[k].pos_nome) + 1;
+        if (dois_pontos < n && r.toks[dois_pontos].tipo == frontend.TK_COLON) {
+            reescrita_trocar(r, dois_pontos, "=");
+            canon_um_espaco_antes(r, dois_pontos);
+        }
+    }
+}
+
+// ---------- comandos ----------
+
+function volta_stmt(*Reescrita r, *frontend.Stmt s, []bool usados): str {
+    const i32 tipo = s.tipo_no as i32;
+    const i32 palavra = reescrita_tok_em(r, s.pos);
+    if (r.toks[palavra].tipo == frontend.KW_CONST) {
+        reescrita_trocar(r, palavra, "let");
+    }
+    if (tipo == frontend.ST_IF || tipo == frontend.ST_WHILE) {
+        volta_sem_parenteses(r, palavra + 1);
+    } else if (tipo == frontend.ST_FOR && s.expr2 == none) {
+        volta_foreach(r, palavra);
+    } else if (tipo == frontend.ST_FOR) {
+        if (s.tem_tipo) {
+            return "for (tipo i = ...) escrito a mao: a volta so conhece for (var i = ...)";
+        }
+        volta_for_contado(r, palavra);
+    } else if (tipo == frontend.ST_SWITCH) {
+        volta_switch(r, s, palavra);
+    } else if (tipo == frontend.ST_BREAK) {
+        usados[palavra] = true;
+        volta_apagar_nivel(r, palavra);
+    } else if (s.tem_tipo && (tipo == frontend.ST_LET || tipo == frontend.ST_VAR)) {
+        volta_declaracao_tipada(r, s);
+    }
+    return "";
+}
+
+// tira o '(' em abre e o ')' dele
+function volta_sem_parenteses(*Reescrita r, i32 abre) {
+    const i32 fecha = r.toks[abre].par;
+    canon_apagar_parentese(r, abre);
+    canon_apagar_parentese(r, fecha);
+}
+
+// const T n -> let n: T;  T n -> var n: T
+function volta_declaracao_tipada(*Reescrita r, *frontend.Stmt s) {
+    const TokVao t = vao_tipo(r, &s.tipo);
+    const i32 nome = t.fim + 1;
+    if ((s.tipo_no as i32) == frontend.ST_VAR) {
+        reescrita_inserir_antes(r, nome, "var ");
+    }
+    volta_inverter(r, t, nome);
+}
+
+// "T nome" -> "nome: T"
+function volta_inverter(*Reescrita r, TokVao t, i32 i_nome) {
+    reescrita_inserir_depois(r, i_nome, ":");
+    reescrita_permutar(r, t, TokVao{ini: i_nome, fim: i_nome});
+}
+
+// for (var i = a; i < b; i++) -> for i in a..<b
+function volta_for_contado(*Reescrita r, i32 palavra) {
+    const i32 abre = palavra + 1;
+    const i32 fecha = r.toks[abre].par;
+    if (r.toks[abre].ini > 0 && eh_parte_de_palavra(r, r.toks[abre].ini - 1)) {
+        reescrita_trocar(r, abre, " ");
+    } else {
+        reescrita_apagar(r, abre, VAO_NENHUM);
+    }
+    reescrita_apagar(r, abre + 1, VAO_DEPOIS); // 'var'
+    volta_palavra(r, abre + 3, "in");
+    i32 k = abre + 4;
+    while (r.toks[k].tipo != frontend.TK_SEMI) {
+        k = max(k, r.toks[k].par) + 1;
+    }
+    str faixa = "..=";
+    if (r.toks[k + 2].tipo == frontend.TK_LT) {
+        faixa = "..<";
+    }
+    reescrita_trocar(r, k, faixa);
+    r.toks[k].come_antes = true;
+    r.toks[k].come_depois = true;
+    reescrita_apagar(r, k + 1, VAO_DEPOIS); // contador
+    reescrita_apagar(r, k + 2, VAO_DEPOIS); // '<' ou '<='
+    reescrita_apagar(r, fecha - 3, VAO_DEPOIS); // "; i++)"
+    reescrita_apagar(r, fecha - 2, VAO_NENHUM);
+    reescrita_apagar(r, fecha - 1, VAO_NENHUM);
+    reescrita_apagar(r, fecha, VAO_NENHUM);
+}
+
+// foreach (xs as i => &x) -> for i, &x in xs
+function volta_foreach(*Reescrita r, i32 palavra) {
+    reescrita_trocar(r, palavra, "for");
+    const i32 abre = palavra + 1;
+    const i32 fecha = r.toks[abre].par;
+    i32 k = abre + 1;
+    while (r.toks[k].tipo != frontend.KW_AS) {
+        k = max(k, r.toks[k].par) + 1;
+    }
+    volta_palavra(r, k, "in");
+    for (var j = (k + 1); j < fecha; j++) {
+        if (r.toks[j].tipo == frontend.TK_FATARROW) {
+            reescrita_trocar(r, j, ",");
+            r.toks[j].come_antes = true;
+        }
+    }
+    volta_sem_parenteses(r, abre);
+    reescrita_permutar(r, TokVao{ini: abre + 1, fim: k - 1}, TokVao{ini: k + 1, fim: fecha - 1});
+}
+
+// switch (x) -> switch x;  switch (var r = x) -> switch r in x
+function volta_switch(*Reescrita r, *frontend.Stmt s, i32 palavra) {
+    const i32 abre = palavra + 1;
+    volta_sem_parenteses(r, abre);
+    if (s.nome >= 0) {
+        reescrita_apagar(r, abre + 1, VAO_DEPOIS); // 'var'
+        volta_palavra(r, abre + 3, "in");
+    }
+}
+
+// ---------- tipos e declaracoes ----------
+
+// ':' do retorno -> " ->"
+function volta_seta(*Reescrita r, i32 i) {
+    if (r.toks[i].tipo == frontend.TK_COLON) {
+        reescrita_trocar(r, i, "->");
+        canon_um_espaco_antes(r, i);
+    }
+}
+
+function volta_tipo_funcao(*Reescrita r, *frontend.TipoRef t) {
+    if ((t.forma as i32) != frontend.TR_PROC) {
+        return;
+    }
+    const []frontend.TipoRef filhos = t.alvo or_else {};
+    const int n = t.nome as int;
+    for (var i = 0; i < n; i++) {
+        volta_inverter(r, vao_tipo(r, &filhos[1 + i]), reescrita_tok_em(r, filhos[n + 1 + i].pos));
+    }
+    if (t.pos_tamanho == 1) {
+        const i32 abre = reescrita_tok_em(r, t.pos) + 1;
+        volta_seta(r, r.toks[abre].par + 1);
+    }
+}
+
+function volta_params(*Reescrita r, []frontend.Param params) {
+    for (var i = 0; i < len(params); i++) {
+        volta_inverter(r, vao_tipo(r, &params[i].tipo), reescrita_tok_em(r, params[i].pos));
+    }
+}
+
+function volta_assinatura(*Reescrita r, *frontend.Decl d) {
+    volta_params(r, d.params or_else {});
+    volta_params(r, d.retornos or_else {});
+    if (!d.tem_retorno) {
+        return;
+    }
+    i32 abre = reescrita_tok_em(r, d.pos) + 1;
+    if (r.toks[abre].tipo == frontend.TK_ASSIGN) {
+        abre += 2; // alias: nome = "simbolo"
+    }
+    volta_seta(r, r.toks[abre].par + 1);
+}
+
+function volta_decl(*Reescrita r, *frontend.Decl d, []bool usados) {
+    const i32 tipo = d.tipo_no as i32;
+    if (tipo == frontend.D_CONST) {
+        volta_inverter(r, vao_tipo(r, &d.tipo), reescrita_tok_em(r, d.pos));
+    } else if (tipo == frontend.D_UNIDADE_BASE) {
+        const i32 nome = reescrita_tok_em(r, d.pos);
+        volta_inverter(r, TokVao{ini: nome - 1, fim: nome - 1}, nome);
+    } else if (tipo == frontend.D_UNIDADE_DERIV) {
+        if ((d.op as i32) == frontend.OP_MUL) {
+            usados[reescrita_tok_em(r, d.pos_a) + 1] = true;
+        }
+    } else if (tipo == frontend.D_STRUCT && !d.externo) {
+        const []frontend.Campo campos = d.campos or_else {};
+        for (var i = 0; i < len(campos); i++) {
+            volta_inverter(r, vao_tipo(r, &campos[i].tipo), reescrita_tok_em(r, campos[i].pos));
+        }
+    } else if (tipo == frontend.D_PROC) {
+        volta_assinatura(r, d);
+    }
+}
+
+// ---------- testes ----------
+
+function editar_volta(*Reescrita r) {
+    _ = volta_v1(r);
+}
+
+// canon1, ida e volta de um texto v1: as tres saidas tem de fechar
+function conferir_ida_e_volta_de_teste(str v1): bool {
+    const str canon = reescrever_de_teste(v1, "", editar_canon1);
+    defer delete(canon);
+    const str v2 = reescrever_de_teste(canon, "", editar_ida);
+    defer delete(v2);
+    const str volta = reescrever_de_teste(v2, "", editar_volta);
+    defer delete(volta);
+    return len(canon) > 0 && volta == canon;
+}
+
+test "volta v1: declaracoes, ponteiro, lacos, switch e break" {
+    expect(conferir_ida_e_volta_de_teste("const N: int = 3\nunit M: f32\nunit A = M * M\nstruct S {\n    a:    ^int\n    b: ?^S = none\n}\n\nproc f(p: ^S, xs: []int, c: proc(a: ^int) -> bool) -> int ! Erro {\n    var n: int = 0\n    let k: int = 2\n    while not (n > 3 or n < 0 and k == 1) {\n        switch r in g(a = 1) {\n        case int:\n            break\n        case Erro:\n            n += p^.a^ * 2\n        }\n    }\n    for i, &x in xs {\n        x^ ~= 1\n        print(f\"{h(i, b = x^):03}\")\n    }\n    for i in 0..=(n<<1) {\n        a[0] = p^.b^^ ~ 3\n    }\n    return n / p.a^\n}\n"));
+}
+
+test "volta v1: canon1 cobre o que a ida apaga" {
+    expect(conferir_ida_e_volta_de_teste("proc f(p:^S)->int {\n    var   n:int = 0\n    if not(p^).ok {\n        n = g(a=1)\n    }\n    for i , x in (p^).xs {\n        print(x)\n    }\n    for i in 0 ..< n {\n    }\n    return (p^).a/(p^).b^\n}\n"));
+}
+
+test "volta v1: v2 escrita a mao" {
+    const str v1 = reescrever_de_teste("/* forja v2 */\nfunction main() {\n    for (var i = 0; i < 2; i++) {\n        switch (cor(i)) {\n        case Cor.azul:\n            print(i);\n            break;\n        }\n    }\n}\n", "", editar_volta);
+    defer delete(v1);
+    expect(v1 == "\nproc main() {\n    for i in 0..<2 {\n        switch cor(i) {\n        case Cor.azul:\n            print(i)\n\n        }\n    }\n}\n");
+}

@@ -1,147 +1,147 @@
-// vendor:swal/toast: aviso sem janela modal (toast) no canto de cima a direita da area de trabalho, empilhado sob os outros.
+/* forja v2 */ // vendor:swal/toast: aviso sem janela modal (toast) no canto de cima a direita da area de trabalho, empilhado sob os outros.
 // Nao toma o foco (NOACTIVATE + MA_NOACTIVATE); clique fecha; tempo_ms > 0 fecha sozinho. Sem laco proprio: quem chama precisa do
 // laco de mensagens do app (GetMessageW/DispatchMessageW) para o clique e o tempo acontecerem. GDI+ so durante o render.
 // Versao 0.1.0. Changelog: 0.1.0 - toast (classe ForjaSwalToast, estado heap solto no WM_NCDESTROY, toast_abertos).
-import "vendor:win32/win32"
-import "vendor:win32/ajuda"
+import "vendor:win32/win32";
+import "vendor:win32/ajuda";
 
 foreign {
-    link "user32"
-    proc toast_timer = "SetTimer"(janela: rawptr, id: u64, intervalo: u32, retorno: rawptr) -> u64
-    proc toast_recorte = "SetWindowRgn"(janela: rawptr, regiao: rawptr, redesenhar: i32) -> i32
+    link "user32";
+    function toast_timer = "SetTimer"(rawptr janela, u64 id, u32 intervalo, rawptr retorno): u64;
+    function toast_recorte = "SetWindowRgn"(rawptr janela, rawptr regiao, i32 redesenhar): i32;
 }
 
 foreign {
-    link "gdi32"
-    proc toast_regiao = "CreateRoundRectRgn"(x1: i32, y1: i32, x2: i32, y2: i32, largura: i32, altura: i32) -> rawptr
+    link "gdi32";
+    function toast_regiao = "CreateRoundRectRgn"(i32 x1, i32 y1, i32 x2, i32 y2, i32 largura, i32 altura): rawptr;
 }
 
-const SWAL_CLASSE_TOAST: str = "ForjaSwalToast"
+const str SWAL_CLASSE_TOAST = "ForjaSwalToast";
 // WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW
-const TOAST_ESTILO_EX: u32 = 0x08000088
+const u32 TOAST_ESTILO_EX = 0x08000088;
 // WS_POPUP
-const TOAST_ESTILO: u32 = 0x80000000
-const TOAST_MA_NOACTIVATE: i64 = 3
-const TOAST_MARGEM: i32 = 16
-const TOAST_ESPACO: i32 = 8
-const TOAST_ID_TEMPO: u64 = 2
+const u32 TOAST_ESTILO = 0x80000000;
+const i64 TOAST_MA_NOACTIVATE = 3;
+const i32 TOAST_MARGEM = 16;
+const i32 TOAST_ESPACO = 8;
+const u64 TOAST_ID_TEMPO = 2;
 
 // Estado do toast (new(..., alloc = heap)): o bitmap do render fica aqui e e solto no WM_NCDESTROY
 struct ToastEstado {
-    janela: ?^win32.Hwnd
-    render: CartaoRender
+    ?*win32.Hwnd janela;
+    CartaoRender render;
 }
 
 // Classe ForjaSwalToast (se ja existir, o Windows recusa e segue)
-proc toast_registrar_classe() {
-    var nome: [24]u16 = {}
-    let instancia = win32.GetModuleHandleW(none)
-    var classe = win32.TagWndclassexw{cb_size = 80, style = 0, lpfn_wnd_proc = procedimento_toast, cb_cls_extra = 0, cb_wnd_extra = 0, h_instance = instancia, h_icon = none, h_cursor = none, hbr_background = none, lpsz_menu_name = none, lpsz_class_name = swal_wide(SWAL_CLASSE_TOAST, nome[..]), h_icon_sm = none}
-    _ = win32.RegisterClassExW(&classe)
+function toast_registrar_classe() {
+    [24]u16 nome = {};
+    const instancia = win32.GetModuleHandleW(none);
+    var classe = win32.TagWndclassexw{cb_size: 80, style: 0, lpfn_wnd_proc: procedimento_toast, cb_cls_extra: 0, cb_wnd_extra: 0, h_instance: instancia, h_icon: none, h_cursor: none, hbr_background: none, lpsz_menu_name: none, lpsz_class_name: swal_wide(SWAL_CLASSE_TOAST, nome[..]), h_icon_sm: none};
+    _ = win32.RegisterClassExW(&classe);
 }
 
 // Altura ocupada pelos toasts ja abertos (cada um + espaco): o novo entra logo abaixo deles
-proc toast_empilhados_altura() -> i32 {
-    var nome: [24]u16 = {}
-    let classe = swal_wide(SWAL_CLASSE_TOAST, nome[..])
-    var total: i32 = 0
-    var anterior: ?^win32.Hwnd = none
-    while true {
-        anterior = win32.FindWindowExW(none, anterior, classe, none)
-        if anterior == none {
-            break
+function toast_empilhados_altura(): i32 {
+    [24]u16 nome = {};
+    const classe = swal_wide(SWAL_CLASSE_TOAST, nome[..]);
+    i32 total = 0;
+    ?*win32.Hwnd anterior = none;
+    while (true) {
+        anterior = win32.FindWindowExW(none, anterior, classe, none);
+        if (anterior == none) {
+            break;
         }
-        var rc = win32.TagRect{left = 0, top = 0, right = 0, bottom = 0}
-        _ = win32.GetWindowRect(anterior, &rc)
-        total += ((rc.bottom as i32) - (rc.top as i32)) + TOAST_ESPACO
+        var rc = win32.TagRect{left: 0, top: 0, right: 0, bottom: 0};
+        _ = win32.GetWindowRect(anterior, &rc);
+        total += ((rc.bottom as i32) - (rc.top as i32)) + TOAST_ESPACO;
     }
-    return total
+    return total;
 }
 
 // Quantos toasts estao abertos agora (a classe ForjaSwalToast)
-pub proc toast_abertos() -> i32 {
-    var nome: [24]u16 = {}
-    let classe = swal_wide(SWAL_CLASSE_TOAST, nome[..])
-    var n: i32 = 0
-    var anterior: ?^win32.Hwnd = none
-    while true {
-        anterior = win32.FindWindowExW(none, anterior, classe, none)
-        if anterior == none {
-            return n
+pub function toast_abertos(): i32 {
+    [24]u16 nome = {};
+    const classe = swal_wide(SWAL_CLASSE_TOAST, nome[..]);
+    i32 n = 0;
+    ?*win32.Hwnd anterior = none;
+    while (true) {
+        anterior = win32.FindWindowExW(none, anterior, classe, none);
+        if (anterior == none) {
+            return n;
         }
-        n += 1
+        n += 1;
     }
 }
 
 // Canto de cima a direita da area de trabalho do monitor do pai (ou o principal), abaixo dos toasts abertos
-proc toast_posicao(pai: ?^win32.Hwnd, largura: i32, altura: i32) -> Retangulo {
-    let area = swal_area_do_pai(pai)
-    let x = area.x + area.largura - TOAST_MARGEM - largura
-    let y = area.y + TOAST_MARGEM + toast_empilhados_altura()
-    return Retangulo{x = x, y = y, largura = largura, altura = altura}
+function toast_posicao(?*win32.Hwnd pai, i32 largura, i32 altura): Retangulo {
+    const area = swal_area_do_pai(pai);
+    const x = area.x + area.largura - TOAST_MARGEM - largura;
+    const y = area.y + TOAST_MARGEM + toast_empilhados_altura();
+    return Retangulo{x: x, y: y, largura: largura, altura: altura};
 }
 
 // Cria a janela do toast com o render (ja pronto) e o mostra sem ativar; o tempo, se houver, fecha sozinho
-proc toast_abrir(render: CartaoRender, pos: Retangulo, tempo_ms: i32, dpi: i32) {
-    toast_registrar_classe()
-    var nome: [24]u16 = {}
-    let instancia = win32.GetModuleHandleW(none)
-    let estado = new(ToastEstado, alloc = heap)
-    estado.render = render
-    let janela = win32.CreateWindowExW(TOAST_ESTILO_EX as c_ulong, swal_wide(SWAL_CLASSE_TOAST, nome[..]), none, TOAST_ESTILO as c_ulong, pos.x, pos.y, pos.largura, pos.altura, none, none, instancia, none)
-    if janela == none {
-        desenho_liberar(render)
-        delete(estado)
-        return
+function toast_abrir(CartaoRender render, Retangulo pos, i32 tempo_ms, i32 dpi) {
+    toast_registrar_classe();
+    [24]u16 nome = {};
+    const instancia = win32.GetModuleHandleW(none);
+    const estado = new(ToastEstado, alloc: heap);
+    estado.render = render;
+    const janela = win32.CreateWindowExW(TOAST_ESTILO_EX as c_ulong, swal_wide(SWAL_CLASSE_TOAST, nome[..]), none, TOAST_ESTILO as c_ulong, pos.x, pos.y, pos.largura, pos.altura, none, none, instancia, none);
+    if (janela == none) {
+        desenho_liberar(render);
+        delete(estado);
+        return;
     }
-    estado.janela = janela
-    ajuda.guardar_dados_da_janela(janela, estado as rawptr)
-    let raio = desenho_escala(DESENHO_RAIO_TOAST, dpi) * 2
-    _ = toast_recorte(janela as rawptr, toast_regiao(0, 0, render.largura + 1, render.altura + 1, raio, raio), 1)
-    _ = win32.ShowWindow(janela, win32.SW_SHOWNOACTIVATE)
-    if tempo_ms > 0 {
-        _ = toast_timer(janela as rawptr, TOAST_ID_TEMPO, tempo_ms as u32, none)
+    estado.janela = janela;
+    ajuda.guardar_dados_da_janela(janela, estado as rawptr);
+    const raio = desenho_escala(DESENHO_RAIO_TOAST, dpi) * 2;
+    _ = toast_recorte(janela as rawptr, toast_regiao(0, 0, render.largura + 1, render.altura + 1, raio, raio), 1);
+    _ = win32.ShowWindow(janela, win32.SW_SHOWNOACTIVATE);
+    if (tempo_ms > 0) {
+        _ = toast_timer(janela as rawptr, TOAST_ID_TEMPO, tempo_ms as u32, none);
     }
 }
 
 // WndProc do toast: pinta o bitmap; nao ativa (MA_NOACTIVATE); clique ou tempo fecham; NCDESTROY solta o estado
-proc procedimento_toast(h: ?^win32.Hwnd, msg: u32, w: u64, l: i64) -> i64 {
-    let bruto = ajuda.dados_da_janela(h)
-    if swal_ponteiro_u64(bruto) == 0 {
-        return win32.DefWindowProcW(h, msg, w, l)
+function procedimento_toast(?*win32.Hwnd h, u32 msg, u64 w, i64 l): i64 {
+    const bruto = ajuda.dados_da_janela(h);
+    if (swal_ponteiro_u64(bruto) == 0) {
+        return win32.DefWindowProcW(h, msg, w, l);
     }
-    let estado = bruto as ^ToastEstado
-    if msg == (win32.WM_PAINT as u32) {
-        swal_pintar(h, estado.render)
-        return 0
+    const estado = bruto as *ToastEstado;
+    if (msg == (win32.WM_PAINT as u32)) {
+        swal_pintar(h, estado.render);
+        return 0;
     }
-    if msg == (win32.WM_ERASEBKGND as u32) {
-        return 1
+    if (msg == (win32.WM_ERASEBKGND as u32)) {
+        return 1;
     }
-    if msg == (win32.WM_MOUSEACTIVATE as u32) {
-        return TOAST_MA_NOACTIVATE
+    if (msg == (win32.WM_MOUSEACTIVATE as u32)) {
+        return TOAST_MA_NOACTIVATE;
     }
-    if msg == SWAL_WM_LBUTTONUP or msg == (win32.WM_TIMER as u32) {
-        _ = win32.DestroyWindow(h)
-        return 0
+    if (msg == SWAL_WM_LBUTTONUP || msg == (win32.WM_TIMER as u32)) {
+        _ = win32.DestroyWindow(h);
+        return 0;
     }
-    if msg == (win32.WM_NCDESTROY as u32) {
-        desenho_liberar(estado.render)
-        delete(estado)
+    if (msg == (win32.WM_NCDESTROY as u32)) {
+        desenho_liberar(estado.render);
+        delete(estado);
     }
-    return win32.DefWindowProcW(h, msg, w, l)
+    return win32.DefWindowProcW(h, msg, w, l);
 }
 
 // Mostra um toast (p): tipo, titulo e mensagem; tempo_ms > 0 fecha sozinho, 0 so com o clique. Nao bloqueia, nao devolve nada.
 // pai (HWND ou none) so escolhe o dpi e o monitor. Exige o laco de mensagens do app.
-pub proc toast(pai: rawptr, tipo: Tipo, titulo: str, mensagem: str, tempo_ms: i32) {
-    var cfg = cartao_padrao(tipo, titulo, mensagem)
-    cfg.total_botoes = 0
-    cfg.compacto = true
-    cfg.dpi = swal_dpi_do_pai(pai as ?^win32.Hwnd)
-    let token = gdip_iniciar()
-    let render = desenho_renderizar(cfg)
-    gdip_encerrar(token)
-    let pos = toast_posicao(pai as ?^win32.Hwnd, render.largura, render.altura)
-    toast_abrir(render, pos, tempo_ms, cfg.dpi)
+pub function toast(rawptr pai, Tipo tipo, str titulo, str mensagem, i32 tempo_ms) {
+    var cfg = cartao_padrao(tipo, titulo, mensagem);
+    cfg.total_botoes = 0;
+    cfg.compacto = true;
+    cfg.dpi = swal_dpi_do_pai(pai as ?*win32.Hwnd);
+    const token = gdip_iniciar();
+    const render = desenho_renderizar(cfg);
+    gdip_encerrar(token);
+    const pos = toast_posicao(pai as ?*win32.Hwnd, render.largura, render.altura);
+    toast_abrir(render, pos, tempo_ms, cfg.dpi);
 }

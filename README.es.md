@@ -40,14 +40,21 @@ Desde la 0.48.0, la línea de comandos está en inglés (`--help`, `spec --card`
 
 ## Sintaxis de un vistazo
 
-- Una instrucción por línea; los bloques usan siempre llaves; sin punto y coma; sin paréntesis alrededor de las condiciones de `if` / `while` / `for`.
-- `let` es inmutable, `var` es mutable, `const` requiere un tipo.
-- Los operadores lógicos son `and`, `or`, `not`. No existen `&&`, `||` ni `!`.
-- Los errores son valores: `T ! E` significa "un valor o un error". Usa `try` para propagar, `or_else` para un valor por defecto y `switch` para tratar ambos casos.
+Desde la 0.54.0 la sintaxis es v2.0 (Linguagem v2.0), el estándar: se parece a C y a PHP, pero no es ni lo uno ni lo otro. Los archivos sin la marca `/* forja v2 */` en la línea 1 son v2; la marca es opcional.
+
+- Las instrucciones terminan en `;`. Los bloques usan siempre llaves; `if`, `while`, `for` y `switch` llevan la condición entre paréntesis: `if (c) { }`.
+- Los tipos van primero: `int n = 1;`, `str s = "a";`. Los punteros son `*T`: `&x` toma la dirección y `*p` la lee.
+- `const` nunca cambia (a nivel superior necesita tipo); `var a = 1;` es mutable con tipo inferido; `i32 n = 0;` es mutable con tipo.
+- Los operadores lógicos son `&&`, `||`, `!`. Los de bits son `&`, `|`, `^`, `~`, `<<`, `>>`. No existen `and`, `or` ni `not`.
+- Los errores son valores: `T ! E` significa "un valor o un error". Usa `try` para propagar, `or_else` para un valor por defecto y `switch (var r = f())` para tratar ambos casos.
 - Los valores opcionales son `?T`; el valor vacío es `none`.
 - No hay conversiones implícitas: usa `as`.
-- La memoria es explícita: reserva con `alloc = heap`, libera con `delete`, normalmente a través de `defer`.
-- La nomenclatura la impone el compilador: tipos y unidades en `PascalCase`, constantes en `UPPER_CASE`, el resto en `snake_case`. Los comentarios son solo `//`.
+- La memoria es explícita: reserva con `alloc: heap`, libera con `delete`, normalmente a través de `defer`.
+- La nomenclatura la impone el compilador: tipos y unidades en `PascalCase`, constantes en `UPPER_CASE`, el resto en `snake_case`. Los comentarios son `//` o `/* */`.
+
+### Migración desde la sintaxis antigua
+
+La sintaxis antigua (v1, usada hasta la 0.53.0) tiene `proc`, `let`, `x: T`, `^T`, `for x in`, `and` / `or` / `not` y sin punto y coma; ya no es la predeterminada. Convierte un archivo o una carpeta entera con `forja migrate --syntax v2 <file|folder> --apply` (sin `--apply` solo muestra lo que cambiaría). Si el compilador informa "sintaxe antiga", ejecuta ese comando.
 
 ## Ejemplos
 
@@ -56,14 +63,14 @@ Cada ejemplo siguiente es un programa completo.
 ### Hola, valores por defecto y argumentos con nombre
 
 ```forja
-proc double(n: int, times: int = 2) -> int {
-    return n * times
+function double(int n, int times = 2): int {
+    return n * times;
 }
 
-proc main() {
-    print("Hello, Forja!")
-    print(double(21))
-    print(double(7, times = 3))
+function main() {
+    print("Hello, Forja!");
+    print(double(21));
+    print(double(7, times: 3));
 }
 ```
 
@@ -72,30 +79,32 @@ proc main() {
 ```forja
 enum SearchError { not_found }
 
-proc find(id: i32) -> i32 ! SearchError {
-    if id == 0 {
-        return SearchError.not_found
+function find(i32 id): i32 ! SearchError {
+    if (id == 0) {
+        return SearchError.not_found;
     }
-    return id * 10
+    return id * 10;
 }
 
 // "try" passes the error to the caller, which must return the same error type
-proc double_of_found(id: i32) -> i32 ! SearchError {
-    let value = try find(id)
-    return value * 2
+function double_of_found(i32 id): i32 ! SearchError {
+    const value = try find(id);
+    return value * 2;
 }
 
-proc main() {
+function main() {
     // "or_else" gives a default value only when there is an error
-    print(find(3) or_else -1)
-    print(find(0) or_else -1)
+    print(find(3) or_else -1);
+    print(find(0) or_else -1);
 
     // "switch" on a result must handle both the value and the error
-    switch r in double_of_found(4) {
+    switch (var r = double_of_found(4)) {
     case i32:
-        print(r)
+        print(r);
+        break;
     case SearchError:
-        print("not found")
+        print("not found");
+        break;
     }
 }
 ```
@@ -103,24 +112,24 @@ proc main() {
 ### Unidades de medida y rangos de valores
 
 ```forja
-unit Meters: f32
-unit Seconds: f32
-unit MetersPerSecond = Meters / Seconds
+unit f32 Meters;
+unit f32 Seconds;
+unit MetersPerSecond = Meters / Seconds;
 
 struct Target {
-    health: i32 in 0..=100 = 100
-    level: int in 1..<10 = 1
+    i32 health in 0..=100 = 100;
+    int level in 1..<10 = 1;
 }
 
-proc main() {
-    let distance: Meters = 10.0
-    let elapsed: Seconds = 2.0
-    let speed: MetersPerSecond = distance / elapsed
-    print(speed as int)
+function main() {
+    const Meters distance = 10.0;
+    const Seconds elapsed = 2.0;
+    const MetersPerSecond speed = distance / elapsed;
+    print(speed as int);
 
-    let target = Target{health = 55, level = 9}
-    print(target.health)
-    print(target.level)
+    const target = Target{health: 55, level: 9};
+    print(target.health);
+    print(target.level);
     // distance + elapsed is a compile error (mixed units)
     // a value outside 0..=100 stops a dev build with a runtime error
 }
@@ -129,28 +138,28 @@ proc main() {
 ### Bucles, `defer` y pruebas integradas
 
 ```forja
-proc sum_up_to(n: int) -> int {
-    var total = 0
-    for i in 1..=n {
-        total += i
+function sum_up_to(int n): int {
+    var total = 0;
+    for (var i = 1; i <= n; i++) {
+        total += i;
     }
-    return total
+    return total;
 }
 
-proc main() {
+function main() {
     // deferred calls run when the block ends, in reverse order
-    defer print("end")
-    defer print("almost done")
-    print(sum_up_to(10))
+    defer print("end");
+    defer print("almost done");
+    print(sum_up_to(10));
 }
 
 // run with: forja test file.fj
 test "sum from 1 to 10" {
-    expect(sum_up_to(10) == 55)
+    expect(sum_up_to(10) == 55);
 }
 
 test "sum of zero terms" {
-    expect(sum_up_to(0) == 0)
+    expect(sum_up_to(0) == 0);
 }
 ```
 
@@ -158,61 +167,61 @@ test "sum of zero terms" {
 
 ```forja
 foreign {
-    link "msvcrt"
-    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
-    proc c_free = "free"(p: rawptr)
+    link "msvcrt";
+    function c_calloc = "calloc"(u64 n, u64 size): ?*i32;
+    function c_free = "free"(rawptr p);
 }
 
 // the slice is borrowed: whoever allocated the memory releases it
-proc add_all(values: []i32) -> int {
-    var total: int = 0
-    for x in values {
-        total = total + x as int
+function add_all([]i32 values): int {
+    int total = 0;
+    foreach (values as x) {
+        total = total + x as int;
     }
-    return total
+    return total;
 }
 
-proc main() {
-    let n: i32 = 5
-    let p = c_calloc(5, size = 4)
-    var v = slice_from(p, len = n)
-    for i in 0..<len(v) {
-        v[i] = (i * i) as i32
+function main() {
+    const i32 n = 5;
+    const p = c_calloc(5, size: 4);
+    var v = slice_from(p, len: n);
+    for (var i = 0; i < len(v); i++) {
+        v[i] = (i * i) as i32;
     }
-    print(len(v))
-    print(add_all(v[..]))
-    c_free(p as rawptr)
+    print(len(v));
+    print(add_all(v[..]));
+    c_free(p as rawptr);
 }
 ```
 
 ### Contar palabras con un mapa
 
 ```forja
-proc count_words(words: []str, total: ^map[str]int) {
-    for w in words {
-        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+function count_words([]str words, *map[str]int total) {
+    foreach (words as w) {
+        insert(total, key: w, value: (get(*total, key: w) or_else 0) + 1);
     }
 }
 
-proc main() {
-    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
-    var total = make(map[str]int, alloc = heap)
-    defer delete(total)
-    count_words(words[..], &total)
-    let order: [3]str = {"sun", "moon", "sea"}
-    for name in order {
-        print(f"{name}={get(total, key = name) or_else 0}")
+function main() {
+    [6]str words = {"sun", "moon", "sun", "sea", "sun", "moon"};
+    var total = make(map[str]int, alloc: heap);
+    defer delete(total);
+    count_words(words[..], &total);
+    const [3]str order = {"sun", "moon", "sea"};
+    foreach (order as name) {
+        print(f"{name}={get(total, key: name) or_else 0}");
     }
 }
 
 // run with: forja test file.fj
 test "count_words adds repeated words" {
-    var words: [3]str = {"sun", "sea", "sun"}
-    var total = make(map[str]int, alloc = heap)
-    defer delete(total)
-    count_words(words[..], &total)
-    expect((get(total, key = "sun") or_else 0) == 2)
-    expect(get(total, key = "moon") == none)
+    [3]str words = {"sun", "sea", "sun"};
+    var total = make(map[str]int, alloc: heap);
+    defer delete(total);
+    count_words(words[..], &total);
+    expect((get(total, key: "sun") or_else 0) == 2);
+    expect(get(total, key: "moon") == none);
 }
 ```
 
@@ -221,17 +230,17 @@ test "count_words adds repeated words" {
 Una compilación sin `--release` conserva la información de depuración. El programa completo está en [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj):
 
 ```forja
-proc square(n: int) -> int {
-    let result = n * n
-    return result
+function square(int n): int {
+    const result = n * n;
+    return result;
 }
 
-proc main() {
-    var total = 0
-    for i in 1..=4 {
-        total += square(i)
+function main() {
+    var total = 0;
+    for (var i = 1; i <= 4; i++) {
+        total += square(i);
     }
-    print(total)
+    print(total);
 }
 ```
 
@@ -329,4 +338,4 @@ Las bibliotecas de terceros mantienen sus propias licencias: [`THIRD_PARTY_NOTIC
 
 ## Estado
 
-Compilador **0.50.2**, lenguaje **v1.14**. En Windows: `run`, `test`, `build`. Los objetivos ARM64/Android e iOS se probaron en emuladores, simuladores y CI, **no en dispositivos reales**. `forja.exe` no está firmado digitalmente: Windows puede avisar; verifica el SHA256. Icono: `forja build --icon app.ico` pone el icono en los `.exe` y `.dll` de Windows (clave `icon` en `forja.proj`).
+Compilador **0.54.0**, lenguaje **v2.0**. En Windows: `run`, `test`, `build`. Los objetivos ARM64/Android e iOS se probaron en emuladores, simuladores y CI, **no en dispositivos reales**. `forja.exe` no está firmado digitalmente: Windows puede avisar; verifica el SHA256. Icono: `forja build --icon app.ico` pone el icono en los `.exe` y `.dll` de Windows (clave `icon` en `forja.proj`).

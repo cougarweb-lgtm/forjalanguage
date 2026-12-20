@@ -1,0 +1,243 @@
+/* forja v2 */ // frontend/parser2_decl.fj - sintaxe v2 (F1): declaracoes de topo que mudam de forma; a arvore e a mesma do v1.
+// Versao: 0.1.0
+
+import "common";
+
+// unit f32 Nome;  |  unit Nome = A (* /) B;
+function analisar_unit2(*Parser p): bool {
+    const *Decl d = nova_decl(p, D_UNIDADE_BASE, token_atual(p).off);
+    p.cur += 1;
+    if (tipo_atual(p) == TK_IDENT && token_atual(p).sym == SYM_F32 && tipo_seguinte(p) == TK_IDENT) {
+        p.cur += 1;
+        return ler_nome_2(p, &d.nome, &d.pos, "nome da unidade") && esperar_fim_de_comando(p);
+    }
+    if (!ler_nome_2(p, &d.nome, &d.pos, "'f32' ou nome da unidade")) {
+        return false;
+    }
+    if (!esperar(p, TK_ASSIGN, "'='")) {
+        return false;
+    }
+    d.tipo_no = D_UNIDADE_DERIV as u8;
+    if (!ler_nome_2(p, &d.nome_a, &d.pos_a, "nome de unidade")) {
+        return false;
+    }
+    if (tipo_atual(p) != TK_STAR && tipo_atual(p) != TK_SLASH) {
+        return erro_sintaxe(p, "'*' ou '/'");
+    }
+    d.op = OP_DIV as u8;
+    if (tipo_atual(p) == TK_STAR) {
+        d.op = OP_MUL as u8;
+    }
+    p.cur += 1;
+    return ler_nome_2(p, &d.nome_b, &d.pos_b, "nome de unidade") && esperar_fim_de_comando(p);
+}
+
+// const T NOME = expr;
+function analisar_const2(*Parser p): bool {
+    const *Decl d = nova_decl(p, D_CONST, token_atual(p).off);
+    p.cur += 1;
+    if ((!analisar_tipo_ref(p, &d.tipo)) || (!ler_nome_2(p, &d.nome, &d.pos, "nome da constante"))) {
+        return false;
+    }
+    if (!esperar(p, TK_ASSIGN, "'='")) {
+        return false;
+    }
+    d.init = analisar_expr(p);
+    return (d.init != none) && esperar_fim_de_comando(p);
+}
+
+// T nome [in faixa] [= expr];
+function analisar_campo2(*Parser p, *Campo f): bool {
+    if ((!analisar_tipo_ref(p, &f.tipo)) || (!ler_nome_2(p, &f.nome, &f.pos, "nome do campo"))) {
+        return false;
+    }
+    if (tipo_atual(p) == KW_IN && (!analisar_faixa_do_campo(p, f))) {
+        return false;
+    }
+    if (tipo_atual(p) == TK_ASSIGN) {
+        p.cur += 1;
+        f.padrao = analisar_expr(p);
+        if (f.padrao == none) {
+            return false;
+        }
+    }
+    return esperar_fim_de_comando(p);
+}
+
+function analisar_struct2(*Parser p): bool {
+    const *Decl d = nova_decl(p, D_STRUCT, token_atual(p).off);
+    const base = len(p.pilha_campos) as u64;
+    p.cur += 1;
+    if ((!ler_nome_2(p, &d.nome, &d.pos, "nome da struct")) || (!esperar_abre_bloco(p))) {
+        return false;
+    }
+    while (tipo_atual(p) != TK_RBRACE) {
+        var f = Campo{};
+        if (!analisar_campo2(p, &f)) {
+            return false;
+        }
+        append(&p.pilha_campos, item: f);
+    }
+    d.ncampos = (len(p.pilha_campos) as u64 - base) as u32;
+    d.campos = copiar_lista_campo(p, base);
+    d.pos_fim = token_atual(p).off;
+    p.cur += 1;
+    return true;
+}
+
+// T nome [= expr]
+function analisar_param2(*Parser p, *Param par): bool {
+    if ((!analisar_tipo_ref(p, &par.tipo)) || (!ler_nome_2(p, &par.nome, &par.pos, "nome do parametro"))) {
+        return false;
+    }
+    if (tipo_atual(p) == TK_ASSIGN) {
+        p.cur += 1;
+        par.padrao = analisar_expr(p);
+        if (par.padrao == none) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function analisar_params2(*Parser p, *Decl d): bool {
+    const base = len(p.pilha_params) as u64;
+    while (tipo_atual(p) != TK_RPAREN) {
+        var par = Param{};
+        if (d.externo && tipo_atual(p) == TK_DOTDOT) {
+            return common.diag_relatar(p.diag as *common.Diag, common.E0904, token_atual(p).off, "funcao foreign variadica ('...') nao atravessa a fronteira C: declare uma funcao C de parametros fixos");
+        }
+        if (!analisar_param2(p, &par)) {
+            return false;
+        }
+        append(&p.pilha_params, item: par);
+        if (tipo_atual(p) != TK_COMMA) {
+            break;
+        }
+        p.cur += 1;
+    }
+    d.nparams = (len(p.pilha_params) as u64 - base) as u32;
+    d.params = copiar_lista_param(p, base);
+    return esperar(p, TK_RPAREN, "')'");
+}
+
+// (T nome, T nome, ...) [! E]
+function analisar_retorno_multiplo2(*Parser p, *Decl d): bool {
+    const r = &d.retorno;
+    const base = len(p.pilha_params) as u64;
+    d.tem_retorno = true;
+    r.forma = TR_TUPLA as u8;
+    r.alvo = none;
+    r.nome = -1;
+    r.erro = -1;
+    r.pos = token_atual(p).off;
+    p.cur += 1;
+    while (true) {
+        var el = Param{};
+        if ((!analisar_tipo_ref(p, &el.tipo)) || (!ler_nome_2(p, &el.nome, &el.pos, "nome do elemento do retorno"))) {
+            return false;
+        }
+        append(&p.pilha_params, item: el);
+        if (tipo_atual(p) != TK_COMMA) {
+            break;
+        }
+        p.cur += 1;
+    }
+    d.nretornos = (len(p.pilha_params) as u64 - base) as u32;
+    d.retornos = copiar_lista_param(p, base);
+    if (!esperar(p, TK_RPAREN, "')'")) {
+        return false;
+    }
+    if (tipo_atual(p) != TK_BANG) {
+        return true;
+    }
+    r.pos_tamanho = token_atual(p).off;
+    p.cur += 1;
+    u32 pos_erro = 0;
+    return ler_nome_2(p, &r.erro, &pos_erro, "nome do tipo de erro");
+}
+
+// depois de ':' vem "T", "T ! E", "! E" ou "(T nome, ...) [! E]"
+function analisar_retorno2(*Parser p, *Decl d): bool {
+    if (tipo_atual(p) != TK_COLON) {
+        return true;
+    }
+    p.cur += 1;
+    if (tipo_atual(p) == TK_LPAREN) {
+        return analisar_retorno_multiplo2(p, d);
+    }
+    if (nome_e(p, p.cur, "void")) {
+        _ = relatar_v2(p, token_atual(p).off, "forma de C/PHP: 'void' nao existe na v2; funcao sem retorno nao leva ': tipo'", "Tire o ': void': function f() { ... }.");
+        return false;
+    }
+    return analisar_retorno(p, d);
+}
+
+function analisar_proc2(*Parser p): bool {
+    const *Decl d = nova_decl(p, D_PROC, token_atual(p).off);
+    p.cur += 1;
+    p.nniveis = 0;
+    if (!ler_nome_2(p, &d.nome, &d.pos, "nome da funcao")) {
+        return false;
+    }
+    if ((!esperar(p, TK_LPAREN, "'('")) || (!analisar_params2(p, d))) {
+        return false;
+    }
+    if (!analisar_retorno2(p, d)) {
+        return false;
+    }
+    return analisar_corpo_com_chaves(p, &d.corpo, &d.pos_fim);
+}
+
+// function nome[ = "simbolo"](params)[: T] [posse];
+function analisar_funcao_externa2(*Parser p): bool {
+    const *Decl d = nova_decl(p, D_PROC, token_atual(p).off);
+    d.externo = true;
+    p.cur += 1;
+    if ((!ler_nome_2(p, &d.nome, &d.pos, "nome da funcao")) || (!ler_alias_do_simbolo(p, d))) {
+        return false;
+    }
+    if ((!esperar(p, TK_LPAREN, "'('")) || (!analisar_params2(p, d))) {
+        return false;
+    }
+    if (!analisar_retorno2(p, d)) {
+        return false;
+    }
+    if (!ler_clausula_de_posse(p, d)) {
+        return false;
+    }
+    if (tipo_atual(p) == TK_LBRACE) {
+        return common.diag_relatar(p.diag as *common.Diag, common.E0101, token_atual(p).off, "funcao de foreign nao tem corpo: o corpo esta na biblioteca C");
+    }
+    d.pos_fim = token_atual(p).off;
+    return esperar_fim_de_comando(p);
+}
+
+function analisar_item_de_foreign2(*Parser p): bool {
+    if (tipo_atual(p) == KW_PROC) {
+        return analisar_funcao_externa2(p);
+    }
+    return analisar_item_de_foreign(p); // link, opaque, header e o erro de item desconhecido
+}
+
+function analisar_foreign2(*Parser p): bool {
+    p.cur += 1;
+    if (tipo_atual(p) == TK_TEXTO) {
+        return common.diag_relatar(p.diag as *common.Diag, common.E0101, token_atual(p).off, "foreign nao leva nome: cada biblioteca e uma linha 'link \"nome\";' dentro do bloco");
+    }
+    if (!esperar_abre_bloco(p)) {
+        return false;
+    }
+    u32 itens = 0;
+    while (tipo_atual(p) != TK_RBRACE) {
+        if (!analisar_item_de_foreign2(p)) {
+            return false;
+        }
+        itens += 1;
+    }
+    if (itens == 0) {
+        return common.diag_relatar(p.diag as *common.Diag, common.E0101, token_atual(p).off, "bloco foreign vazio: declare 'link \"biblioteca\";' ou 'function nome(...);'");
+    }
+    p.cur += 1;
+    return true;
+}

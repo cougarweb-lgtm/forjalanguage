@@ -49,7 +49,7 @@ PastaAqui = Path(__file__).resolve().parent
 ForjaPadrao = PastaAqui.parent.parent / "compiler" / "forja.exe"
 TimeoutSegundos = 300
 LigarOficial = PastaAqui.parent.parent / "tools" / "forja_ligar" / "forja_ligar.py"
-# O forja.exe embute o forja_ligar.py de quando foi construido; ate o proximo construir.bat o embutido pode ser mais velho que o arquivo oficial.
+# O forja.exe embute o forja_ligar.py de quando foi construido; ate reconstruir o forja.exe (semente) o embutido pode ser mais velho que o arquivo oficial.
 # Testar o arquivo oficial (o que o proximo .incbin embute) evita falso vermelho; FORJA_LIGAR_SCRIPT ja definido pelo chamador vence.
 os.environ.setdefault("FORJA_LIGAR_SCRIPT", str(LigarOficial))
 BackendEscolhido = "x64"  # so "x64" desde a 0.21.0 (backend C aposentado): preenchido por Principal (--backend); ComandoRun le
@@ -476,7 +476,7 @@ def CasoArrayParametro(Forja, Contexto):
     if (Trabalho / "array_param.fj").read_bytes() != (Mods / "array_param.esperado.fj").read_bytes():
         Problemas.append("array_param.fj difere de mods\\array_param.esperado.fj")
     Stub = Trabalho / "stub_array_param.fj"
-    Stub.write_text('import "array_param"\n\nproc main() {\n}\n', encoding="utf-8", newline="\n")
+    Stub.write_text('import "array_param";\n\nfunction main() {\n}\n', encoding="utf-8", newline="\n")
     Check = Rodar([str(Forja), "check", str(Stub)])
     Codigos = [D.get("codigo") for D in JsonsDoStderr(Check.stdout + "\n" + Check.stderr)]
     Erros = [C for C in Codigos if C and C.startswith("E") and C != "E1005"]
@@ -498,7 +498,7 @@ def CasoClong(Forja, Contexto):
     if "static_assert(size_of(ClongDado)" in (Trabalho / "clong.fj").read_text(encoding="utf-8"):
         Problemas.append("ClongDado (com c_ulong) ganhou static_assert: 0.7.1 proibe (o tamanho segue o alvo)")
     Stub = Trabalho / "stub_clong.fj"
-    Stub.write_text('import "clong"\n\nproc main() {\n}\n', encoding="utf-8", newline="\n")
+    Stub.write_text('import "clong";\n\nfunction main() {\n}\n', encoding="utf-8", newline="\n")
     Check = Rodar([str(Forja), "check", str(Stub)])
     Codigos = [D.get("codigo") for D in JsonsDoStderr(Check.stdout + "\n" + Check.stderr)]
     Erros = [C for C in Codigos if C and C.startswith("E") and C != "E1005"]
@@ -523,7 +523,7 @@ def CasoPropor(Forja, Contexto):
     if Rodada.returncode != 0 or "proposto" in Texto or " creates" in Texto or " destroys" in Texto:
         Problemas.append("sem --propor a saida ganhou clausula ou comentario")
     Stub = Trabalho / "stub_propor.fj"
-    Stub.write_text('import "propor"\n\nproc main() {\n}\n', encoding="utf-8", newline="\n")
+    Stub.write_text('import "propor";\n\nfunction main() {\n}\n', encoding="utf-8", newline="\n")
     Check = Rodar([str(Forja), "check", str(Stub)])
     Codigos = [D.get("codigo") for D in JsonsDoStderr(Check.stdout + "\n" + Check.stderr)]
     Erros = [C for C in Codigos if C and C.startswith("E") and C != "E1005"]
@@ -618,7 +618,7 @@ def Principal():
     BackendEscolhido = Argumentos.backend
     Forja = Argumentos.forja.resolve()
     if not Forja.exists():
-        print(f"forja.exe nao encontrado em {Forja}; rode construir.bat", file=sys.stderr)
+        print(f"forja.exe nao encontrado em {Forja}; veja semente\\LEIAME.txt", file=sys.stderr)
         return 2
     return 0 if Verificar(Forja, Argumentos.manter) else 1
 

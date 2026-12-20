@@ -8,7 +8,7 @@
 Uso: python -I md5_paridade.py --forja <abs forja.exe> [--saida <pasta de trabalho>] [--congelar | --contra-congelado]
 --congelar (0.21.0 P3): grava o lado C (onde C == x64) em rapido\\oraculo_congelado_g1_cli.json; o C roda pelo gaveta\\g1\\forja_g1.exe, o x64 pelo --forja.
 --contra-congelado: roda so o x64 e compara com o lado C congelado (sem gcc, sem forja_g1); chave ausente = FALHA.
-Versao: 1.2.5 (b03). Changelog: 1.2.5 - 0.49.0 F9a: as 26 fixtures err_* de F1-F8 (sintaxe e mensagem novas, Linguagem v1.14) entram em POSTERIORES_AO_CONGELAMENTO, pelo mesmo mecanismo das anteriores (lista literal com motivo por entrada); o congelado 0.23.0 nao as tem e nao se edita. 1.2.4 - L4a: err_E0907_const_proc_assinatura entra em POSTERIORES_AO_CONGELAMENTO. 1.2.3 - L4b: err_E1007_load_absoluto entra em POSTERIORES_AO_CONGELAMENTO. 1.2.2 - G3 L1a: as 11 err_*_g3_* (modulo de pasta) entram em POSTERIORES_AO_CONGELAMENTO. 1.2.1 - 0.21.2 R10c: lista POSTERIORES_AO_CONGELAMENTO tira da varredura as err_*.fj criadas depois do congelamento do lado C (sem chave no oraculo selado). 1.2.0 -0.21.0 F4 passo 3: o caso (3) sai do lado C (o backend C foi aposentado): compara o x64 com esperados\\md5_x64_<fixture>.json (congelado so x64). Os casos (1), (2) e (4) seguem no oraculo congelado (--contra-congelado) sem mudanca.
+Versao: 1.2.7 (b03). Changelog: 1.2.7 - F6: err_bom_posicao.fj entra em POSTERIORES_AO_CONGELAMENTO (sem chave no oraculo C). 1.2.6 - F6 (sintaxe v2 padrao): fixture com a marca `/* forja v2 */` sai da comparacao com o congelado C (FontesDeParidade e o pedido `--backend c` de ConferirImportInexistente; so o lado x64 cobre); gabaritos md5_x64_{link,simbolo,alias}_inexistente.json so nos campos trecho/explicacao/forma_certa. 1.2.5 - 0.49.0 F9a: as 26 fixtures err_* de F1-F8 (sintaxe e mensagem novas, Linguagem v1.14) entram em POSTERIORES_AO_CONGELAMENTO, pelo mesmo mecanismo das anteriores (lista literal com motivo por entrada); o congelado 0.23.0 nao as tem e nao se edita. 1.2.4 - L4a: err_E0907_const_proc_assinatura entra em POSTERIORES_AO_CONGELAMENTO. 1.2.3 - L4b: err_E1007_load_absoluto entra em POSTERIORES_AO_CONGELAMENTO. 1.2.2 - G3 L1a: as 11 err_*_g3_* (modulo de pasta) entram em POSTERIORES_AO_CONGELAMENTO. 1.2.1 - 0.21.2 R10c: lista POSTERIORES_AO_CONGELAMENTO tira da varredura as err_*.fj criadas depois do congelamento do lado C (sem chave no oraculo selado). 1.2.0 -0.21.0 F4 passo 3: o caso (3) sai do lado C (o backend C foi aposentado): compara o x64 com esperados\\md5_x64_<fixture>.json (congelado so x64). Os casos (1), (2) e (4) seguem no oraculo congelado (--contra-congelado) sem mudanca.
            1.1.1 - procurei_em (pastas de busca, depende do PATH) sai da comparacao C x x64; a presenca continua exigida. 1.1.0 - 0.21.0 P3: --congelar e --contra-congelado (classe cli); o item 5 (ld) so tem lado C, o x64 da X0105.
            1.0.0 - b03: primeira versao. Saida: uma linha por falha e, no fim, 'M-D5: N casos, K falhas'."""
 import argparse
@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "nativo" / "rapido"))
 import oraculo_congelado as Oraculo  # noqa: E402
 
-TESTES = Path(r"C:\Users\USUARIO\Documents\TEMPO\DESENVOLVIMENTO\FORJA\language\tests")
+TESTES = Path(r"C:\DESENVOLVIMENTO\FORJA\language\tests")
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 PASTA_ESPERADOS = Path(__file__).resolve().parents[1] / "esperados"  # tests\cli\esperados: o x64 congelado do caso (3)
 CAMPOS_DO_X64 = ("alvo", "etapa")
@@ -211,6 +211,8 @@ def ConferirImportInexistente(Forja, Saida):
     Falhas = []
     Pedidos = [["check"], ["check", "--resumo"], ["build", "--backend", "c", "-o", str(Saida / "i.exe")], ["build", "--backend", "x64", "-o", str(Saida / "i2.exe")],
                ["build", "--resumo", "--backend", "c", "-o", str(Saida / "i3.exe")]]
+    if SintaxeV2(FIXTURES / "import_inexistente.fj"):  # fixture v2 (F6): o congelado C 0.23.0 nao tem a chave; so o lado x64 cobre
+        Pedidos = [P for P in Pedidos if "c" not in P]
     for P in Pedidos:
         Args = [P[0]] + P[1:] + ["import_inexistente.fj"] if P[0] == "check" else P + ["import_inexistente.fj"]
         Rc, Out, Err = RodarPedido(Forja, Args, FIXTURES)
@@ -245,7 +247,15 @@ def ConferirLigacaoRecusadaPeloLd(Forja, Saida):
 # Fixtures criadas DEPOIS do congelamento do lado C (0.21.0): o backend C nao existe mais para gerar a chave delas
 # no oraculo selado, e a cobertura delas e do verificar_semantica. Lista literal: cada entrada nova pede motivo.
 POSTERIORES_AO_CONGELAMENTO = {
-    "err_E0202_r0_largura_inteiro.fj",  # 0.21.2 R0: E0202 de largura de inteiro diferente no mesmo simbolo C
+    "err_E0202_r0_largura_inteiro.fj",
+    # IA2 0.50.3 (diagnosticos E0110/E0101/E0503/E0110 de free, cstring, fmt.println): fixtures posteriores ao congelamento do lado C
+    "err_E0110_ponteiro_c.fj", "err_E0110_fatia_dois_pontos.fj", "err_E0110_fatia_dois_pontos_seguidos.fj",
+    "err_E0110_generico.fj", "err_E0110_match.fj", "err_E0110_seta_campo.fj", "err_E0110_bang_colado.fj",
+    "err_E0110_case_resultado.fj", "err_E0110_membro_sem_enum.fj", "err_E0110_proc_anonimo.fj",
+    "err_E0110_metodo_proc.fj", "err_E0110_tupla.fj", "err_E0110_tupla_campo_numerico.fj",
+    "err_E0110_virgula_no_campo.fj", "err_E0101_tipo_proc_sem_nome.fj",
+    "err_E0503_new_sem_alloc.fj", "err_E0110_free_c.fj", "err_E0110_cstring.fj", "err_E0110_fmt_println.fj",
+    "err_tupla_em_expressao.fj",  # IA2 0.50.3: tupla em expressao passou de E0101 para E0110 (lado C congelado nao muda)  # 0.21.2 R0: E0202 de largura de inteiro diferente no mesmo simbolo C
     # G3 L1a (Linguagem v1.13, modulo de pasta): fixtures posteriores ao congelamento do lado C; a cobertura delas e do verificar_semantica
     "err_E0101_g3_erro_no_2o_arquivo.fj",
     "err_E0201_g3_import_nao_compartilhado.fj",
@@ -265,6 +275,7 @@ POSTERIORES_AO_CONGELAMENTO = {
     "err_E0202_alias_i32_x_i64.fj",  # 0.45.0: idem (retorno i32 x 64 bits)
     "err_E0202_alias_f32_x_inteiro.fj",  # 0.45.0: idem (f32 x inteiro)
     "err_E0101_var_global.fj",  # 0.45.0: var global com a mensagem nova; fixture posterior ao congelamento do lado C
+    "err_bom_posicao.fj",  # F6: fixture com BOM (posicao do diagnostico); posterior ao congelamento do lado C, sem chave no oraculo
     # 0.49.0 (F1-F8, Linguagem v1.14): fixtures de sintaxe nova ou de mensagem nova; o C congelado 0.23.0 nao conhece a forma e nao se edita
     "err_E0110_do_while.fj",  # F1: do-while e forma de outra linguagem (E0110 com a forma da Forja)
     "err_E0110_goto.fj",  # F1: goto e forma de outra linguagem (E0110)
@@ -292,13 +303,21 @@ POSTERIORES_AO_CONGELAMENTO = {
     "err_E0420_inteiro_fora_do_enum.fj",  # F7: n as Enum com constante fora (E0420)
     "err_E0607_case_lista_incompleta.fj",  # F6: lista de case que nao cobre o enum (E0607)
     "err_E0608_case_lista_em_union.fj",  # F6: lista de case em union (E0608)
+    # texto sem f com {nome} de local (E0110 com IDI_TEXTO_SEM_F): fixtures posteriores ao congelamento do lado C
+    "err_E0110_texto_sem_f_print.fj", "err_E0110_texto_sem_f_eprint.fj",
 }
+
+
+def SintaxeV2(Fonte):
+    """Fixture na sintaxe nova (marca no byte 0): o C congelado 0.23.0 nao a le, a cobertura e do verificar_semantica."""
+    with open(Fonte, "rb") as Arquivo:
+        return Arquivo.read(14).startswith(b"/* forja v2 */")
 
 
 def FontesDeParidade():
     Fontes = sorted(P for P in TESTES.rglob("err_*.fj")
-                    if "__pycache__" not in str(P) and P.name not in POSTERIORES_AO_CONGELAMENTO)
-    return Fontes + sorted(FIXTURES.glob("*.fj"))
+                    if "__pycache__" not in str(P) and P.name not in POSTERIORES_AO_CONGELAMENTO and not SintaxeV2(P))
+    return Fontes + sorted(F for F in FIXTURES.glob("*.fj") if not SintaxeV2(F))
 
 
 def Principal():

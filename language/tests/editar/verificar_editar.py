@@ -69,22 +69,22 @@ TROCAR_NO = [
     ("geo/forma:area_aprox/corpo[4]/valor", "extra + f.peso * base"),
     ("util/conta:dobro/corpo[0]/valor", "n + n"),
     ("main:main/corpo[12]/valor", "vet.ESCALA * 2"),
-    ("geo/forma:area_aprox/corpo[1]", "if f.tipo == Tipo.quadrado {\n        base = 2 + 2\n    }"),
+    ("geo/forma:area_aprox/corpo[1]", "if (f.tipo == Tipo.quadrado) {\n        base = 2 + 2;\n    }"),
 ]
 
 TROCAR_CORPO = [
-    ("util/conta:dobro", "    return n + n"),
-    ("geo/vetor:comprimento_quadrado", "    let xx = v.ex * v.ex\n    let yy = v.ey * v.ey\n    return xx + yy"),
-    ("main:nota_da_faixa", "    var nota: i32 = 1\n    if f == Faixa.media {\n        nota = 2\n    }\n    if f == Faixa.alta {\n        nota = 3\n    }\n    return nota"),
-    ("main:test:acumular", "    expect(ct.acumular(1, passo = 1, vezes = 3) == 4)"),
-    ("geo/forma:area_aprox", "    var base: i32 = 1\n    if f.tipo == Tipo.quadrado {\n        base = 4\n    }\n    if f.tipo == Tipo.circulo {\n        base = 3\n    }\n    return base * f.peso + f.centro.ex as i32"),
+    ("util/conta:dobro", "    return n + n;"),
+    ("geo/vetor:comprimento_quadrado", "    const xx = v.ex * v.ex;\n    const yy = v.ey * v.ey;\n    return xx + yy;"),
+    ("main:nota_da_faixa", "    i32 nota = 1;\n    if (f == Faixa.media) {\n        nota = 2;\n    }\n    if (f == Faixa.alta) {\n        nota = 3;\n    }\n    return nota;"),
+    ("main:test:acumular", "    expect(ct.acumular(1, passo: 1, vezes: 3) == 4);"),
+    ("geo/forma:area_aprox", "    i32 base = 1;\n    if (f.tipo == Tipo.quadrado) {\n        base = 4;\n    }\n    if (f.tipo == Tipo.circulo) {\n        base = 3;\n    }\n    return base * f.peso + f.centro.ex as i32;"),
 ]
 
 # M-E2: (rotulo, operacao, codigo do check esperado ou None quando a operacao e recusada antes do check)
 RECUSADAS = [
     ("colisao de nome", {"op": "renomear", "id": "atualizar", "novo": "faixa_de"}, "E0202"),
     ("tipo trocado que quebra", {"op": "trocar_no", "id": "main:atualizar/corpo[0]/valor", "texto": "p.pontos + \"x\""}, "E0307"),
-    ("corpo com nome inexistente", {"op": "trocar_corpo", "id": "util/conta:dobro", "texto": "    return nao_existe(n)"}, "E0201"),
+    ("corpo com nome inexistente", {"op": "trocar_corpo", "id": "util/conta:dobro", "texto": "    return nao_existe(n);"}, "E0201"),
     ("sintaxe quebrada no no", {"op": "trocar_no", "id": "util/conta:dobro/corpo[0]/valor", "texto": "n *"}, None),
     ("nome-palavra-chave", {"op": "renomear", "id": "dobro", "novo": "proc"}, None),
     ("renomear coloca um nome que ja existe no escopo", {"op": "renomear", "id": "acumular.passo", "novo": "vezes"}, None),

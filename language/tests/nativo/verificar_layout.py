@@ -239,7 +239,7 @@ def Main():
     Parser.add_argument("--contra-congelado", action="store_true", help="mantido por compatibilidade: mesmo caminho do padrao")
     Parser.parse_args()
     if not Forja.exists():
-        print(f"forja.exe nao achado em {Forja}; rode construir.bat antes")
+        print(f"forja.exe nao achado em {Forja}; veja semente\\LEIAME.txt antes")
         return 1
     Pasta = Path(tempfile.mkdtemp(prefix="forja_layout_"))
     try:

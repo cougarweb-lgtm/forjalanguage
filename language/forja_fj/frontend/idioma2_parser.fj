@@ -1,0 +1,409 @@
+/* forja v2 */ // frontend/idioma2_parser.fj - F6/P3: formas de C, PHP e outras linguagens num fonte v2.
+// Versao: 1.0.0
+// Changelog: 1.0.0 - F6/P3: os detectores da v2 (um E0110 com a forma certa, sem correcao automatica). So rodam no caminho de erro (erro_sintaxe).
+// Onde a forma ocupa um bloco, o detector leva p.cur ate o fim dele: a recuperacao do comando pula o bloco inteiro e nao gera erro em cascata.
+
+import "common";
+
+// E0110 com a forma certa. A causa nao pode repetir o trecho_da_causa de um idioma nem de uma regra de correcao do v1.
+function relatar_v2(*Parser p, u32 off, str causa, str forma): bool {
+    const d = p.diag as *common.Diag;
+    _ = common.diag_relatar(d, common.E0110, off, causa);
+    const linha = common.fonte_localizar_no_arquivo(p.fonte, off).linha;
+    const explicacao = format(f"A linha {linha} usa uma forma de outra linguagem, que a sintaxe v2 da Forja nao aceita.", alloc: frame);
+    common.diag_forma(d, explicacao, forma);
+    return true;
+}
+
+function tipo_do_token_v2(*Parser p, u32 k): i32 {
+    return p.toks[k].tipo as i32;
+}
+
+// o token k e o nome dado (byte a byte)
+function nome_e(*Parser p, u32 k, str nome): bool {
+    const t = &p.toks[k];
+    if ((t.tipo as i32) != TK_IDENT || (t.len_c as int) != len(nome)) {
+        return false;
+    }
+    const f = p.fonte as *common.Fonte;
+    const ini = t.off as int;
+    return common.c2f_memcmp(f.texto[ini..<(ini + len(nome))], as_bytes(nome)) == 0;
+}
+
+function nome_em(*Parser p, u32 k, []str nomes): bool {
+    for (var i = 0; i < len(nomes); i++) {
+        if (nome_e(p, k, nomes[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 1o token do comando em que cur esta (depois do ';', '{' ou '}' anterior)
+function inicio_do_comando_v2(*Parser p): u32 {
+    u32 k = p.cur;
+    while (k > 0) {
+        const t = tipo_do_token_v2(p, k - 1);
+        if (t == TK_SEMI || t == TK_LBRACE || t == TK_RBRACE) {
+            return k;
+        }
+        k -= 1;
+    }
+    return 0;
+}
+
+// leva p.cur ao ultimo token do bloco aberto em cur ('{', '(' ou '['); devolve o indice seguinte
+function pular_bloco_v2(*Parser p, u32 abre): u32 {
+    const k = depois_do_fechamento(p, abre);
+    if (k == SEM_FIM) {
+        return SEM_FIM;
+    }
+    p.cur = k - 1;
+    return k;
+}
+
+// do { } while (c);  e  match x { }
+function detectar_bloco_alheio_v2(*Parser p, u32 ini): bool {
+    if (tipo_atual(p) != TK_LBRACE) {
+        return false;
+    }
+    const off = p.toks[ini].off;
+    if (nome_e(p, ini, "do")) {
+        var k = pular_bloco_v2(p, p.cur);
+        if (k != SEM_FIM) {
+            while (tipo_do_token_v2(p, k) != TK_EOF && tipo_do_token_v2(p, k) != TK_SEMI) {
+                k += 1;
+            }
+            p.cur = k;
+        }
+        return relatar_v2(p, off, "forma de C: 'do { } while (c);' nao existe na v2; a condicao vem antes do corpo: while (c) { }", "Escreva while (c) { ... }; para testar depois do corpo use while (true) { ... if (c) { break; } }.");
+    }
+    if (nome_e(p, ini, "match")) {
+        _ = pular_bloco_v2(p, p.cur);
+        return relatar_v2(p, off, "forma de Rust: 'match' nao existe na v2; use switch (x) { case A: break; }", "Escreva switch (x) { case Enum.membro: ... break; default: break; } (ou switch (var r = f()) para um resultado).");
+    }
+    return false;
+}
+
+// elif / elsif / elseif depois do '}' de um if
+function detectar_elif_v2(*Parser p, u32 ini): bool {
+    [3]str palavras = {"elif", "elsif", "elseif"};
+    if (tipo_atual(p) != TK_LBRACE || !nome_em(p, ini, palavras[..])) {
+        return false;
+    }
+    const off = p.toks[ini].off;
+    var k = pular_bloco_v2(p, p.cur);
+    while (k != SEM_FIM && (tipo_do_token_v2(p, k) == KW_ELSE || nome_em(p, k, palavras[..]))) {
+        while (tipo_do_token_v2(p, k) != TK_EOF && tipo_do_token_v2(p, k) != TK_LBRACE) {
+            k += 1;
+        }
+        if (tipo_do_token_v2(p, k) == TK_EOF) {
+            break;
+        }
+        k = pular_bloco_v2(p, k);
+    }
+    return relatar_v2(p, off, "forma de PHP/Python: 'elif'/'elseif' nao existe na v2; sao duas palavras: else if", "Escreva } else if (c) { no lugar de elif/elseif.");
+}
+
+// declaracao de topo de outra linguagem: #include, <?php, class, fn/def, funcao de C
+function detectar_topo_v2(*Parser p, str esperado): bool {
+    if (!common.c2f_prefixo_igual(esperado, "declaracao", 10)) {
+        return false;
+    }
+    const off = token_atual(p).off;
+    const t = tipo_atual(p);
+    if (t == TK_HASH) {
+        if (nome_e(p, p.cur + 1, "include")) {
+            return relatar_v2(p, off, "forma de C: '#include' nao existe na v2; use import", "Troque o #include por import \"std:nome\"; (print nao pede import).");
+        }
+        if (nome_e(p, p.cur + 1, "define")) {
+            return relatar_v2(p, off, "forma de C: '#define' nao existe na v2; constante e const", "Escreva const int N = 1; no nivel do arquivo.");
+        }
+        return relatar_v2(p, off, "forma de PHP/Python: '#' nao abre comentario na v2", "Escreva // no comentario de linha (ou /* */).");
+    }
+    if (t == TK_LT && tipo_do_token_v2(p, p.cur + 1) == TK_INTERROGA) {
+        return relatar_v2(p, off, "forma de PHP: '<?php' nao existe na Forja", "Tire o <?php: o arquivo comeca direto com as declaracoes.");
+    }
+    [1]str classe = {"class"};
+    if (nome_em(p, p.cur, classe[..])) {
+        return relatar_v2(p, off, "forma de outra linguagem: 'class' nao existe na v2; use struct e funcoes", "Escreva struct Nome { int x; } e function f(*Nome n) { } no nivel do arquivo.");
+    }
+    [4]str funcoes = {"fn", "func", "def", "fun"};
+    if (nome_em(p, p.cur, funcoes[..])) {
+        return relatar_v2(p, off, "forma de outra linguagem: a funcao da v2 comeca com 'function' (nao fn/func/def/fun)", "Escreva function nome(int a, int b): int { ... }.");
+    }
+    if (t == TK_IDENT) {
+        const fim = fim_do_tipo(p, p.cur);
+        if (fim != SEM_FIM && tipo_do_token_v2(p, fim) == TK_IDENT && tipo_do_token_v2(p, fim + 1) == TK_LPAREN) {
+            return relatar_v2(p, off, "forma de C: a funcao comeca com 'function' e o tipo do retorno vem depois dos parametros", "Escreva function nome(int a, int b): int { ... } (sem retorno: function nome() { ... }).");
+        }
+    }
+    return false;
+}
+
+// ++i; e x = i++;
+function detectar_incremento_v2(*Parser p, str esperado): bool {
+    const t = tipo_atual(p);
+    if (t != TK_PLUSPLUS && t != TK_MINUSMINUS) {
+        return false;
+    }
+    const off = token_atual(p).off;
+    if (esperado == "comando") {
+        return relatar_v2(p, off, "forma de C: '++'/'--' antes do nome nao existe na v2", "Escreva o nome antes e sozinho: i++; (ou i--;).");
+    }
+    return relatar_v2(p, off, "forma de C: '++'/'--' e um comando sozinho na v2, nao vale dentro de expressao", "Separe em duas linhas: const j = i; e depois i++;.");
+}
+
+// '?': ternario, '??' e 'x?'
+function detectar_interrogacao_v2(*Parser p): bool {
+    if (tipo_atual(p) != TK_INTERROGA || p.cur == 0) {
+        return false;
+    }
+    const off = token_atual(p).off;
+    if (tipo_seguinte(p) == TK_INTERROGA) {
+        return relatar_v2(p, off, "forma de PHP: '??' nao existe na v2; use or_else", "Escreva x or_else padrao no lugar de x ?? padrao.");
+    }
+    const seguinte = tipo_seguinte(p);
+    if (seguinte == TK_SEMI || seguinte == TK_RPAREN || seguinte == TK_COMMA) {
+        return relatar_v2(p, off, "forma de Rust: 'x?' nao existe na v2; o repasse do erro e try antes da chamada", "Escreva try f() no lugar de f()? (a funcao precisa devolver T ! E do mesmo E).");
+    }
+    u32 k = p.cur + 1;
+    while (tipo_do_token_v2(p, k) != TK_EOF && tipo_do_token_v2(p, k) != TK_SEMI) {
+        if (tipo_do_token_v2(p, k) == TK_COLON) {
+            return relatar_v2(p, off, "forma de C: o ternario 'c ? a : b' nao existe na v2; use if com else", "Declare com var, escolha o valor em if (c) { x = a; } else { x = b; } e use a variavel.");
+        }
+        k += 1;
+    }
+    return false;
+}
+
+// '->', '!' colado, '::', ':=', 'x: T =', ';;', '===', '=>', fatia com ':' ou '..'
+function detectar_pontuacao_v2(*Parser p, str esperado, u32 ini): bool {
+    const t = tipo_atual(p);
+    const off = token_atual(p).off;
+    if (t == TK_ARROW) {
+        if (esperado == "'{'" || (p.cur > 0 && tipo_do_token_v2(p, p.cur - 1) == TK_RPAREN)) {
+            return relatar_v2(p, off, "forma antiga: na v2 o tipo do retorno vem depois de ':' e nao de '->'", "Escreva function nome(...): int { com o tipo do retorno depois de ':'.");
+        }
+        return relatar_v2(p, off, "forma de C: '->' nao existe na v2; o campo de ponteiro sai com ponto", "Escreva p.campo no lugar de p->campo.");
+    }
+    if (p.cur > 0 && t == TK_ASSIGN && (tipo_do_token_v2(p, p.cur - 1) == TK_EQ || tipo_do_token_v2(p, p.cur - 1) == TK_NE) && colados(p, p.cur - 1)) {
+        return relatar_v2(p, p.toks[p.cur - 1].off, "forma de PHP/JS: '===' e '!==' nao existem na v2", "Use == e != (a comparacao ja exige o mesmo tipo).");
+    }
+    if (t == TK_BANG && p.cur > 0 && colados(p, p.cur - 1) && (tipo_do_token_v2(p, p.cur - 1) == TK_IDENT || tipo_do_token_v2(p, p.cur - 1) == TK_RPAREN)) {
+        return relatar_v2(p, off, "forma de Rust/Swift: '!' colado depois do valor nao existe na v2", "Trate o erro com x or_else padrao, try f() ou switch (var r = f()) { case int: break; case Erro: break; }.");
+    }
+    if (t == TK_COLON && tipo_seguinte(p) == TK_COLON) {
+        return relatar_v2(p, off, "forma de PHP/C++: '::' nao existe na v2; o membro sai com ponto", "Escreva Cor.verde no lugar de Cor::verde.");
+    }
+    if (t == TK_COLON && tipo_seguinte(p) == TK_ASSIGN) {
+        return relatar_v2(p, off, "forma de Go: ':=' nao existe na v2", "Declare com tipo (int x = 5;) ou com var/const (var x = 5; const x = 5;).");
+    }
+    if (t == TK_COLON && esperado != "']'" && p.cur == ini + 1 && tipo_do_token_v2(p, ini) == TK_IDENT) {
+        return relatar_v2(p, off, "forma antiga: na v2 o tipo vem antes do nome, sem ':'", "Escreva int x = 1; no lugar de x: int = 1.");
+    }
+    if ((t == TK_COLON || t == TK_DOTDOT) && esperado == "']'") {
+        return relatar_v2(p, off, "forma de Python/Go: a fatia nao usa ':' nem '..'", "Escreva a[lo..<hi] (fim exclusivo), a[lo..=hi] ou a[..].");
+    }
+    if (t == TK_SEMI && esperado == "comando") {
+        return relatar_v2(p, off, "';' sobrando: na v2 cada comando termina em um ';' so", "Apague o ';' a mais.");
+    }
+    if (t == TK_FATARROW) {
+        return relatar_v2(p, off, "forma de JS/PHP: funcao anonima '=>' nao existe na v2", "Declare function nome(...) no nivel do arquivo e passe o nome.");
+    }
+    return false;
+}
+
+// '.verde', concatenacao com '.', '.=', tupla
+function detectar_ponto_e_tupla_v2(*Parser p, str esperado): bool {
+    const t = tipo_atual(p);
+    const off = token_atual(p).off;
+    const depois_de_ponto = p.cur > 0 && tipo_do_token_v2(p, p.cur - 1) == TK_DOT;
+    if (esperado == "expressao" && t == TK_DOT && tipo_seguinte(p) == TK_IDENT) {
+        return relatar_v2(p, off, "forma de Rust/Swift: o membro do enum pede o nome do enum antes do ponto", "Escreva Cor.verde no lugar de .verde.");
+    }
+    if (esperado == "nome do campo" && t == TK_INT && depois_de_ponto) {
+        return relatar_v2(p, off, "forma de Rust/Python: tupla nao existe na v2", "Use struct com campos nomeados ou retorno multiplo: function f(): (int a, int b) {.");
+    }
+    if (depois_de_ponto && (t == TK_TEXTO || t == TK_ASSIGN || t == TK_FTEXTO_INICIO)) {
+        return relatar_v2(p, p.toks[p.cur - 1].off, "forma de PHP: '.' e '.=' nao concatenam texto na v2", "Monte o texto com f\"{a}{b}\" (para guardar: format(f\"...\", alloc: heap) e delete depois).");
+    }
+    if (esperado == "')'" && t == TK_COMMA) {
+        return relatar_v2(p, off, "forma de Python/Rust: tupla '(a, b)' nao existe na v2", "Use struct com campos nomeados ou retorno multiplo: function f(): (int a, int b) {.");
+    }
+    return false;
+}
+
+// (int)x
+function detectar_cast_v2(*Parser p, str esperado): bool {
+    if ((esperado != "';'" && esperado != "')'") || p.cur < 3) {
+        return false;
+    }
+    const t = tipo_atual(p);
+    if ((t != TK_IDENT && t != TK_INT && t != TK_REAL) || tipo_do_token_v2(p, p.cur - 1) != TK_RPAREN || tipo_do_token_v2(p, p.cur - 3) != TK_LPAREN) {
+        return false;
+    }
+    [13]str tipos = {"int", "uint", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool"};
+    if (!nome_em(p, p.cur - 2, tipos[..])) {
+        return false;
+    }
+    return relatar_v2(p, p.toks[p.cur - 3].off, "forma de C/PHP: a conversao '(tipo)x' nao existe na v2", "Escreva x as tipo (ex.: a as int).");
+}
+
+// int *p, char *s, int a[3], int a, b, x: int, const N = 1, P{x = 3}, new P()
+function detectar_declaracao_v2(*Parser p, str esperado, u32 ini): bool {
+    const t = tipo_atual(p);
+    const off = token_atual(p).off;
+    const primeiro_e_nome = tipo_do_token_v2(p, ini) == TK_IDENT;
+    if (t == TK_STAR && primeiro_e_nome && p.cur == ini + 1 && tipo_seguinte(p) == TK_IDENT) {
+        if (nome_e(p, ini, "char")) {
+            return relatar_v2(p, p.toks[ini].off, "forma de C: 'char *s' nao existe na v2; o texto e str", "Escreva str s = \"...\";.");
+        }
+        return relatar_v2(p, off, "forma de C: o '*' do ponteiro vai no tipo, antes do nome do tipo", "Escreva *int p = &x;.");
+    }
+    if (t == TK_STAR && esperado == "nome do parametro") {
+        return relatar_v2(p, off, "forma de C: o '*' do ponteiro vai antes do tipo", "Escreva *int p no parametro.");
+    }
+    if (t == TK_LCOLCHETE && primeiro_e_nome && p.cur == ini + 2) {
+        return relatar_v2(p, off, "forma de C: o tamanho do array vai no tipo, antes do nome", "Escreva [3]int a = {1, 2, 3};.");
+    }
+    if (t == TK_COMMA && primeiro_e_nome && p.cur == ini + 2 && tipo_do_token_v2(p, ini + 1) == TK_IDENT) {
+        return relatar_v2(p, off, "forma de C: um nome por declaracao na v2", "Escreva int a = 0; e int b = 0; em linhas separadas.");
+    }
+    const inicio = tipo_do_token_v2(p, ini);
+    if (t == TK_COLON && (inicio == KW_CONST || inicio == KW_VAR) && p.cur == ini + 2) {
+        return relatar_v2(p, p.toks[ini].off, "forma antiga: na v2 o tipo vem antes do nome, sem ':'", "Escreva const int N = 4; (ou int x = 4; var x = 4;).");
+    }
+    if (t == TK_LT && esperado == "nome do parametro" && p.cur > 0 && tipo_do_token_v2(p, p.cur - 1) == TK_IDENT) {
+        return relatar_v2(p, off, "forma de C++/Java/Rust: generico 'Tipo<A, B>' nao existe na v2", "Escreva o tipo concreto; o resultado com erro e T ! E (ex.: function f(): int ! Erro).");
+    }
+    if (inicio == KW_FOR && p.cur == ini + 3 && t == KW_IN) {
+        return relatar_v2(p, p.toks[ini].off, "forma de outra linguagem: 'for (x in xs)' nao existe na v2; para percorrer e foreach", "Escreva foreach (xs as x) { ... } (intervalo: for (var i = 0; i < n; i++) { ... }).");
+    }
+    if (nome_e(p, ini, "unsigned") && p.cur > ini) {
+        return relatar_v2(p, p.toks[ini].off, "forma de C: 'unsigned' nao existe na v2", "Use u32 (ou uint, u8, u16, u64).");
+    }
+    if (t == TK_ASSIGN && esperado == "nome da constante") {
+        return relatar_v2(p, off, "forma de C/JS: a constante pede o tipo antes do nome", "Escreva const int N = 1;.");
+    }
+    if (esperado == "nome do campo seguido de ':'" && tipo_seguinte(p) == TK_ASSIGN) {
+        return relatar_v2(p, off, "forma de C#/Python: no literal de struct o campo leva ':' e nao '='", "Escreva P{x: 3}.");
+    }
+    if (t == TK_IDENT && p.cur > 0 && nome_e(p, p.cur - 1, "new")) {
+        return relatar_v2(p, p.toks[p.cur - 1].off, "forma de PHP/Java: 'new P()' nao existe na v2", "Escreva P p = P{x: 3}; (no heap: new(P, alloc: heap)).");
+    }
+    return false;
+}
+
+// comando que comeca com palavra de outra linguagem: goto, throw, echo, printf
+function detectar_palavra_v2(*Parser p, u32 ini): bool {
+    if (p.cur == ini) {
+        return false;
+    }
+    const off = p.toks[ini].off;
+    if (nome_e(p, ini, "goto")) {
+        return relatar_v2(p, off, "forma de C: goto nao existe na v2", "Use if, while, for, break, continue ou return.");
+    }
+    [2]str lancar = {"throw", "raise"};
+    if (nome_em(p, ini, lancar[..])) {
+        return relatar_v2(p, off, "forma de Java/PHP/Python: throw/raise nao existe na v2; o erro e um valor", "Escreva return Erro.membro; numa funcao que devolve T ! E.");
+    }
+    if (nome_e(p, ini, "echo")) {
+        return relatar_v2(p, off, "forma de PHP: echo nao existe na v2; use print", "Escreva print(\"texto\"); ou print(f\"valor {x}\");.");
+    }
+    return false;
+}
+
+// cur em case/default: o ':' dele vem seguido direto de '}' ou do fim do arquivo
+function case_sem_corpo_v2(*Parser p): bool {
+    if (tipo_atual(p) != KW_CASE && tipo_atual(p) != KW_DEFAULT) {
+        return false;
+    }
+    u32 k = p.cur + 1;
+    while (tipo_do_token_v2(p, k) != TK_EOF && tipo_do_token_v2(p, k) != TK_COLON) {
+        k += 1;
+    }
+    if (tipo_do_token_v2(p, k) == TK_EOF) {
+        return false;
+    }
+    const depois = tipo_do_token_v2(p, k + 1);
+    return depois == TK_RBRACE || depois == TK_EOF;
+}
+
+// if (c) x = 1;  if x == 0 {  switch (x) case
+function detectar_chaves_v2(*Parser p, str esperado, u32 ini): bool {
+    const inicio = tipo_do_token_v2(p, ini);
+    const off = token_atual(p).off;
+    // switch (x) seguido de um case vazio e do fim do bloco: faltou o '{' (E0101 na linha do switch); com corpo no case e a forma de C (E0110 abaixo)
+    if (esperado == "'{'" && inicio == KW_SWITCH && p.cur > ini && tipo_do_token_v2(p, p.cur - 1) == TK_RPAREN && case_sem_corpo_v2(p)) {
+        const d = p.diag as *common.Diag;
+        _ = common.diag_relatar(d, common.E0101, p.toks[p.cur - 1].off + 1, "falta '{' depois de switch (x)");
+        common.diag_forma(d, "O corpo do switch vai entre chaves e os case ficam dentro dele.", "Escreva switch (x) { case A: ... break; default: break; }.");
+        return true;
+    }
+    if (esperado == "'('" &&(inicio == KW_IF || inicio == KW_WHILE || inicio == KW_SWITCH) && p.cur == ini + 1) {
+        return relatar_v2(p, off, "forma de Go/Rust/Python: a condicao vai entre parenteses na v2", "Escreva if (x == 0) { ... }.");
+    }
+    if (esperado == "'{'" && (inicio == KW_IF || inicio == KW_WHILE || inicio == KW_SWITCH || inicio == KW_FOR) && p.cur > ini && tipo_do_token_v2(p, p.cur - 1) == TK_RPAREN) {
+        return relatar_v2(p, off, "forma de C/PHP: o corpo de if, while, for e switch vai sempre entre chaves", "Abra '{' logo depois do ')' e feche '}' no fim do corpo.");
+    }
+    return false;
+}
+
+// case 1: e case "a":; case Ok(v): e case Err(e):
+function detectar_case_literal_v2(*Parser p, str esperado): bool {
+    const t = tipo_atual(p);
+    [2]str resultado = {"Ok", "Err"};
+    if (t == TK_LPAREN && p.cur > 1 && tipo_do_token_v2(p, p.cur - 2) == KW_CASE && nome_em(p, p.cur - 1, resultado[..])) {
+        return relatar_v2(p, p.toks[p.cur - 1].off, "forma de Rust: 'case Ok(v)' nao existe na v2; o case leva o tipo do valor ou o enum do erro", "Escreva switch (var r = f()) { case int: print(r); break; case Erro: break; }.");
+    }
+    if (esperado != "tipo ou enum do case" || (t != TK_INT && t != TK_REAL && t != TK_TEXTO)) {
+        return false;
+    }
+    const off = token_atual(p).off;
+    return relatar_v2(p, off, "forma de C/PHP: 'case 1:' com valor nao existe na v2; o switch testa tipo ou membro de enum", "Troque o switch por if (x == 1) { } else if (x == 2) { } else { }.");
+}
+
+// int[] a  /  str[] a (C#, Java): o '[]' vem antes do tipo. cur pode estar no '[', no ']' ou no nome
+function detectar_colchete_depois_do_tipo_v2(*Parser p): bool {
+    u32 k = 1;
+    if (p.cur > 2) {
+        k = p.cur - 2;
+    }
+    while (k <= p.cur && tipo_do_token_v2(p, k - 1) != TK_EOF && tipo_do_token_v2(p, k) != TK_EOF) {
+        if (tipo_do_token_v2(p, k - 1) == TK_IDENT && tipo_do_token_v2(p, k) == TK_LCOLCHETE && tipo_do_token_v2(p, k + 1) == TK_RCOLCHETE && tipo_do_token_v2(p, k + 2) == TK_IDENT) {
+            const tipo = texto_do_token(p, &p.toks[k - 1]);
+            defer delete(tipo);
+            const nome = texto_do_token(p, &p.toks[k + 2]);
+            defer delete(nome);
+            const causa = format(f"forma de C#/Java: '{tipo}[] {nome}' nao existe na v2; o '[]' vem antes do tipo: []{tipo} {nome}", alloc: frame);
+            const forma = format(f"Escreva []{tipo} {nome}.", alloc: frame);
+            return relatar_v2(p, p.toks[k - 1].off, causa, forma);
+        }
+        k += 1;
+    }
+    return false;
+}
+
+// Chamado por erro_sintaxe num fonte v2; true = o E0110 ja foi relatado
+function parser_idioma_v2(*Parser p, str esperado): bool {
+    const ini = inicio_do_comando_v2(p);
+    return detectar_colchete_depois_do_tipo_v2(p) || detectar_topo_v2(p, esperado) ||detectar_bloco_alheio_v2(p, ini) || detectar_elif_v2(p, ini) || detectar_incremento_v2(p, esperado) || detectar_interrogacao_v2(p) || detectar_cast_v2(p, esperado) || detectar_pontuacao_v2(p, esperado, ini) || detectar_ponto_e_tupla_v2(p, esperado) || detectar_declaracao_v2(p, esperado, ini) || detectar_palavra_v2(p, ini) || detectar_chaves_v2(p, esperado, ini) || detectar_case_literal_v2(p, esperado);
+}
+
+// 'try { } catch (e) { }': chamado por analisar_try2 com cur no '{'
+function parser_idioma_try_v2(*Parser p) {
+    const off = p.toks[p.cur - 1].off;
+    var k = pular_bloco_v2(p, p.cur);
+    [2]str resto = {"catch", "finally"};
+    while (k != SEM_FIM && nome_em(p, k, resto[..])) {
+        while (tipo_do_token_v2(p, k) != TK_EOF && tipo_do_token_v2(p, k) != TK_LBRACE) {
+            k += 1;
+        }
+        if (tipo_do_token_v2(p, k) == TK_EOF) {
+            break;
+        }
+        k = pular_bloco_v2(p, k);
+    }
+    _ = relatar_v2(p, off, "forma de Java/PHP: try { } catch nao existe na v2; o erro e um valor", "Chame a funcao e trate o resultado: try f() (repassa), f() or_else padrao ou switch (var r = f()) { ... }.");
+}

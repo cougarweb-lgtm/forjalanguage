@@ -123,7 +123,6 @@ def Executar(Forja, Pedido, Quantidade, Trabalho):
 
 PastaLibs = Nativo.PastaLibsM3
 PastaDll = PastaAqui.parent / "m3" / "dll"
-TesteNativo = Nativo.ArquivoForjaOrigem.parent / "teste_nativo.exe"
 TimeoutBuild = Nativo.TimeoutBuildSegundos
 TimeoutRun = Nativo.TimeoutExecucaoSegundos
 LinhasDoRelato = 6  # quantas linhas da saida do programa C entram no texto de uma divergencia
@@ -199,24 +198,6 @@ def ExecutarPreserva(Forja, Modo, Trabalho):
     return None if Saida == Esperado else f"{Rotulo}: resultado do x64 ({Relato(Saida)}) difere do congelado do C ({Relato(Esperado)})"
 
 
-def ExecutarRealoca(Forja, Modo, Trabalho):
-    """g: a DLL de teste com ADDR64 reais (teste_nativo.exe dll64) e a realoca.fj x64 carregam FORA de 0x180000000 (fx_realoca.exe reserva a base) e passam nas conferencias. Texto ou None."""
-    Rotulo = f"fx_realoca {Modo}"
-    Pasta = Path(Trabalho) / f"realoca_{Modo}"
-    Pasta.mkdir(parents=True)
-    Fonte = shutil.copy2(PastaDll / "realoca.fj", Pasta / "realoca.fj")
-    Codigo, Erro = CompilarDll(Forja, Fonte, Modo == "release", Pasta / "realoca.dll", True)
-    if Codigo != 0:
-        return f"{Rotulo}: build x64 da DLL falhou: {Erro[:300]!r}"
-    Gerada = subprocess.run([str(TesteNativo), "dll64", str(Pasta / "dll64.dll")], capture_output=True, timeout=TimeoutBuild)
-    if Gerada.returncode != 0:
-        return f"{Rotulo}: teste_nativo.exe dll64 falhou: {Gerada.stderr[:200]!r}"
-    Codigo, Saida = RodarPrograma([PastaLibs / "fx_realoca.exe", Pasta / "dll64.dll", Pasta / "realoca.dll"], Pasta)
-    if Codigo != 0 or "dll64.dll fora da base preferida; campos ADDR64=ok" not in Saida or "realoca.dll fora da base preferida; campos ADDR64=-; realoca_confere=ok" not in Saida:
-        return f"{Rotulo}: codigo {Codigo}: {Relato(Saida)}"
-    return None
-
-
 def ExecutarExeHost(Forja, Modo, Trabalho):
     """exe_host: exe_host.fj (importa a API que o fx_host.exe exporta) pelo x64; o fx_host.exe carrega a DLL e a saida tem de ser a congelada do C (esperados/). Texto ou None."""
     Rotulo = f"exe_host {Modo}"
@@ -240,7 +221,6 @@ def VerificarLadoExport(Forja, Opcoes, Trabalho):
     Modos = ("dev", "release")
     Grupos = [("abi b", lambda P: ExecutarAbiExport(Forja, P, Opcoes.quantidade, Trabalho), [(S, M) for S in Opcoes.Sementes for M in Modos]),
               ("fx_preserva e", lambda M: ExecutarPreserva(Forja, M, Trabalho), list(Modos)),
-              ("fx_realoca g", lambda M: ExecutarRealoca(Forja, M, Trabalho), list(Modos)),
               ("exe_host", lambda M: ExecutarExeHost(Forja, M, Trabalho), list(Modos))]
     Total = 0
     with ThreadPoolExecutor(max_workers=max(1, Opcoes.jobs)) as Pool:

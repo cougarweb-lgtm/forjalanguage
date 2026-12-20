@@ -37,7 +37,7 @@ def CasoBuildDivisaoRealZeroE0420(Forja, PastaSaidas):
             for Expressao in ("1.0 / 0.0", "0.0 / 0.0", "-1.0 / 0.0"):
                 Arquivo = os.path.join(Pasta, "div_zero.fj")
                 with open(Arquivo, "w", encoding="utf-8", newline="\n") as Fonte:
-                    Fonte.write(f"proc main() {{\n    let _r: {Tipo} = {Expressao}\n    print(1)\n}}\n")
+                    Fonte.write(f"function main() {{\n    const {Tipo} _r = {Expressao};\n    print(1);\n}}\n")
                 Rodada = Rodar(Forja, ["build", Arquivo, "-o", os.path.join(Pasta, "div_zero.exe")])
                 Rotulo = f"{Tipo} {Expressao}"
                 Problemas += [f"{Rotulo}: {P}" for P in ConferirExecucao(Rodada, 1) + ConferirJsonCodigo(Rodada.stdout, "E0420")]

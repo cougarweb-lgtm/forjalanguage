@@ -53,9 +53,9 @@ ESPERA_MAXIMA = 60          # segundos esperando um filho aparecer ou um build a
 PROCEDIMENTOS_GRANDES = 100000   # 400 mil linhas por dll: o build leva ~1 s, tempo de matar o pai
 ALVO = "x86_64-windows"
 MANIFESTO = "saida = bin\nproduto app exe app.fj depende lib\nproduto lib dll lib.fj\n"
-FONTE_UTIL = "pub proc dobro(x: i32) -> i32 {\n    return x * 2\n}\n"
-FONTE_LIB = 'import "mods/util"\n\npub export proc somar(a: i32, b: i32) -> i32 {\n    return util.dobro(a) + b\n}\n\nproc main() {\n}\n'
-FONTE_APP = 'foreign {\n    link "lib"\n    proc somar(a: i32, b: i32) -> i32\n}\n\nproc main() {\n    print(somar(2, b = 3))\n}\n'
+FONTE_UTIL = "/* forja v2 */ pub function dobro(i32 x): i32 {\n    return x * 2;\n}\n"
+FONTE_LIB = '/* forja v2 */ import "mods/util";\n\npub export function somar(i32 a, i32 b): i32 {\n    return util.dobro(a) + b;\n}\n\nfunction main() {\n}\n'
+FONTE_APP = '/* forja v2 */ foreign {\n    link "lib";\n    function somar(i32 a, i32 b): i32;\n}\n\nfunction main() {\n    print(somar(2, 3));\n}\n'
 # Textos do catalogo (diag.c): o JSON exato do B0005 e do B0007 sai com eles.
 B0005_EXPLICACAO = (
     "O forja.proj (manifesto do projeto) tem uma declaracao invalida; a causa diz o arquivo, a linha e o motivo: nome de produto repetido ou fora de [a-z0-9_]+, "
@@ -294,19 +294,19 @@ def LerResumo(Saida):
 
 
 def FonteDll(Numero):
-    return f"pub export proc f{Numero}(a: i32) -> i32 {{\n    return a + {Numero}\n}}\n\nproc main() {{\n}}\n"
+    return f"/* forja v2 */ pub export function f{Numero}(i32 a): i32 {{\n    return a + {Numero};\n}}\n\nfunction main() {{\n}}\n"
 
 
 def FonteAppTres():
-    Blocos = "".join(f'foreign {{\n    link "d{N}"\n    proc f{N}(a: i32) -> i32\n}}\n\n' for N in (1, 2, 3))
-    return Blocos + "proc main() {\n    print(f1(10) + f2(10) + f3(10))\n}\n"
+    Blocos = "".join(f'foreign {{\n    link "d{N}";\n    function f{N}(i32 a): i32;\n}}\n\n' for N in (1, 2, 3))
+    return "/* forja v2 */ " + Blocos + "function main() {\n    print(f1(10) + f2(10) + f3(10));\n}\n"
 
 
 def FonteGrande(Prefixo):
     """Uma dll de PROCEDIMENTOS_GRANDES exports: o build dela leva alguns segundos."""
-    Partes = ["proc main() {\n}\n"]
+    Partes = ["/* forja v2 */ function main() {\n}\n"]
     for N in range(PROCEDIMENTOS_GRANDES):
-        Partes.append(f"pub export proc g{Prefixo}_{N}(x: i32) -> i32 {{\n    return x + {N}\n}}\n")
+        Partes.append(f"pub export function g{Prefixo}_{N}(i32 x): i32 {{\n    return x + {N};\n}}\n")
     return "".join(Partes)
 
 
@@ -453,7 +453,7 @@ def CasoInterfaceMudou(Ctx):
     B = Ctx.Nova()
     B.ConstruirTudo()
     Antes = B.Linhas["dev"]["lib"]["interface"]
-    B.Anexar("lib.fj", "\npub export proc triplo(x: i32) -> i32 {\n    return x * 3\n}\n")
+    B.Anexar("lib.fj", "\npub export function triplo(i32 x): i32 {\n    return x * 3;\n}\n")
     B.Construir("lib", "dll")
     if B.Linhas["dev"]["lib"]["interface"] == Antes:
         return "o .h da lib nao mudou com o novo export"
@@ -549,7 +549,7 @@ def CasoFalhaInjetada(Ctx):
 
 def CasoErroDeUsuario(Ctx):
     O = ObraTres(Ctx)
-    O.Escrever("d2.fj", "proc ( {\n")
+    O.Escrever("d2.fj", "/* forja v2 */ function ( {\n")
     R = O.Rodar("--jobs", "2")
     Itens, _ = LerResumo(R.Saida)
     Esperado = [("d1", "recompilado", "primeira vez"), ("d2", "falhou", 1), ("d3", "recompilado", "primeira vez"), ("app", "pulado", "d2")]
@@ -609,7 +609,7 @@ def CasoPaiMorto(Ctx):
     Copia = Ctx.Base / Imagem
     shutil.copyfile(Ctx.Forja, Copia)
     Fontes = {f"d{N}.fj": FonteGrande(f"d{N}") for N in (1, 2, 3)}
-    Fontes["app.fj"] = "proc main() {\n    print(36)\n}\n"
+    Fontes["app.fj"] = "/* forja v2 */ function main() {\n    print(36);\n}\n"
     O = Ctx.NovaObra(MANIFESTO_TRES, Fontes)
     Pai = subprocess.Popen([str(Copia), "build", "--projeto", "--jobs", "3"], cwd=O.Pasta, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=AmbienteLimpo())
     Logs = O.Caminho(".forja_cache/log")
@@ -726,7 +726,7 @@ def CasoInterfaceReal(Ctx):
     Itens, _ = LerResumo(O.Rodar().Saida)
     if Itens != [("lib", "recompilado", "fonte mudou: lib.fj"), ("app", "reusado", None)] or O.SaidaDoApp() != "8":
         return f"so o corpo mudou: {Itens} app={O.SaidaDoApp()!r}"
-    O.Anexar("lib.fj", "\npub export proc triplo(x: i32) -> i32 {\n    return x * 3\n}\n")
+    O.Anexar("lib.fj", "\npub export function triplo(i32 x): i32 {\n    return x * 3;\n}\n")
     Itens, _ = LerResumo(O.Rodar().Saida)
     Esperado = [("lib", "recompilado", "fonte mudou: lib.fj"), ("app", "recompilado", "interface de lib mudou")]
     return None if Itens == Esperado else f"a interface mudou: {Itens}"

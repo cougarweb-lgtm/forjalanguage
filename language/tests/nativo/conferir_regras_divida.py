@@ -8,7 +8,5 @@ Changelog: 1.1.0 - D-G3-L2a (bloco C): forja_process_spawn do Linux (8 parametro
 """
 
 DividaRegras = (
-    ("compiler/nativo/bir/bir_validar.c", "ArestaUnica", "niveis", 4),
-    ("compiler/nativo/nativo_erro.c", "FuncaoDaBirNaPosicao", "niveis", 4),
     ("runtime/nativo/rt_processo_linux.c", "forja_process_spawn", "parametros", 8),
 )

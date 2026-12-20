@@ -1,0 +1,82 @@
+/* forja v2 */ // frontend/parser2_tipo.fj - sintaxe v2 (F1): as formas de tipo que mudam (*T, ?*T, ?T e function(T a): R). O resto e o do v1.
+// Versao: 0.1.0
+
+import "common";
+
+function tipo_proprio_v2(i32 t): bool {
+    return t == TK_STAR || t == TK_INTERROGA || t == KW_PROC || t == TK_CARET;
+}
+
+// t ja vem com erro/alvo/pos preenchidos por analisar_tipo_ref_nivel
+function analisar_tipo2(*Parser p, *TipoRef t, u32 nivel): bool {
+    const k = tipo_atual(p);
+    if (k == TK_STAR) {
+        p.cur += 1;
+        t.forma = TR_PONTEIRO as u8;
+        return analisar_alvo_do_ponteiro(p, t, nivel);
+    }
+    if (k == TK_INTERROGA) {
+        p.cur += 1;
+        t.forma = TR_OPCIONAL as u8;
+        if (tipo_atual(p) == TK_STAR) {
+            p.cur += 1;
+            t.forma = TR_ANULAVEL as u8;
+        }
+        return analisar_alvo_do_ponteiro(p, t, nivel);
+    }
+    if (k == KW_PROC) {
+        return analisar_tipo_funcao2(p, t, nivel);
+    }
+    return erro_sintaxe(p, "nome de tipo"); // '^': o ponteiro da v2 e '*'
+}
+
+// function(*int a, *int b): bool. Mesmo layout do v1: alvo[0] = retorno, alvo[1..n] = tipos, alvo[n+1..2n] = nomes
+function analisar_tipo_funcao2(*Parser p, *TipoRef t, u32 nivel): bool {
+    [17]TipoRef tipos = {}; // PARAMS_MAX_CALLBACK + 1
+    [17]TipoRef nomes = {};
+    u32 n = 0;
+    t.pos = token_atual(p).off;
+    t.forma = TR_PROC as u8;
+    t.erro = -1;
+    t.pos_tamanho = 0;
+    p.cur += 1;
+    if (!esperar(p, TK_LPAREN, "'(' depois de function no tipo")) {
+        return false;
+    }
+    while (tipo_atual(p) != TK_RPAREN) {
+        if (n == (PARAMS_MAX_CALLBACK as u32)) {
+            return common.diag_relatar(p.diag as *common.Diag, common.E0101, token_atual(p).off, "callback com mais de 16 parametros");
+        }
+        if (!analisar_tipo_ref_nivel(p, &tipos[n + 1], nivel + 1)) {
+            return false;
+        }
+        if (!ler_nome_2(p, &nomes[n + 1].nome, &nomes[n + 1].pos, "nome do parametro do callback (T nome)")) {
+            return false;
+        }
+        n += 1;
+        if (tipo_atual(p) != TK_COMMA) {
+            break;
+        }
+        p.cur += 1;
+    }
+    if (!esperar(p, TK_RPAREN, "')'")) {
+        return false;
+    }
+    if (tipo_atual(p) == TK_COLON) {
+        p.cur += 1;
+        t.pos_tamanho = 1;
+        if (!analisar_tipo_ref_nivel(p, &tipos[0], nivel + 1)) {
+            return false;
+        }
+    }
+    t.nome = n as i32;
+    []TipoRef alvo = arena_fatia_tipo_ref(p.arena as *common.Arena, ((2 * n) + 1) as int);
+    for (var i = 0; i < ((n + 1) as int); i++) {
+        alvo[i] = tipos[i];
+    }
+    for (var i = 0; i < (n as int); i++) {
+        alvo[(n as int) + 1 + i] = nomes[1 + i];
+    }
+    t.alvo = alvo;
+    return true;
+}

@@ -52,28 +52,28 @@ OPS_TROCAR = {
     "trocar_no geo/forma:area_aprox/corpo[4]/valor": {"op": "trocar_no", "id": "geo/forma:area_aprox/corpo[4]/valor", "texto": "extra + f.peso * base"},
     "trocar_no util/conta:dobro/corpo[0]/valor": {"op": "trocar_no", "id": "util/conta:dobro/corpo[0]/valor", "texto": "n + n"},
     "trocar_no main:main/corpo[12]/valor": {"op": "trocar_no", "id": "main:main/corpo[12]/valor", "texto": "vet.ESCALA * 2"},
-    "trocar_no geo/forma:area_aprox/corpo[1]": {"op": "trocar_no", "id": "geo/forma:area_aprox/corpo[1]", "texto": "if f.tipo == Tipo.quadrado {\n        base = 2 + 2\n    }"},
-    "trocar_corpo util/conta:dobro": {"op": "trocar_corpo", "id": "util/conta:dobro", "texto": "    return n + n"},
-    "trocar_corpo geo/vetor:comprimento_quadrado": {"op": "trocar_corpo", "id": "geo/vetor:comprimento_quadrado", "texto": "    let xx = v.ex * v.ex\n    let yy = v.ey * v.ey\n    return xx + yy"},
+    "trocar_no geo/forma:area_aprox/corpo[1]": {"op": "trocar_no", "id": "geo/forma:area_aprox/corpo[1]", "texto": "if (f.tipo == Tipo.quadrado) {\n        base = 2 + 2;\n    }"},
+    "trocar_corpo util/conta:dobro": {"op": "trocar_corpo", "id": "util/conta:dobro", "texto": "    return n + n;"},
+    "trocar_corpo geo/vetor:comprimento_quadrado": {"op": "trocar_corpo", "id": "geo/vetor:comprimento_quadrado", "texto": "    const xx = v.ex * v.ex;\n    const yy = v.ey * v.ey;\n    return xx + yy;"},
     "trocar_corpo main:nota_da_faixa": {"op": "trocar_corpo", "id": "main:nota_da_faixa",
-                                        "texto": "    var nota: i32 = 1\n    if f == Faixa.media {\n        nota = 2\n    }\n    if f == Faixa.alta {\n        nota = 3\n    }\n    return nota"},
-    "trocar_corpo main:test:acumular": {"op": "trocar_corpo", "id": "main:test:acumular", "texto": "    expect(ct.acumular(1, passo = 1, vezes = 3) == 4)"},
-    "trocar_corpo geo/forma:area_aprox": {"op": "trocar_corpo", "id": "geo/forma:area_aprox", "texto": "    var base: i32 = 1\n    if f.tipo == Tipo.quadrado {\n        base = 4\n    }\n    if f.tipo == Tipo.circulo {\n        base = 3\n    }\n    return base * f.peso + f.centro.ex as i32"},
+                                        "texto": "    i32 nota = 1;\n    if (f == Faixa.media) {\n        nota = 2;\n    }\n    if (f == Faixa.alta) {\n        nota = 3;\n    }\n    return nota;"},
+    "trocar_corpo main:test:acumular": {"op": "trocar_corpo", "id": "main:test:acumular", "texto": "    expect(ct.acumular(1, passo: 1, vezes: 3) == 4);"},
+    "trocar_corpo geo/forma:area_aprox": {"op": "trocar_corpo", "id": "geo/forma:area_aprox", "texto": "    i32 base = 1;\n    if (f.tipo == Tipo.quadrado) {\n        base = 4;\n    }\n    if (f.tipo == Tipo.circulo) {\n        base = 3;\n    }\n    return base * f.peso + f.centro.ex as i32;"},
 }
 
 # inserir: rotulo (chave de G.INSERIR) -> lista de operacoes (da mesma lista), e os nomes que passam a existir
 INSERIR_OPS = {
-    "depois_de somar (aritmetica)": ([{"op": "inserir_decl", "depois_de": "somar", "texto": "// Subtrai dois inteiros.\npub proc subtrair(a: i32, b: i32) -> i32 {\n    return a - b\n}"}], ["subtrair"]),
-    "antes_de dobrar, com comentario colado (aritmetica)": ([{"op": "inserir_decl", "antes_de": "dobrar", "texto": "pub proc metade(n: i32) -> i32 {\n    return n / 2\n}"}], ["metade"]),
-    "no_fim (aritmetica)": ([{"op": "inserir_decl", "modulo": "calc/aritmetica", "no_fim": True, "texto": "pub const TETO: i32 = 1000"}], ["TETO"]),
-    "no_inicio_depois_dos_imports (formas)": ([{"op": "inserir_decl", "modulo": "calc/formas", "no_inicio_depois_dos_imports": True, "texto": "pub const LADOS: i32 = 4"}], ["LADOS"]),
-    "no_inicio_depois_dos_imports sem import (texto)": ([{"op": "inserir_decl", "modulo": "util/texto", "no_inicio_depois_dos_imports": True, "texto": "pub const SEPARADOR: i32 = 45"}], ["SEPARADOR"]),
-    "no_fim no arquivo raiz (main)": ([{"op": "inserir_decl", "modulo": "main", "no_fim": True, "texto": "proc extra() -> i32 {\n    return 7\n}"}], ["extra"]),
-    "depois_de Retangulo (struct, formas)": ([{"op": "inserir_decl", "depois_de": "Retangulo", "texto": "pub struct Ponto3 {\n    x: i32 = 0\n    y: i32 = 0\n    z: i32 = 0\n}"}], ["Ponto3"]),
+    "depois_de somar (aritmetica)": ([{"op": "inserir_decl", "depois_de": "somar", "texto": "// Subtrai dois inteiros.\npub function subtrair(i32 a, i32 b): i32 {\n    return a - b;\n}"}], ["subtrair"]),
+    "antes_de dobrar, com comentario colado (aritmetica)": ([{"op": "inserir_decl", "antes_de": "dobrar", "texto": "pub function metade(i32 n): i32 {\n    return n / 2;\n}"}], ["metade"]),
+    "no_fim (aritmetica)": ([{"op": "inserir_decl", "modulo": "calc/aritmetica", "no_fim": True, "texto": "pub const i32 TETO = 1000;"}], ["TETO"]),
+    "no_inicio_depois_dos_imports (formas)": ([{"op": "inserir_decl", "modulo": "calc/formas", "no_inicio_depois_dos_imports": True, "texto": "pub const i32 LADOS = 4;"}], ["LADOS"]),
+    "no_inicio_depois_dos_imports sem import (texto)": ([{"op": "inserir_decl", "modulo": "util/texto", "no_inicio_depois_dos_imports": True, "texto": "pub const i32 SEPARADOR = 45;"}], ["SEPARADOR"]),
+    "no_fim no arquivo raiz (main)": ([{"op": "inserir_decl", "modulo": "main", "no_fim": True, "texto": "function extra(): i32 {\n    return 7;\n}"}], ["extra"]),
+    "depois_de Retangulo (struct, formas)": ([{"op": "inserir_decl", "depois_de": "Retangulo", "texto": "pub struct Ponto3 {\n    i32 x = 0;\n    i32 y = 0;\n    i32 z = 0;\n}"}], ["Ponto3"]),
     "antes_de Par, sem comentario (aritmetica)": ([{"op": "inserir_decl", "antes_de": "Par", "texto": "pub enum Sinal { menos, mais }"}], ["Sinal"]),
-    "no_fim pelo arquivo util/texto.fj": ([{"op": "inserir_decl", "arquivo": "util/texto.fj", "no_fim": True, "texto": "pub proc eco(n: i32) -> i32 {\n    return n\n}"}], ["eco"]),
-    "duas insercoes em pontos diferentes (texto)": ([{"op": "inserir_decl", "depois_de": "moldura", "texto": "pub const A1: i32 = 1"},
-                                                     {"op": "inserir_decl", "depois_de": "casas", "texto": "pub const A2: i32 = 2"}], ["A1", "A2"]),
+    "no_fim pelo arquivo util/texto.fj": ([{"op": "inserir_decl", "arquivo": "util/texto.fj", "no_fim": True, "texto": "pub function eco(i32 n): i32 {\n    return n;\n}"}], ["eco"]),
+    "duas insercoes em pontos diferentes (texto)": ([{"op": "inserir_decl", "depois_de": "moldura", "texto": "pub const i32 A1 = 1;"},
+                                                     {"op": "inserir_decl", "depois_de": "casas", "texto": "pub const i32 A2 = 2;"}], ["A1", "A2"]),
 }
 
 # remover: rotulo (chave de G.REMOVER) -> id (e o nome que nao pode sobrar na AST)
@@ -256,14 +256,14 @@ INSERIR_BASE = {"op": "inserir_decl", "modulo": "calc/aritmetica", "no_fim": Tru
 
 # (rotulo, operacoes, codigo do check esperado em "diagnosticos" | None = desfeito ou motivo | "-" = recusa antes do check, com motivo)
 RECUSADAS = [
-    ("inserir: nome que ja existe", [{**INSERIR_BASE, "texto": "pub proc somar(a: i32) -> i32 {\n    return a\n}"}], "E0202"),
-    ("inserir: texto sem sintaxe", [{**INSERIR_BASE, "texto": "pub proc quebrado( {"}], None),
-    ("inserir: corpo que nao compila", [{**INSERIR_BASE, "texto": "pub proc ruim() -> i32 {\n    return nao_existe(1)\n}"}], "E0201"),
-    ("inserir: ancora inexistente", [{"op": "inserir_decl", "depois_de": "nao_existe", "texto": "pub const X: i32 = 1"}], "-"),
-    ("inserir: modulo inexistente", [{"op": "inserir_decl", "modulo": "calc/nada", "no_fim": True, "texto": "pub const X: i32 = 1"}], "-"),
-    ("inserir: duas posicoes", [{"op": "inserir_decl", "depois_de": "somar", "no_fim": True, "modulo": "calc/aritmetica", "texto": "pub const X: i32 = 1"}], "-"),
-    ("inserir: nenhuma posicao", [{"op": "inserir_decl", "modulo": "calc/aritmetica", "texto": "pub const X: i32 = 1"}], "-"),
-    ("inserir: modulo e ancora de modulos diferentes", [{"op": "inserir_decl", "modulo": "util/texto", "depois_de": "somar", "texto": "pub const X: i32 = 1"}], "-"),
+    ("inserir: nome que ja existe", [{**INSERIR_BASE, "texto": "pub function somar(i32 a): i32 {\n    return a;\n}"}], "E0202"),
+    ("inserir: texto sem sintaxe", [{**INSERIR_BASE, "texto": "pub function quebrado( {"}], None),
+    ("inserir: corpo que nao compila", [{**INSERIR_BASE, "texto": "pub function ruim(): i32 {\n    return nao_existe(1);\n}"}], "E0201"),
+    ("inserir: ancora inexistente", [{"op": "inserir_decl", "depois_de": "nao_existe", "texto": "pub const i32 X = 1;"}], "-"),
+    ("inserir: modulo inexistente", [{"op": "inserir_decl", "modulo": "calc/nada", "no_fim": True, "texto": "pub const i32 X = 1;"}], "-"),
+    ("inserir: duas posicoes", [{"op": "inserir_decl", "depois_de": "somar", "no_fim": True, "modulo": "calc/aritmetica", "texto": "pub const i32 X = 1;"}], "-"),
+    ("inserir: nenhuma posicao", [{"op": "inserir_decl", "modulo": "calc/aritmetica", "texto": "pub const i32 X = 1;"}], "-"),
+    ("inserir: modulo e ancora de modulos diferentes", [{"op": "inserir_decl", "modulo": "util/texto", "depois_de": "somar", "texto": "pub const i32 X = 1;"}], "-"),
     ("remover: ainda tem referencias", [{"op": "remover_decl", "id": "somar"}], "-"),
     ("remover: struct em uso", [{"op": "remover_decl", "id": "Retangulo"}], "-"),
     ("remover: id inexistente", [{"op": "remover_decl", "id": "nao_existe"}], "-"),
@@ -276,7 +276,7 @@ RECUSADAS = [
     ("mover: main", [{"op": "mover_decl", "id": "main", "para": "util/texto"}], "-"),
     ("mover: id inexistente", [{"op": "mover_decl", "id": "nao_existe", "para": "util/texto"}], "-"),
     ("mover: usada por outro modulo para a raiz", [{"op": "mover_decl", "id": "somar", "para": "main"}], None),
-    ("inserir + mover da mesma declaracao", [{"op": "inserir_decl", "depois_de": "moldura", "texto": "pub proc dobrar(n: i32) -> i32 {\n    return n\n}"},
+    ("inserir + mover da mesma declaracao", [{"op": "inserir_decl", "depois_de": "moldura", "texto": "pub function dobrar(i32 n): i32 {\n    return n;\n}"},
                                              {"op": "mover_decl", "id": "dobrar", "para": "util/texto"}], "E0202"),
 ]
 
@@ -348,7 +348,7 @@ def CasoUso(Forja):
 # ---------- crlf ----------
 
 OPS_CRLF = [
-    ("inserir", [{"op": "inserir_decl", "depois_de": "somar", "texto": "pub proc subtrair(a: i32, b: i32) -> i32 {\n    return a - b\n}"}]),
+    ("inserir", [{"op": "inserir_decl", "depois_de": "somar", "texto": "pub function subtrair(i32 a, i32 b): i32 {\n    return a - b;\n}"}]),
     ("remover", [{"op": "remover_decl", "id": "obsoleta"}]),
     ("mover", [{"op": "mover_decl", "id": "dobrar", "para": "util/texto"}]),
 ]

@@ -4,7 +4,7 @@
 Regras:
   - Cada caso e compilado duas vezes: com -DORACULO (forja_rt.h + CRT do gcc) e ligado ao rt_win.o
     do runtime nativo (gcc -nostdlib, entrada forja_entrada, -lkernel32). A unidade e o rt_win.c real
-    (inclui rt_terceiros.c e rt_real.c), a mesma que o construir.bat compila em rt_win_dev.o e rt_win_rel.o.
+    (inclui rt_terceiros.c e rt_real.c), a mesma que runtime\nativo\construir_rt.py (F6; antes construir.bat) compila em rt_win_dev.o e rt_win_rel.o.
   - Duas variantes do rt: release (padrao) e dev (-DFORJA_DEV), so para o caso 11 (R0002 de real).
     O oraculo do caso 11 tambem recebe -DFORJA_DEV.
   - Formas de stdout: pipe, arquivo e NUL. Em pipe e arquivo compara stdout, stderr e exit byte a byte.

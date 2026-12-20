@@ -1,0 +1,684 @@
+/* forja v2 */ // frontend/parser2_stmt.fj - sintaxe v2 (F1): comandos; a arvore e a mesma do v1.
+// Versao: 0.1.0
+// Niveis de 'break N': p.niveis guarda 1 bit por laco/switch aberto (bit 0 = o mais interno; 1 = switch, 0 = laco) e p.nniveis a quantidade.
+
+import "common";
+
+// Stmt.op de um 'break' que sai do switch: so existe durante o parse do case (e podado da cauda ou vira erro)
+const u8 BREAK_DE_SWITCH = 1;
+const u32 NIVEIS_MAX = 64;
+
+// ---------- declaracao e comando simples ----------
+
+// [const] T nome = expr;   (cur no tipo; pos = token do 'const' ou do tipo)
+function declarar_tipada2(*Parser p, i32 tipo_stmt, u32 pos): ?*Stmt {
+    const *Stmt s = novo_stmt(p, tipo_stmt, pos);
+    s.tem_tipo = true;
+    u32 pos_nome = 0;
+    if ((!analisar_tipo_ref(p, &s.tipo)) || (!ler_nome_2(p, &s.nome, &pos_nome, "nome da variavel"))) {
+        return none;
+    }
+    return terminar_declaracao2(p, s);
+}
+
+// "= expr;"
+function terminar_declaracao2(*Parser p, *Stmt s): ?*Stmt {
+    if (!esperar(p, TK_ASSIGN, "'='")) {
+        return none;
+    }
+    s.expr = analisar_expr(p);
+    if ((s.expr == none) || (!esperar_fim_de_comando(p))) {
+        return none;
+    }
+    return s;
+}
+
+// var nome[, nome] = expr;  const nome[, nome] = expr;  const T nome = expr;
+function analisar_var_const2(*Parser p): ?*Stmt {
+    const pos = token_atual(p).off;
+    i32 tipo_stmt = ST_VAR;
+    if (tipo_atual(p) == KW_CONST) {
+        tipo_stmt = ST_LET;
+    }
+    p.cur += 1;
+    const sem_tipo = tipo_atual(p) == TK_IDENT && (tipo_seguinte(p) == TK_ASSIGN || tipo_seguinte(p) == TK_COMMA);
+    if ((!sem_tipo) && tipo_stmt == ST_LET) {
+        return declarar_tipada2(p, ST_LET, pos);
+    }
+    const *Stmt s = novo_stmt(p, tipo_stmt, pos);
+    u32 pos_nome = 0;
+    if (!ler_nome_2(p, &s.nome, &pos_nome, "nome da variavel")) {
+        return none;
+    }
+    if (tipo_atual(p) == TK_COMMA) {
+        s.op = common.c2f_b2i32(tipo_stmt == ST_VAR) as u8;
+        s.tipo_no = ST_LET_MULTIPLO as u8;
+        if (!ler_nomes_do_let_multiplo(p, s, s.nome, pos_nome)) {
+            return none;
+        }
+        s.nome = -1;
+    }
+    return terminar_declaracao2(p, s);
+}
+
+// op de atribuicao da v2: '^=' e o xor; '~=' nao existe
+function atribuicao_do_token2(i32 t): i32 {
+    if (t == TK_XOREQ) {
+        return ATRIB_XOU;
+    }
+    if (t == TK_TILEQ) {
+        return -1;
+    }
+    return atribuicao_do_token(t);
+}
+
+// x++ e x-- viram 'x += 1' e 'x -= 1'; o literal fica posicionado no '++' (lexer_ler_inteiro_u64 le '++'/'--' como 1)
+function completar_incremento2(*Parser p, *Stmt s) {
+    s.op = ATRIB_SUB as u8;
+    if (tipo_atual(p) == TK_PLUSPLUS) {
+        s.op = ATRIB_SOMA as u8;
+    }
+    const *Expr um = nova_expr(p, EX_INT, token_atual(p).off);
+    um.op = 1;
+    s.expr = um;
+    p.cur += 1;
+}
+
+// chamada, atribuicao, x++ e x--; consome o ';' se com_fim
+function analisar_simples2(*Parser p): ?*Stmt {
+    const k = tipo_atual(p);
+    if (k == KW_TRY) {
+        return analisar_try2(p);
+    }
+    if (k == TK_IDENT && token_atual(p).sym == SYM_EXPECT && tipo_seguinte(p) == TK_LPAREN) {
+        return analisar_expect2(p);
+    }
+    if (k != TK_IDENT && k != TK_STAR && k != TK_LPAREN) {
+        _ = erro_sintaxe(p, "comando");
+        return none;
+    }
+    const *Stmt s = novo_stmt(p, ST_ATRIBUICAO, token_atual(p).off);
+    const ?*Expr e = analisar_unario(p);
+    if (e == none) {
+        return none;
+    }
+    if ((e as *Expr).tipo_no == (EX_CHAMADA as u8) || (e as *Expr).tipo_no == (EX_CHAMADA_IND as u8)) {
+        s.tipo_no = ST_CHAMADA as u8;
+        s.expr = e;
+    } else {
+        s.alvo = e;
+        const t = tipo_atual(p);
+        const incremento = t == TK_PLUSPLUS || t == TK_MINUSMINUS;
+        const op = atribuicao_do_token2(t);
+        if ((!cadeia_de_lvalor(e)) || (op < 0 && !incremento)) {
+            _ = erro_sintaxe(p, "'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=', '++' ou '--'");
+            return none;
+        }
+        if (incremento) {
+            completar_incremento2(p, s);
+        } else {
+            s.op = op as u8;
+            p.cur += 1;
+            s.expr = analisar_expr(p);
+        }
+    }
+    if ((s.expr == none) || (!esperar_fim_de_comando(p))) {
+        return none;
+    }
+    return s;
+}
+
+function analisar_try2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_CHAMADA, token_atual(p).off);
+    const *Expr t = nova_expr(p, EX_TRY, token_atual(p).off);
+    p.cur += 1;
+    if (tipo_atual(p) == TK_LBRACE) {
+        parser_idioma_try_v2(p);
+        return none;
+    }
+    t.a = analisar_posfixo(p);
+    if (t.a == none) {
+        return none;
+    }
+    if ((t.a as *Expr).tipo_no != (EX_CHAMADA as u8)) {
+        _ = erro_sintaxe(p, "chamada de funcao depois de try");
+        return none;
+    }
+    s.expr = t;
+    if (!esperar_fim_de_comando(p)) {
+        return none;
+    }
+    return s;
+}
+
+function analisar_expect2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_EXPECT, token_atual(p).off);
+    p.cur += 2;
+    s.expr = analisar_expr(p);
+    if (s.expr == none) {
+        return none;
+    }
+    s.pos_fim = token_atual(p).off;
+    if ((!esperar(p, TK_RPAREN, "')' (expect recebe so a condicao)")) || (!esperar_fim_de_comando(p))) {
+        return none;
+    }
+    return s;
+}
+
+function analisar_defer2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_DEFER, token_atual(p).off);
+    p.cur += 1;
+    const k = tipo_atual(p);
+    if ((k != TK_IDENT && k != TK_STAR && k != TK_LPAREN) || (k == TK_IDENT && token_atual(p).sym == SYM_EXPECT)) {
+        _ = erro_sintaxe(p, "chamada ou atribuicao (defer nao aceita bloco)");
+        return none;
+    }
+    s.corpo = analisar_simples2(p);
+    if (s.corpo == none) {
+        return none;
+    }
+    return s;
+}
+
+function analisar_return2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_RETURN, token_atual(p).off);
+    p.cur += 1;
+    if (tipo_atual(p) != TK_SEMI) {
+        s.expr = analisar_expr(p);
+        if ((s.expr != none) && tipo_atual(p) == TK_COMMA) {
+            s.expr = analisar_tupla_do_return(p, s.expr);
+        }
+        if (s.expr == none) {
+            return none;
+        }
+    }
+    if (!esperar_fim_de_comando(p)) {
+        return none;
+    }
+    return s;
+}
+
+// ---------- break / continue ----------
+
+// decide o que um 'break N' vira: ST_BREAK do laco, marca de saida do switch ou erro
+function resolver_break2(*Parser p, *Stmt s, u64 n): bool {
+    if (p.nniveis == 0 && n == 1) {
+        return true; // fora de laco: a semantica recusa, como no v1
+    }
+    if (n == 0 || n > (p.nniveis as u64)) {
+        return common.diag_relatar(p.diag as *common.Diag, common.E0101, s.pos, "'break N' conta os lacos e switches abertos, de 1 para cima: N passa do que ha aqui");
+    }
+    u32 lacos = 0;
+    for (var i = 0; i < (n as int); i++) {
+        if (((p.niveis >> (i as u64)) & 1) == 0) {
+            lacos += 1;
+        }
+    }
+    const alvo_e_switch = ((p.niveis >> (n - 1)) & 1) == 1;
+    if (lacos == 1 && !alvo_e_switch) {
+        return true;
+    }
+    if (lacos == 0 && n == 1) {
+        s.op = BREAK_DE_SWITCH;
+        return true;
+    }
+    return relatar_nao_suportado_v2(p, s.pos, "'break N' que sai de 2 lacos ou de mais de um switch");
+}
+
+function analisar_break2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_BREAK, token_atual(p).off);
+    p.cur += 1;
+    u64 n = 1;
+    if (tipo_atual(p) == TK_INT) {
+        const texto = (p.fonte as *common.Fonte).texto;
+        if (!lexer_ler_inteiro_u64(texto[(token_atual(p).off as int)..<len(texto)], &n)) {
+            n = 0;
+        }
+        p.cur += 1;
+    }
+    if ((!resolver_break2(p, s, n)) || (!esperar_fim_de_comando(p))) {
+        return none;
+    }
+    return s;
+}
+
+function analisar_continue2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_CONTINUE, token_atual(p).off);
+    p.cur += 1;
+    if (!esperar_fim_de_comando(p)) {
+        return none;
+    }
+    return s;
+}
+
+// ---------- blocos com cabecalho ----------
+
+// "(expr)": parenteses lidos a mao para o no guardar a pos da expressao de dentro
+function analisar_condicao2(*Parser p): ?*Expr {
+    if (!esperar(p, TK_LPAREN, "'('")) {
+        return none;
+    }
+    const ?*Expr e = analisar_expr(p);
+    if ((e == none) || (!esperar(p, TK_RPAREN, "')'"))) {
+        return none;
+    }
+    return e;
+}
+
+// corpo de laco (eh_switch = 0) com o nivel empilhado para o 'break N'
+function analisar_corpo_de_laco2(*Parser p, *Stmt s): bool {
+    const niveis = p.niveis;
+    const n = p.nniveis;
+    if (n >= NIVEIS_MAX) {
+        return erro_sintaxe(p, "menos lacos e switches aninhados (maximo 64)");
+    }
+    p.niveis = niveis << 1;
+    p.nniveis = n + 1;
+    const ok = analisar_corpo_com_chaves(p, &s.corpo, &s.pos_fim);
+    p.niveis = niveis;
+    p.nniveis = n;
+    return ok;
+}
+
+function analisar_if2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_IF, token_atual(p).off);
+    p.cur += 1;
+    s.expr = analisar_condicao2(p);
+    if ((s.expr == none) || (!analisar_corpo_com_chaves(p, &s.corpo, &s.pos_fim))) {
+        return none;
+    }
+    if (tipo_atual(p) != KW_ELSE) {
+        return s;
+    }
+    p.cur += 1;
+    if (tipo_atual(p) == KW_IF) {
+        s.senao = analisar_if2(p);
+        if (s.senao == none) {
+            return none;
+        }
+        return s;
+    }
+    u32 pos_fecha = 0;
+    if (!analisar_corpo_com_chaves(p, &s.senao, &pos_fecha)) {
+        return none;
+    }
+    return s;
+}
+
+function analisar_while2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_WHILE, token_atual(p).off);
+    p.cur += 1;
+    s.expr = analisar_condicao2(p);
+    if ((s.expr == none) || (!analisar_corpo_de_laco2(p, s))) {
+        return none;
+    }
+    return s;
+}
+
+// o nome repetido do for; devolve false com E0101 "use while"
+function repetir_contador2(*Parser p, i32 nome): bool {
+    if (tipo_atual(p) != TK_IDENT || token_atual(p).sym != nome) {
+        return erro_sintaxe(p, "o mesmo contador nos 3 pedacos do for (para outra condicao use while)");
+    }
+    p.cur += 1;
+    return true;
+}
+
+// o limite vem depois de '<': comparacao, && || e bits soltos mudariam o sentido do C
+function limite_do_for2(*Parser p): ?*Expr {
+    const ?*Expr e = analisar_expr(p);
+    if (e == none) {
+        return none;
+    }
+    const x = e as *Expr;
+    if (x.tipo_no != (EX_BINARIO as u8) || p.ultimo_parenteses == e) {
+        return e;
+    }
+    if (eh_op_de_bits(x.op)) {
+        _ = relatar_mistura_de_bits(p, x.pos_op);
+        return none;
+    }
+    if ((x.op as i32) <= OP_MAIOR_IGUAL) {
+        _ = common.diag_relatar(p.diag as *common.Diag, common.E0101, x.pos_op, "a condicao do for e so 'i < limite' ou 'i <= limite': para outra condicao use while");
+        return none;
+    }
+    return e;
+}
+
+// "; nome < limite; nome++)"
+function analisar_fim_do_for2(*Parser p, *Stmt s): bool {
+    if (!esperar(p, TK_SEMI, "';'")) {
+        return false;
+    }
+    s.pos_cond = token_atual(p).off;
+    if (!repetir_contador2(p, s.nome)) {
+        return false;
+    }
+    if (tipo_atual(p) != TK_LT && tipo_atual(p) != TK_LE) {
+        return erro_sintaxe(p, "'<' ou '<=' (para outra condicao use while)");
+    }
+    s.faixa_excl = tipo_atual(p) == TK_LT;
+    p.cur += 1;
+    s.expr2 = limite_do_for2(p);
+    if ((s.expr2 == none) || (!esperar(p, TK_SEMI, "';'"))) {
+        return false;
+    }
+    s.pos_passo = token_atual(p).off;
+    if (!repetir_contador2(p, s.nome)) {
+        return false;
+    }
+    return esperar(p, TK_PLUSPLUS, "'++' (outro passo: use while)") && esperar(p, TK_RPAREN, "')'");
+}
+
+// for (int i = a; i < b; i++) ou (var i = a; ...): o 'T' fica em s.tipo para a semantica conferir
+function analisar_for2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_FOR, token_atual(p).off);
+    s.nome_indice = -1;
+    s.local_indice = -1;
+    p.cur += 1;
+    if (!esperar(p, TK_LPAREN, "'('")) {
+        return none;
+    }
+    if (tipo_atual(p) == KW_VAR) {
+        p.cur += 1;
+    } else {
+        s.tem_tipo = true;
+        if (!analisar_tipo_ref(p, &s.tipo)) {
+            return none;
+        }
+    }
+    u32 pos_nome = 0;
+    if ((!ler_nome_2(p, &s.nome, &pos_nome, "nome do contador")) || (!esperar(p, TK_ASSIGN, "'='"))) {
+        return none;
+    }
+    s.expr = analisar_expr(p);
+    if ((s.expr == none) || (!analisar_fim_do_for2(p, s))) {
+        return none;
+    }
+    if (!analisar_corpo_de_laco2(p, s)) {
+        return none;
+    }
+    return s;
+}
+
+// "[&]nome [=> [&]nome]"
+function analisar_alvo_do_foreach(*Parser p, *Stmt s): bool {
+    if (!ler_nome_do_for(p, &s.nome, &s.item_ref)) {
+        return false;
+    }
+    if (tipo_atual(p) != TK_FATARROW) {
+        return true;
+    }
+    if (s.item_ref) {
+        return erro_sintaxe(p, "o indice do foreach nao leva '&'; o '&' vai no item");
+    }
+    p.cur += 1;
+    s.nome_indice = s.nome;
+    return ler_nome_do_for(p, &s.nome, &s.item_ref);
+}
+
+function analisar_foreach2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_FOR, token_atual(p).off);
+    s.nome_indice = -1;
+    s.local_indice = -1;
+    p.cur += 1;
+    if (!esperar(p, TK_LPAREN, "'('")) {
+        return none;
+    }
+    const separador = achar_as_separador(p);
+    if (separador == SEM_FIM) {
+        _ = erro_sintaxe(p, "foreach (colecao as item)");
+        return none;
+    }
+    p.as_separador = separador;
+    s.expr = analisar_expr(p);
+    p.as_separador = 0;
+    if ((s.expr == none) || (!esperar(p, KW_AS, "'as'"))) {
+        return none;
+    }
+    if ((!analisar_alvo_do_foreach(p, s)) || (!esperar(p, TK_RPAREN, "')'"))) {
+        return none;
+    }
+    if (!analisar_corpo_de_laco2(p, s)) {
+        return none;
+    }
+    return s;
+}
+
+// ---------- switch ----------
+
+// o case termina em break, return, continue, panic ou if/else com os 2 ramos terminando (D3/P4)
+function case_termina(*Parser p, ?*Stmt cabeca): bool {
+    if (cabeca == none) {
+        return false;
+    }
+    var ultimo = cabeca as *Stmt;
+    while (ultimo.prox != none) {
+        ultimo = ultimo.prox as *Stmt;
+    }
+    const t = ultimo.tipo_no as i32;
+    if (t == ST_BREAK || t == ST_RETURN || t == ST_CONTINUE) {
+        return true;
+    }
+    if (t == ST_IF) {
+        return case_termina(p, ultimo.corpo) && case_termina(p, ultimo.senao);
+    }
+    if (t != ST_CHAMADA || (ultimo.expr as *Expr).tipo_no != (EX_CHAMADA as u8)) {
+        return false;
+    }
+    return common.interner_texto(p.nomes as *common.Interner, (ultimo.expr as *Expr).nome) == "panic";
+}
+
+// tira o 'break' que sai do switch da cauda do case (e dos ramos do if da cauda): ele nao entra na arvore
+function podar_break_da_cauda(*?*Stmt cabeca) {
+    if (*cabeca == none) {
+        return;
+    }
+    ?*Stmt anterior = none;
+    var ultimo = *cabeca as *Stmt;
+    while (ultimo.prox != none) {
+        anterior = ultimo;
+        ultimo = ultimo.prox as *Stmt;
+    }
+    if (ultimo.tipo_no == (ST_BREAK as u8) && ultimo.op == BREAK_DE_SWITCH) {
+        if (anterior == none) {
+            *cabeca = none;
+        } else {
+            const a = anterior as *Stmt;
+            a.prox = none;
+        }
+    } else if (ultimo.tipo_no == (ST_IF as u8)) {
+        podar_break_da_cauda(&ultimo.corpo);
+        podar_break_da_cauda(&ultimo.senao);
+    }
+}
+
+// 'break' de switch que sobrou depois da poda (no meio do case)
+function break_no_meio(?*Stmt cabeca): ?*Stmt {
+    var atual = cabeca;
+    while (atual != none) {
+        const s = atual as *Stmt;
+        if (s.tipo_no == (ST_BREAK as u8) && s.op == BREAK_DE_SWITCH) {
+            return atual;
+        }
+        if (s.tipo_no == (ST_IF as u8)) {
+            const no_entao = break_no_meio(s.corpo);
+            if (no_entao != none) {
+                return no_entao;
+            }
+            const no_senao = break_no_meio(s.senao);
+            if (no_senao != none) {
+                return no_senao;
+            }
+        }
+        atual = s.prox;
+    }
+    return none;
+}
+
+function fechar_corpo_do_caso(*Parser p, *Caso c): bool {
+    if (!case_termina(p, c.corpo)) {
+        return common.diag_relatar(p.diag as *common.Diag, common.E0101, c.pos, "o case nao cai no proximo: termine-o com break, return, continue ou panic");
+    }
+    podar_break_da_cauda(&c.corpo);
+    const sobrou = break_no_meio(c.corpo);
+    if (sobrou != none) {
+        return relatar_nao_suportado_v2(p, (sobrou as *Stmt).pos, "'break' no meio de um case (so no fim)");
+    }
+    return true;
+}
+
+function analisar_caso2(*Parser p, *Caso c): bool {
+    c.pos = token_atual(p).off;
+    c.tipo_nome = -1;
+    c.membro = -1;
+    c.padrao = tipo_atual(p) == KW_DEFAULT;
+    if ((!c.padrao) && (tipo_atual(p) != KW_CASE)) {
+        return erro_sintaxe(p, "'case', 'default' ou '}'");
+    }
+    p.cur += 1;
+    if (!c.padrao) {
+        if (tipo_atual(p) == TK_STAR) {
+            c.tipo_escrito = new(TipoRef, alloc: common.arena_mem(p.arena as *common.Arena));
+            if (!analisar_tipo_ref(p, c.tipo_escrito)) {
+                return false;
+            }
+        } else if (!analisar_alvo_do_caso(p, c)) {
+            return false;
+        }
+        if (!analisar_extras_do_caso(p, c)) {
+            return false;
+        }
+    }
+    if ((!esperar(p, TK_COLON, "':'")) || (!analisar_bloco(p, &c.corpo, true))) {
+        return false;
+    }
+    return fechar_corpo_do_caso(p, c);
+}
+
+// switch (expr) | switch (var r = expr)
+function analisar_switch2(*Parser p): ?*Stmt {
+    const *Stmt s = novo_stmt(p, ST_SWITCH, token_atual(p).off);
+    p.cur += 1;
+    if (!esperar(p, TK_LPAREN, "'('")) {
+        return none;
+    }
+    if (tipo_atual(p) == KW_VAR) {
+        p.cur += 1;
+        u32 pos_nome = 0;
+        if ((!ler_nome_2(p, &s.nome, &pos_nome, "nome do valor do switch")) || (!esperar(p, TK_ASSIGN, "'='"))) {
+            return none;
+        }
+    }
+    s.expr = analisar_expr(p);
+    if ((s.expr == none) || (!esperar(p, TK_RPAREN, "')'"))) {
+        return none;
+    }
+    const niveis = p.niveis;
+    const n = p.nniveis;
+    if (n >= NIVEIS_MAX) {
+        _ = erro_sintaxe(p, "menos lacos e switches aninhados (maximo 64)");
+        return none;
+    }
+    p.niveis = (niveis << 1) | 1;
+    p.nniveis = n + 1;
+    const ok = esperar_abre_bloco(p) && analisar_casos(p, s);
+    p.niveis = niveis;
+    p.nniveis = n;
+    if (!ok) {
+        return none;
+    }
+    s.pos_fim = token_atual(p).off;
+    p.cur += 1;
+    return s;
+}
+
+// ---------- despacho e recuperacao ----------
+
+function analisar_comando2(*Parser p): ?*Stmt {
+    const k = tipo_atual(p);
+    if (k == KW_VAR || k == KW_CONST) {
+        return analisar_var_const2(p);
+    } else if (k == KW_IF) {
+        return analisar_if2(p);
+    } else if (k == KW_WHILE) {
+        return analisar_while2(p);
+    } else if (k == KW_FOR) {
+        return analisar_for2(p);
+    } else if (k == KW_FOREACH) {
+        return analisar_foreach2(p);
+    } else if (k == KW_SWITCH) {
+        return analisar_switch2(p);
+    } else if (k == KW_RETURN) {
+        return analisar_return2(p);
+    } else if (k == KW_BREAK) {
+        return analisar_break2(p);
+    } else if (k == KW_CONTINUE) {
+        return analisar_continue2(p);
+    } else if (k == KW_DEFER) {
+        return analisar_defer2(p);
+    } else if (comeca_declaracao_tipada(p)) {
+        return declarar_tipada2(p, ST_VAR, token_atual(p).off);
+    }
+    return analisar_simples2(p);
+}
+
+// depois do byte em off so ha espacos (ou comentario de linha) ate o fim da linha
+function fim_de_linha_apos([]u8 texto, u32 off): bool {
+    var k = (off as int) + 1;
+    while (texto[k] == 32 || texto[k] == 9 || texto[k] == 13) {
+        k += 1;
+    }
+    return texto[k] == 10 || texto[k] == 0 || (texto[k] == 47 && texto[k + 1] == 47);
+}
+
+// pula ate o ';' do comando ou o '}' que o fecha; false = nao ha como seguir
+function recuperar_comando2(*Parser p, u32 ini): bool {
+    if (p.erros == none || !(p.diag as *common.Diag).tem) {
+        return false;
+    }
+    i32 fundo = 0;
+    i32 chaves = 0;
+    u32 k = ini;
+    const eh_for = (p.toks[ini].tipo as i32) == KW_FOR;
+    const texto = (p.fonte as *common.Fonte).texto;
+    while (true) {
+        const t = p.toks[k].tipo as i32;
+        if (t == TK_EOF) {
+            return false;
+        }
+        if (t == TK_LBRACE) {
+            chaves += 1;
+        } else if (t == TK_RBRACE) {
+            chaves -= 1;
+        }
+        if (t == TK_LBRACE || t == TK_LPAREN || t == TK_LCOLCHETE) {
+            fundo += 1;
+        } else if (t == TK_RPAREN || t == TK_RCOLCHETE) {
+            fundo -= 1;
+        } else if (t == TK_RBRACE) {
+            if (fundo == 0) {
+                break; // o '}' e do bloco de fora
+            }
+            fundo -= 1;
+            if (fundo == 0 && k >= p.cur) {
+                k += 1;
+                if ((p.toks[k].tipo as i32) == TK_SEMI) {
+                    k += 1; // o ';' que fecha o literal ({1, 2, 3};) e do mesmo comando
+                }
+                break;
+            }
+        } else if (t == TK_SEMI && k >= p.cur && (fundo == 0 || (chaves == 0 && !eh_for && fim_de_linha_apos(texto, p.toks[k].off)))) {
+            k += 1; // fundo > 0 aqui = '(' ou '[' sem fechar: o ';' no fim da linha encerra o comando mesmo assim
+            break;
+        }
+        k += 1;
+    }
+    if (k <= ini || !guardar_erro_pendente(p)) {
+        return false;
+    }
+    p.cur = k;
+    p.sem_literal_struct = false;
+    p.as_separador = 0;
+    return true;
+}

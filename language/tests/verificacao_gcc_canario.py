@@ -52,7 +52,7 @@ def Principal():
             print(f"FALHA: {Erro}")
             return 1
     if SemFlagPassa:
-        print(r"GCC CORRIGIU: pode remover -fdisable-tree-widening_mul de driver\processo.c e construir.bat")
+        print(r"GCC CORRIGIU: pode remover -fdisable-tree-widening_mul de driver\processo.c e de runtime\nativo\construir_rt.py")
         return 0
     if ComFlagPassa:
         print("GCC AINDA COM ERRO (flag necessaria)")

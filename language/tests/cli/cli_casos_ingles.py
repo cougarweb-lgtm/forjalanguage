@@ -173,8 +173,8 @@ def CasoProjetoIngles(Forja, PastaSaidas):
     for Lingua, Flag, (Saida, Produto, Depende) in Versoes:
         Pasta = PastaSaidas / f"projeto_{Lingua}"
         Pasta.mkdir()
-        (Pasta / "a.fj").write_text("proc main() {\n    print(1)\n}\n", encoding="utf-8", newline="\n")
-        (Pasta / "b.fj").write_text("proc main() {\n    print(1)\n}\n", encoding="utf-8", newline="\n")
+        (Pasta / "a.fj").write_text("function main() {\n    print(1);\n}\n", encoding="utf-8", newline="\n")
+        (Pasta / "b.fj").write_text("function main() {\n    print(1);\n}\n", encoding="utf-8", newline="\n")
         Manifesto = Pasta / "forja.proj"
         Manifesto.write_text(f"{Saida} = bin\n{Produto} a exe a.fj\n{Produto} b exe b.fj {Depende} a\n", encoding="utf-8", newline="\n")
         Rodada = Rodar(Forja, ["build", Flag, str(Manifesto)])

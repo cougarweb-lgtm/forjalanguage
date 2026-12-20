@@ -9,7 +9,7 @@
  *           do proc da Forja (V_PROC), que cria o fio por forja_fio_da_ponte. Panic na filha = relatorio unico e exit 101 (rt_fio.c, P45).
  *
  * Os prototipos sao a mao, sem windows.h (como rt_sys_win.c). Objeto so entra na ligacao quando o programa referencia forja_thread_* (RuntimeUsaRyu).
- * Verificacao: construir.bat e tests\nativo\m5c\thread (verificar_thread_p47.py).
+ * Verificacao: runtime\nativo\construir_rt.py e tests\nativo\m5c\thread (verificar_thread_p47.py).
  */
 #include <stdint.h>
 #include <stddef.h>

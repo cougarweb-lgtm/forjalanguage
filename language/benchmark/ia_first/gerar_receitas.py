@@ -11,8 +11,9 @@ Saidas:
   MEM-FORJA-GUIA-01.txt (LF): a secao "## MEM-FORJA-GUIA-01" inteira. Cada receita vira um bloco `**#tag #sinonimo...** - FEITO (receita testada)`; os blocos do
      texto antigo cujas tags nao aparecem em nenhuma receita seguem como estavam, marcados `NAO TESTADO` (nao somem: sao conteudo que ainda nao virou receita).
      Quem aplica no claude_memory.db e o main (extrair_mem.py / reimportar_mem.py); este script nao toca o banco.
-Versao: 0.2.0
-Changelog: 0.2.0 - bullets `- **` do GUIA-01 antigo (texto manual, sem `**#tag**`, ex.: "Rede e URL" com #http/#email) entram intactos no topo da secao; antes eram descartados.
+Versao: 0.3.0
+Changelog: 0.3.0 - F6 (sintaxe v2): a marca `/* forja v2 */` pode abrir a linha 1 antes de `// receita:` (igual ao verificar_receitas 0.3.0).
+           0.2.0 - bullets `- **` do GUIA-01 antigo (texto manual, sem `**#tag**`, ex.: "Rede e URL" com #http/#email) entram intactos no topo da secao; antes eram descartados.
            0.1.0 - POS-Z (colinha de bolso): primeira versao.
 Verificacao: python -I gerar_receitas.py --selftest
 """
@@ -22,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-LANG = Path(r"C:\Users\USUARIO\Documents\TEMPO\DESENVOLVIMENTO\FORJA\language")
+LANG = Path(r"C:\DESENVOLVIMENTO\FORJA\language")
 RECEITAS_PADRAO = LANG / "tests" / "receitas"
 DOC_PADRAO = LANG / "doc" / "receitas.txt"
 SAIDA_MEM_PADRAO = Path(tempfile.gettempdir()) / "ia1_doc_mem"
@@ -38,6 +39,7 @@ def LerReceita(Arquivo):
     """Devolve {tag, tags, titulo, notas, programa} de uma receita; ValueError se o cabecalho nao tem os 4 campos."""
     Campos = {"receita": [], "tags": [], "titulo": [], "nota": []}
     Linhas = Arquivo.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n")
+    Linhas[0] = Linhas[0].removeprefix("/* forja v2 */ ")  # F6: a marca da sintaxe v2 pode abrir a linha 1
     Fim = 0
     for Numero, Linha in enumerate(Linhas):
         Achou = PADRAO_CAMPO.match(Linha)

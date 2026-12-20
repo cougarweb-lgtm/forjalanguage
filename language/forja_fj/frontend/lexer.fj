@@ -1,886 +1,1201 @@
-// frontend/lexer.fj - porte de compiler/frontend/lexer.c, compiler/frontend/lexer.h
+/* forja v2 */ // frontend/lexer.fj - porte de compiler/frontend/lexer.c, compiler/frontend/lexer.h
 // sha256 de frontend/lexer.c: a42d0024ac6a4835d4e79abb19077456d6cb82414f14b8006ae0a08ec67fbb4f
 // sha256 de frontend/lexer.h: 7a0455ace0e654e886ade56e513de694de8ced270bd9994ece116e33ee287d29
 // gerado por c2forja esqueleto 0.3.2
 // Versao: 0.1.0
 
-import "common"
+import "common";
 
 pub struct LexerComentario {
-    inicio: u32
-    fim: u32
+    u32 inicio;
+    u32 fim;
 }
 
 pub struct Lexer {
-    fonte: ?^common.Fonte
-    nomes: ?^common.Interner
-    diag: ?^common.Diag
-    erros: ?^common.DiagLista
-    comentarios: ?^[dynamic]LexerComentario
-    tokens: [dynamic]Token
-    inicio: u32
+    ?*common.Fonte fonte;
+    ?*common.Interner nomes;
+    ?*common.Diag diag;
+    ?*common.DiagLista erros;
+    ?*[dynamic]LexerComentario comentarios;
+    [dynamic]Token tokens;
+    u32 inicio;
+    bool dialeto; // F1: true so com a marca `/* forja v2 */` no comeco da linha 1 (ver lexer_marca_v2)
+    u32 fim; // F3: 0 = ate o fim da fonte; senao o lexer para aqui (um trecho da fonte concatenada)
+    bool viu_cifrao; // F6/P3: '$' de PHP ja relatado (v2): os seguintes sao pulados sem novo erro
 }
 
-const PALAVRAS_CHAVE: [34]str = {"const", "let", "var", "proc", "struct", "enum", "union", "unit", "pub", "export", "import", "as", "foreign", "test", "if", "else", "for", "in", "while", "switch", "case", "default", "break", "continue", "return", "defer", "try", "or_else", "and", "or", "not", "true", "false", "none"}
-const NOMES_EMBUTIDOS: [33]str = {"i32", "int", "f32", "bool", "print", "main", "expect", "i8", "i16", "i64", "u8", "u16", "u32", "u64", "uint", "f64", "str", "cstr", "rawptr", "link", "new", "make", "dynamic", "map", "bit_set", "soa", "matrix", "size_of", "align_of", "offset_of", "static_assert", "quat", "Allocator"}
+// F1: marca exata do dialeto v2 (so na linha 1; sem a marca o arquivo e v1 e os tokens sao os de hoje)
+pub const str MARCA_V2 = common.MARCA_V2;
+
+const [34]str PALAVRAS_CHAVE = {"const", "let", "var", "proc", "struct", "enum", "union", "unit", "pub", "export", "import", "as", "foreign", "test", "if", "else", "for", "in", "while", "switch", "case", "default", "break", "continue", "return", "defer", "try", "or_else", "and", "or", "not", "true", "false", "none"};
+const [33]str NOMES_EMBUTIDOS = {"i32", "int", "f32", "bool", "print", "main", "expect", "i8", "i16", "i64", "u8", "u16", "u32", "u64", "uint", "f64", "str", "cstr", "rawptr", "link", "new", "make", "dynamic", "map", "bit_set", "soa", "matrix", "size_of", "align_of", "offset_of", "static_assert", "quat", "Allocator"};
 
 // C: frontend/lexer.c:48
-pub proc lexer_nomes_iniciais(nomes: ^common.Interner) {
-    for i in (0 as i32)..<KW_QTD {
-        let arg_1: u32 = (len(PALAVRAS_CHAVE[i]) as u64) as u32
-        let arg_2: str = PALAVRAS_CHAVE[i]
-        let arg_3: ^common.Interner = nomes
-        _ = common.internar(arg_3, arg_2, arg_1)
+pub function lexer_nomes_iniciais(*common.Interner nomes) {
+    for (var i = (0 as i32); i < KW_QTD; i++) {
+        const u32 arg_1 = (len(PALAVRAS_CHAVE[i]) as u64) as u32;
+        const str arg_2 = PALAVRAS_CHAVE[i];
+        const *common.Interner arg_3 = nomes;
+        _ = common.internar(arg_3, arg_2, arg_1);
     }
-    for i in (0 as i32)..<(SYM_QTD - KW_QTD) {
-        let arg_4: u32 = (len(NOMES_EMBUTIDOS[i]) as u64) as u32
-        let arg_5: str = NOMES_EMBUTIDOS[i]
-        let arg_6: ^common.Interner = nomes
-        _ = common.internar(arg_6, arg_5, arg_4)
+    for (var i = (0 as i32); i < (SYM_QTD - KW_QTD); i++) {
+        const u32 arg_4 = (len(NOMES_EMBUTIDOS[i]) as u64) as u32;
+        const str arg_5 = NOMES_EMBUTIDOS[i];
+        const *common.Interner arg_6 = nomes;
+        _ = common.internar(arg_6, arg_5, arg_4);
     }
 }
 
 // C: frontend/lexer.c:54
-proc eh_digito(ch: u8) -> bool {
-    return (common.c2f_char_i32(ch) >= 48) and (common.c2f_char_i32(ch) <= 57) // '0' '9'
+function eh_digito(u8 ch): bool {
+    return (common.c2f_char_i32(ch) >= 48) && (common.c2f_char_i32(ch) <= 57); // '0' '9'
 }
 
 // C: frontend/lexer.c:55
-proc eh_inicio_de_nome(ch: u8) -> bool {
-    return (((common.c2f_char_i32(ch) >= 65) and (common.c2f_char_i32(ch) <= 90)) or ((common.c2f_char_i32(ch) >= 97) and (common.c2f_char_i32(ch) <= 122))) or (ch == 95) // 'A' 'Z' 'a' 'z' '_'
+function eh_inicio_de_nome(u8 ch): bool {
+    return (((common.c2f_char_i32(ch) >= 65) && (common.c2f_char_i32(ch) <= 90)) || ((common.c2f_char_i32(ch) >= 97) && (common.c2f_char_i32(ch) <= 122))) || (ch == 95); // 'A' 'Z' 'a' 'z' '_'
 }
 
 // C: frontend/lexer.c:56
-proc eh_parte_de_nome(ch: u8) -> bool {
-    return (common.c2f_b2i32(eh_inicio_de_nome(ch)) != 0) or (common.c2f_b2i32(eh_digito(ch)) != 0)
+function eh_parte_de_nome(u8 ch): bool {
+    return (common.c2f_b2i32(eh_inicio_de_nome(ch)) != 0) || (common.c2f_b2i32(eh_digito(ch)) != 0);
 }
 
 // C: frontend/lexer.c:58
-proc empurrar_token(lx: ^Lexer, tipo: i32, off: u32, len_c: u32, sym: i32) {
-    var tam: u32 = len_c
-    if tam > 65535 { // UINT16_MAX: len satura
-        tam = 65535
+function empurrar_token(*Lexer lx, i32 tipo, u32 off, u32 len_c, i32 sym) {
+    u32 tam = len_c;
+    if (tam > 65535) { // UINT16_MAX: len satura
+        tam = 65535;
     }
-    append(&lx.tokens, item = Token{off = off, sym = sym, len_c = tam as u16, tipo = tipo as u8})
+    append(&lx.tokens, item: Token{off: off, sym: sym, len_c: tam as u16, tipo: tipo as u8});
 }
 
 // C2F-33: nao ha visao str de bytes sem copia; o texto lido da Fonte vira str de heap so para internar (Internar copia o nome na arena)
-proc internar_bytes(lx: ^Lexer, s: []u8, ini: u32, tam: u32) -> i32 {
-    let t = from_bytes(s[ini..<(ini + tam)], alloc = heap)
-    defer delete(t)
-    return common.internar(lx.nomes as ^common.Interner, t, tam)
+function internar_bytes(*Lexer lx, []u8 s, u32 ini, u32 tam): i32 {
+    const t = from_bytes(s[ini..<(ini + tam)], alloc: heap);
+    defer delete(t);
+    return common.internar(lx.nomes as *common.Interner, t, tam);
 }
 
 // C: frontend/lexer.c:68
-proc empurrar_quebra(lx: ^Lexer, off: u32) {
-    let v: ^[dynamic]Token = &lx.tokens
-    if ((len(v^) as u64) == 0) or (v[(len(v^) as u64) - 1].tipo == (TK_NL as u8)) {
-        return
+function empurrar_quebra(*Lexer lx, u32 off) {
+    if (lx.dialeto) { // F1: na v2 a quebra nao separa comandos (quem separa e o ;)
+        return;
     }
-    empurrar_token(lx, TK_NL, off, 1, -1)
+    const *[dynamic]Token v = &lx.tokens;
+    if (((len(*v) as u64) == 0) || (v[(len(*v) as u64) - 1].tipo == (TK_NL as u8))) {
+        return;
+    }
+    empurrar_token(lx, TK_NL, off, 1, -1);
 }
 
 // C: frontend/lexer.c:76
 // F4: uma sequencia de digitos decimais; '_' so entra entre dois digitos (1_000)
-proc fim_dos_digitos(s: []u8, i: u32) -> u32 {
-    var j: u32 = i
-    while eh_digito(s[j]) or ((s[j] == 95) and eh_digito(s[j + 1])) { // '_'
-        j += 1
+function fim_dos_digitos([]u8 s, u32 i): u32 {
+    u32 j = i;
+    while (eh_digito(s[j]) || ((s[j] == 95) && eh_digito(s[j + 1]))) { // '_'
+        j += 1;
     }
-    return j
+    return j;
 }
 
 // F4: 1.5 e 1e9, 1.5e-3, 2E+4 (sinal dentro do token); um 'e' sem digito nao entra aqui (quem avisa e numero_mal_formado)
-proc fim_do_numero(s: []u8, i: u32, real: ^bool) -> u32 {
-    var j: u32 = fim_dos_digitos(s, i)
-    real^ = (s[j] == 46) and (common.c2f_b2i32(eh_digito(s[j + 1])) != 0) // '.'
-    if real^ {
-        j = fim_dos_digitos(s, j + 1)
+function fim_do_numero([]u8 s, u32 i, *bool real): u32 {
+    u32 j = fim_dos_digitos(s, i);
+    *real = (s[j] == 46) && (common.c2f_b2i32(eh_digito(s[j + 1])) != 0); // '.'
+    if (*real) {
+        j = fim_dos_digitos(s, j + 1);
     }
-    if expoente_com_digito(s, j) {
-        real^ = true
-        var k: u32 = j + 1
-        if (s[k] == 43) or (s[k] == 45) { // '+' '-'
-            k += 1
+    if (expoente_com_digito(s, j)) {
+        *real = true;
+        u32 k = j + 1;
+        if ((s[k] == 43) || (s[k] == 45)) { // '+' '-'
+            k += 1;
         }
-        j = fim_dos_digitos(s, k)
+        j = fim_dos_digitos(s, k);
     }
-    return j
+    return j;
 }
 
 // F4: 'e' ou 'E' no fim do numero, com sinal opcional e digito logo depois
-proc expoente_com_digito(s: []u8, j: u32) -> bool {
-    if (s[j] != 101) and (s[j] != 69) { // 'e' 'E'
-        return false
+function expoente_com_digito([]u8 s, u32 j): bool {
+    if ((s[j] != 101) && (s[j] != 69)) { // 'e' 'E'
+        return false;
     }
-    var k: u32 = j + 1
-    if (s[k] == 43) or (s[k] == 45) { // '+' '-'
-        k += 1
+    u32 k = j + 1;
+    if ((s[k] == 43) || (s[k] == 45)) { // '+' '-'
+        k += 1;
     }
-    return eh_digito(s[k])
+    return eh_digito(s[k]);
 }
 
 // F4: '_' solto e 'e' sem digito depois do numero = E0001 (1_ 1__0 1_.5 1e 1e_5 1e+)
-proc numero_mal_formado(lx: ^Lexer, s: []u8, fim: u32) -> bool {
-    if (s[fim] == 95) or ((s[fim] == 46) and (s[fim + 1] == 95)) { // '_' ; '.' '_'
-        _ = common.diag_relatar(lx.diag as ^common.Diag, common.E0001, fim, "sublinhado so vale entre digitos (1_000; nao no fim, duplo nem colado a '.' ou 'e')")
-        return true
+function numero_mal_formado(*Lexer lx, []u8 s, u32 fim): bool {
+    if ((s[fim] == 95) || ((s[fim] == 46) && (s[fim + 1] == 95))) { // '_' ; '.' '_'
+        _ = common.diag_relatar(lx.diag as *common.Diag, common.E0001, fim, "sublinhado so vale entre digitos (1_000; nao no fim, duplo nem colado a '.' ou 'e')");
+        return true;
     }
-    if ((s[fim] == 101) or (s[fim] == 69)) and (not expoente_com_digito(s, fim)) { // 'e' 'E'
-        _ = common.diag_relatar(lx.diag as ^common.Diag, common.E0001, fim, "expoente sem digito: escreva 1e9, 1.5e-3 ou 2E+4")
-        return true
+    if (((s[fim] == 101) || (s[fim] == 69)) && (!expoente_com_digito(s, fim))) { // 'e' 'E'
+        _ = common.diag_relatar(lx.diag as *common.Diag, common.E0001, fim, "expoente sem digito: escreva 1e9, 1.5e-3 ou 2E+4");
+        return true;
     }
-    return false
+    return false;
 }
 
 // C: frontend/lexer.c:87
-proc eh_prefixo_de_numero(a: u8, b: u8) -> bool {
-    return (a == 48) and ((b == 120) or (b == 98)) // '0' 'x' 'b'
+function eh_prefixo_de_numero(u8 a, u8 b): bool {
+    return (a == 48) && ((b == 120) || (b == 98)); // '0' 'x' 'b'
 }
 
 // C: frontend/lexer.c:89
-proc eh_digito_hex(ch: u8) -> bool {
-    return ((common.c2f_b2i32(eh_digito(ch)) != 0) or ((common.c2f_char_i32(ch) >= 97) and (common.c2f_char_i32(ch) <= 102))) or ((common.c2f_char_i32(ch) >= 65) and (common.c2f_char_i32(ch) <= 70)) // 'a' 'f' 'A' 'F'
+function eh_digito_hex(u8 ch): bool {
+    return ((common.c2f_b2i32(eh_digito(ch)) != 0) || ((common.c2f_char_i32(ch) >= 97) && (common.c2f_char_i32(ch) <= 102))) || ((common.c2f_char_i32(ch) >= 65) && (common.c2f_char_i32(ch) <= 70)); // 'a' 'f' 'A' 'F'
 }
 
 // C: frontend/lexer.c:93
-proc ler_numero_prefixado(lx: ^Lexer, i: ^u32) -> bool {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    let hex: bool = s[i^ + 1] == 120 // 'x'
-    var j: u32 = i^ + 2
-    while eh_parte_de_nome(s[j]) {
-        j += 1
+function ler_numero_prefixado(*Lexer lx, *u32 i): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    const bool hex = s[*i + 1] == 120; // 'x'
+    const bool octal = s[*i + 1] == 111; // 'o' F1: so no dialeto v2
+    u32 j = *i + 2;
+    while (eh_parte_de_nome(s[j])) {
+        j += 1;
     }
-    if j == (i^ + 2) {
-        let prefixo = common.c2f_byte_texto(common.c2f_char_i32(s[i^ + 1]) as u8)
-        defer delete(prefixo)
-        let msg_1 = format(f"faltam digitos depois de '0{prefixo}'", alloc = heap)
-        defer delete(msg_1)
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, i^, msg_1)
+    if (j == (*i + 2)) {
+        const prefixo = common.c2f_byte_texto(common.c2f_char_i32(s[*i + 1]) as u8);
+        defer delete(prefixo);
+        const msg_1 = format(f"faltam digitos depois de '0{prefixo}'", alloc: heap);
+        defer delete(msg_1);
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, *i, msg_1);
     }
-    for k in (i^ + 2)..<j {
-        if s[k] == 95 { // '_': so entre digitos (0xFF_FF, 0b1010_0101)
-            if (k == (i^ + 2)) or (k == (j - 1)) or (s[k + 1] == 95) {
-                return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, k, "sublinhado so vale entre digitos (0xFF_FF; nao no inicio, no fim nem duplo)")
+    for (var k = (*i + 2); k < j; k++) {
+        if (s[k] == 95) { // '_': so entre digitos (0xFF_FF, 0b1010_0101)
+            if ((k == (*i + 2)) || (k == (j - 1)) || (s[k + 1] == 95)) {
+                return common.diag_relatar(lx.diag as *common.Diag, common.E0001, k, "sublinhado so vale entre digitos (0xFF_FF; nao no inicio, no fim nem duplo)");
             }
-            continue
+            continue;
         }
-        var tern_1: i32 = common.c2f_b2i32((s[k] == 48) or (s[k] == 49))
-        if common.c2f_b2i32(hex) != 0 {
-            tern_1 = common.c2f_b2i32(eh_digito_hex(s[k]))
+        i32 tern_1 = common.c2f_b2i32((s[k] == 48) || (s[k] == 49));
+        if (common.c2f_b2i32(hex) != 0) {
+            tern_1 = common.c2f_b2i32(eh_digito_hex(s[k]));
         }
-        if tern_1 != 0 { // '0' '1'
-            continue
+        if (octal) {
+            tern_1 = common.c2f_b2i32((s[k] >= 48) && (s[k] <= 55)); // '0' '7'
         }
-        var tern_2: str = "binario"
-        if common.c2f_b2i32(hex) != 0 {
-            tern_2 = "hexadecimal"
+        if (tern_1 != 0) { // '0' '1'
+            continue;
         }
-        var tern_3: str = "0 e 1"
-        if common.c2f_b2i32(hex) != 0 {
-            tern_3 = "0-9 e a-f"
+        str tern_2 = "binario";
+        if (common.c2f_b2i32(hex) != 0) {
+            tern_2 = "hexadecimal";
         }
-        let ruim = common.c2f_byte_texto(common.c2f_char_i32(s[k]) as u8)
-        defer delete(ruim)
-        let msg_2 = format(f"'{ruim}' nao e digito {tern_2} (use {tern_3})", alloc = heap)
-        defer delete(msg_2)
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, k, msg_2)
+        str tern_3 = "0 e 1";
+        if (common.c2f_b2i32(hex) != 0) {
+            tern_3 = "0-9 e a-f";
+        }
+        if (octal) {
+            tern_2 = "octal";
+            tern_3 = "0 a 7";
+        }
+        const ruim = common.c2f_byte_texto(common.c2f_char_i32(s[k]) as u8);
+        defer delete(ruim);
+        const msg_2 = format(f"'{ruim}' nao e digito {tern_2} (use {tern_3})", alloc: heap);
+        defer delete(msg_2);
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, k, msg_2);
     }
-    empurrar_token(lx, TK_INT, i^, j - i^, -1)
-    i^ = j
-    return true
+    empurrar_token(lx, TK_INT, *i, j - *i, -1);
+    *i = j;
+    return true;
+}
+
+// F1: '++' ou '--' (nenhum literal do v1 comeca assim)
+pub function eh_incremento(u8 a, u8 b): bool {
+    return a == b && (a == 43 || a == 45); // '+' '-'
 }
 
 // C: frontend/lexer.c:112
-pub proc lexer_ler_inteiro_u64(s: []u8, valor: ^u64) -> bool {
+pub function lexer_ler_inteiro_u64([]u8 s, *u64 valor): bool {
     // C2F-18/N1: cursor (s, k); o C le ate o NUL, aqui o fim da fatia conta como NUL (c2f_nul_em_b)
-    var v: u64 = 0
-    var k: int = 0
-    if common.c2f_nul_em_b(s, 0) == 39 { // '\'' F4: 'a' e o escape valem o byte
-        valor^ = valor_do_caractere(s)
-        return true
+    u64 v = 0;
+    int k = 0;
+    if (common.c2f_nul_em_b(s, 0) == 39) { // '\'' F4: 'a' e o escape valem o byte
+        *valor = valor_do_caractere(s);
+        return true;
     }
-    if eh_prefixo_de_numero(common.c2f_nul_em_b(s, 0), common.c2f_nul_em_b(s, 1)) {
-        let hex: bool = common.c2f_nul_em_b(s, 1) == 120 // 'x'
-        k = 2
-        while true {
-            let c: u8 = common.c2f_nul_em_b(s, k)
-            if c == 95 { // '_' F4: separador ja validado pelo lexico
-                k += 1
-                continue
-            }
-            var cabe: bool = (c == 48) or (c == 49) // '0' '1'
-            if hex {
-                cabe = eh_digito_hex(c)
-            }
-            if not cabe {
-                break
-            }
-            var d: u64 = (c as u64) - 48 // '0'
-            if not eh_digito(c) {
-                d = (((c | 32) as u64) - 97) + 10 // 'a'
-            }
-            var corte: u64 = 63
-            if hex {
-                corte = 60
-            }
-            if (v >> corte) != 0 {
-                return false
-            }
-            var desloca: u64 = 1
-            if hex {
-                desloca = 4
-            }
-            v = (v << desloca) | d
-            k += 1
-        }
-        valor^ = v
-        return true
+    if (eh_incremento(common.c2f_nul_em_b(s, 0), common.c2f_nul_em_b(s, 1))) { // F1: o 1 implicito de x++ e x-- (v2)
+        *valor = 1;
+        return true;
     }
-    while true {
-        let c: u8 = common.c2f_nul_em_b(s, k)
-        if c == 95 { // '_' F4
-            k += 1
-            continue
+    const bool oct = (common.c2f_nul_em_b(s, 0) == 48) && (common.c2f_nul_em_b(s, 1) == 111); // '0' 'o' F1: 0o755
+    if (eh_prefixo_de_numero(common.c2f_nul_em_b(s, 0), common.c2f_nul_em_b(s, 1)) || oct) {
+        const bool hex = common.c2f_nul_em_b(s, 1) == 120; // 'x'
+        k = 2;
+        while (true) {
+            const u8 c = common.c2f_nul_em_b(s, k);
+            if (c == 95) { // '_' F4: separador ja validado pelo lexico
+                k += 1;
+                continue;
+            }
+            bool cabe = (c == 48) || (c == 49); // '0' '1'
+            if (hex) {
+                cabe = eh_digito_hex(c);
+            }
+            if (oct) {
+                cabe = (c >= 48) && (c <= 55); // '0' '7'
+            }
+            if (!cabe) {
+                break;
+            }
+            u64 d = (c as u64) - 48; // '0'
+            if (!eh_digito(c)) {
+                d = (((c | 32) as u64) - 97) + 10; // 'a'
+            }
+            u64 corte = 63;
+            if (hex) {
+                corte = 60;
+            }
+            if (oct) {
+                corte = 61;
+            }
+            if ((v >> corte) != 0) {
+                return false;
+            }
+            u64 desloca = 1;
+            if (hex) {
+                desloca = 4;
+            }
+            if (oct) {
+                desloca = 3;
+            }
+            v = (v << desloca) | d;
+            k += 1;
         }
-        if not eh_digito(c) {
-            break
-        }
-        let d: u64 = (c as u64) - 48 // '0'
-        if v > ((18446744073709551615 - d) / 10) {
-            return false
-        }
-        v = (v * 10) + d
-        k += 1
+        *valor = v;
+        return true;
     }
-    valor^ = v
-    return true
+    while (true) {
+        const u8 c = common.c2f_nul_em_b(s, k);
+        if (c == 95) { // '_' F4
+            k += 1;
+            continue;
+        }
+        if (!eh_digito(c)) {
+            break;
+        }
+        const u64 d = (c as u64) - 48; // '0'
+        if (v > ((18446744073709551615 - d) / 10)) {
+            return false;
+        }
+        v = (v * 10) + d;
+        k += 1;
+    }
+    *valor = v;
+    return true;
 }
 
 // F4 (D4): valor do literal 'x': o byte, ou o escape (ver valor_do_escape)
-proc valor_do_caractere(s: []u8) -> u64 {
-    let c: u8 = common.c2f_nul_em_b(s, 1)
-    if c != 92 { // '\\'
-        return c as u64
+function valor_do_caractere([]u8 s): u64 {
+    const u8 c = common.c2f_nul_em_b(s, 1);
+    if (c != 92) { // '\\'
+        return c as u64;
     }
-    return valor_do_escape(s, 1)
+    return valor_do_escape(s, 1);
 }
 
 // F4/F5 (D4): valor do escape que comeca na barra s[k] (n t r 0 xHH; barra-dupla e aspas valem o proprio byte); so chamar com tamanho_do_escape > 0
-pub proc valor_do_escape(s: []u8, k: u32) -> u64 {
-    let e: u8 = s[k + 1]
-    if e == 110 { // 'n'
-        return 10
-    } else if e == 116 { // 't'
-        return 9
-    } else if e == 114 { // 'r'
-        return 13
-    } else if e == 48 { // '0'
-        return 0
-    } else if e == 120 { // 'x'
-        let alto: u64 = (s[k + 2] | 32) as u64
-        let baixo: u64 = (s[k + 3] | 32) as u64
-        return (valor_do_digito_hex(alto) * 16) + valor_do_digito_hex(baixo)
+pub function valor_do_escape([]u8 s, u32 k): u64 {
+    const u8 e = s[k + 1];
+    if (e == 110) { // 'n'
+        return 10;
+    } else if (e == 116) { // 't'
+        return 9;
+    } else if (e == 114) { // 'r'
+        return 13;
+    } else if (e == 48) { // '0'
+        return 0;
+    } else if (e == 120) { // 'x'
+        const u64 alto = (s[k + 2] | 32) as u64;
+        const u64 baixo = (s[k + 3] | 32) as u64;
+        return (valor_do_digito_hex(alto) * 16) + valor_do_digito_hex(baixo);
     }
-    return e as u64
+    return e as u64;
 }
 
 // F4: 0-9 e a-f (ja validados pelo lexico, c | 32 em minuscula)
-proc valor_do_digito_hex(ch: u64) -> u64 {
-    if ch <= 57 { // '9'
-        return ch - 48
+function valor_do_digito_hex(u64 ch): u64 {
+    if (ch <= 57) { // '9'
+        return ch - 48;
     }
-    return (ch - 97) + 10 // 'a'
+    return (ch - 97) + 10; // 'a'
 }
 
 // C: frontend/lexer.c:136
-proc casar_simbolo(s: []u8, tipo: ^i32) -> u32 {
-    let a: u8 = s[0]
-    let b: u8 = s[1]
-    let sw_1 = common.c2f_char_i32(a)
-    if sw_1 == 40 { // '('
-        tipo^ = TK_LPAREN
-        return 1
-    } else if sw_1 == 41 { // ')'
-        tipo^ = TK_RPAREN
-        return 1
-    } else if sw_1 == 123 { // '{'
-        tipo^ = TK_LBRACE
-        return 1
-    } else if sw_1 == 125 { // '}'
-        tipo^ = TK_RBRACE
-        return 1
-    } else if sw_1 == 44 { // ','
-        tipo^ = TK_COMMA
-        return 1
-    } else if sw_1 == 58 { // ':'
-        tipo^ = TK_COLON
-        return 1
-    } else if sw_1 == 42 { // '*'
-        if b == 61 { // '='
-            tipo^ = TK_STAREQ
-            return 2
+function casar_simbolo([]u8 s, *i32 tipo): u32 {
+    const u8 a = s[0];
+    const u8 b = s[1];
+    const sw_1 = common.c2f_char_i32(a);
+    if (sw_1 == 40) { // '('
+        *tipo = TK_LPAREN;
+        return 1;
+    } else if (sw_1 == 41) { // ')'
+        *tipo = TK_RPAREN;
+        return 1;
+    } else if (sw_1 == 123) { // '{'
+        *tipo = TK_LBRACE;
+        return 1;
+    } else if (sw_1 == 125) { // '}'
+        *tipo = TK_RBRACE;
+        return 1;
+    } else if (sw_1 == 44) { // ','
+        *tipo = TK_COMMA;
+        return 1;
+    } else if (sw_1 == 58) { // ':'
+        *tipo = TK_COLON;
+        return 1;
+    } else if (sw_1 == 42) { // '*'
+        if (b == 61) { // '='
+            *tipo = TK_STAREQ;
+            return 2;
         }
-        tipo^ = TK_STAR
-        return 1
-    } else if sw_1 == 47 { // '/'
-        if b == 61 { // '='
-            tipo^ = TK_SLASHEQ
-            return 2
+        *tipo = TK_STAR;
+        return 1;
+    } else if (sw_1 == 47) { // '/'
+        if (b == 61) { // '='
+            *tipo = TK_SLASHEQ;
+            return 2;
         }
-        tipo^ = TK_SLASH
-        return 1
-    } else if sw_1 == 37 { // '%'
-        if b == 61 { // '='
-            tipo^ = TK_PERCENTEQ
-            return 2
+        *tipo = TK_SLASH;
+        return 1;
+    } else if (sw_1 == 37) { // '%'
+        if (b == 61) { // '='
+            *tipo = TK_PERCENTEQ;
+            return 2;
         }
-        tipo^ = TK_PERCENT
-        return 1
-    } else if sw_1 == 94 { // '^'
-        tipo^ = TK_CARET
-        return 1
-    } else if sw_1 == 38 { // '&'
-        if b == 61 { // '='
-            tipo^ = TK_AMPEQ
-            return 2
+        *tipo = TK_PERCENT;
+        return 1;
+    } else if (sw_1 == 94) { // '^'
+        *tipo = TK_CARET;
+        return 1;
+    } else if (sw_1 == 38) { // '&'
+        if (b == 61) { // '='
+            *tipo = TK_AMPEQ;
+            return 2;
         }
-        tipo^ = TK_AMP
-        return 1
-    } else if sw_1 == 61 { // '='
-        if b == 61 { // '='
-            tipo^ = TK_EQ
-            return 2
+        *tipo = TK_AMP;
+        return 1;
+    } else if (sw_1 == 61) { // '='
+        if (b == 61) { // '='
+            *tipo = TK_EQ;
+            return 2;
         }
-        tipo^ = TK_ASSIGN
-        return 1
-    } else if sw_1 == 33 { // '!'
-        if b == 61 { // '='
-            tipo^ = TK_NE
-            return 2
+        *tipo = TK_ASSIGN;
+        return 1;
+    } else if (sw_1 == 33) { // '!'
+        if (b == 61) { // '='
+            *tipo = TK_NE;
+            return 2;
         }
-        tipo^ = TK_BANG
-        return 1
-    } else if sw_1 == 124 { // '|'
-        if b == 61 { // '='
-            tipo^ = TK_PIPEEQ
-            return 2
+        *tipo = TK_BANG;
+        return 1;
+    } else if (sw_1 == 124) { // '|'
+        if (b == 61) { // '='
+            *tipo = TK_PIPEEQ;
+            return 2;
         }
-        tipo^ = TK_PIPE
-        return 1
-    } else if sw_1 == 126 { // '~'
-        if b == 61 { // '='
-            tipo^ = TK_TILEQ
-            return 2
+        *tipo = TK_PIPE;
+        return 1;
+    } else if (sw_1 == 126) { // '~'
+        if (b == 61) { // '='
+            *tipo = TK_TILEQ;
+            return 2;
         }
-        tipo^ = TK_TIL
-        return 1
-    } else if sw_1 == 35 { // '#'
-        tipo^ = TK_HASH
-        return 1
-    } else if sw_1 == 63 { // '?'
-        tipo^ = TK_INTERROGA
-        return 1
-    } else if sw_1 == 91 { // '['
-        tipo^ = TK_LCOLCHETE
-        return 1
-    } else if sw_1 == 93 { // ']'
-        tipo^ = TK_RCOLCHETE
-        return 1
-    } else if sw_1 == 60 { // '<'
-        if (b == 60) and (s[2] == 61) { // '<' '='
-            tipo^ = TK_SHLEQ
-            return 3
+        *tipo = TK_TIL;
+        return 1;
+    } else if (sw_1 == 35) { // '#'
+        *tipo = TK_HASH;
+        return 1;
+    } else if (sw_1 == 63) { // '?'
+        *tipo = TK_INTERROGA;
+        return 1;
+    } else if (sw_1 == 91) { // '['
+        *tipo = TK_LCOLCHETE;
+        return 1;
+    } else if (sw_1 == 93) { // ']'
+        *tipo = TK_RCOLCHETE;
+        return 1;
+    } else if (sw_1 == 60) { // '<'
+        if ((b == 60) && (s[2] == 61)) { // '<' '='
+            *tipo = TK_SHLEQ;
+            return 3;
         }
-        if b == 60 { // '<'
-            tipo^ = TK_SHL
-            return 2
+        if (b == 60) { // '<'
+            *tipo = TK_SHL;
+            return 2;
         }
-        if b == 61 { // '='
-            tipo^ = TK_LE
-            return 2
+        if (b == 61) { // '='
+            *tipo = TK_LE;
+            return 2;
         }
-        tipo^ = TK_LT
-        return 1
-    } else if sw_1 == 62 { // '>'
-        if (b == 62) and (s[2] == 61) { // '>' '='
-            tipo^ = TK_SHREQ
-            return 3
+        *tipo = TK_LT;
+        return 1;
+    } else if (sw_1 == 62) { // '>'
+        if ((b == 62) && (s[2] == 61)) { // '>' '='
+            *tipo = TK_SHREQ;
+            return 3;
         }
-        if b == 62 { // '>'
-            tipo^ = TK_SHR
-            return 2
+        if (b == 62) { // '>'
+            *tipo = TK_SHR;
+            return 2;
         }
-        if b == 61 { // '='
-            tipo^ = TK_GE
-            return 2
+        if (b == 61) { // '='
+            *tipo = TK_GE;
+            return 2;
         }
-        tipo^ = TK_GT
-        return 1
-    } else if sw_1 == 43 { // '+'
-        if b == 61 { // '='
-            tipo^ = TK_PLUSEQ
-            return 2
+        *tipo = TK_GT;
+        return 1;
+    } else if (sw_1 == 43) { // '+'
+        if (b == 61) { // '='
+            *tipo = TK_PLUSEQ;
+            return 2;
         }
-        tipo^ = TK_PLUS
-        return 1
-    } else if sw_1 == 45 { // '-'
-        if b == 61 { // '='
-            tipo^ = TK_MINUSEQ
-            return 2
+        *tipo = TK_PLUS;
+        return 1;
+    } else if (sw_1 == 45) { // '-'
+        if (b == 61) { // '='
+            *tipo = TK_MINUSEQ;
+            return 2;
         }
-        if b == 62 { // '>'
-            tipo^ = TK_ARROW
-            return 2
+        if (b == 62) { // '>'
+            *tipo = TK_ARROW;
+            return 2;
         }
-        tipo^ = TK_MINUS
-        return 1
-    } else if sw_1 == 46 { // '.'
-        if (b == 46) and (s[2] == 60) { // '.' '<'
-            tipo^ = TK_DOTDOTLT
-            return 3
+        *tipo = TK_MINUS;
+        return 1;
+    } else if (sw_1 == 46) { // '.'
+        if ((b == 46) && (s[2] == 60)) { // '.' '<'
+            *tipo = TK_DOTDOTLT;
+            return 3;
         }
-        if (b == 46) and (s[2] == 61) { // '.' '='
-            tipo^ = TK_DOTDOTEQ
-            return 3
+        if ((b == 46) && (s[2] == 61)) { // '.' '='
+            *tipo = TK_DOTDOTEQ;
+            return 3;
         }
-        if b == 46 { // '.'
-            tipo^ = TK_DOTDOT
-            return 2
+        if (b == 46) { // '.'
+            *tipo = TK_DOTDOT;
+            return 2;
         }
-        tipo^ = TK_DOT
-        return 1
+        *tipo = TK_DOT;
+        return 1;
     } else {
-        return 0
+        return 0;
     }
-    return 0
+    return 0;
+}
+
+// F1 (v2): os simbolos que mudam no dialeto v2 (&& || ++ -- => ; ^ ^=); o resto e casar_simbolo
+function casar_simbolo_v2([]u8 s, *i32 tipo): u32 {
+    const u8 a = s[0];
+    const u8 b = s[1];
+    if ((a == 38) && (b == 38)) { // '&' '&'
+        *tipo = TK_ANDAND;
+        return 2;
+    }
+    if ((a == 124) && (b == 124)) { // '|' '|'
+        *tipo = TK_OROR;
+        return 2;
+    }
+    if ((a == 43) && (b == 43)) { // '+' '+'
+        *tipo = TK_PLUSPLUS;
+        return 2;
+    }
+    if ((a == 45) && (b == 45)) { // '-' '-'
+        *tipo = TK_MINUSMINUS;
+        return 2;
+    }
+    if ((a == 61) && (b == 62)) { // '=' '>'
+        *tipo = TK_FATARROW;
+        return 2;
+    }
+    if (a == 59) { // ';'
+        *tipo = TK_SEMI;
+        return 1;
+    }
+    if (a == 94) { // '^'
+        if (b == 61) { // '='
+            *tipo = TK_XOREQ;
+            return 2;
+        }
+        *tipo = TK_XOR;
+        return 1;
+    }
+    return casar_simbolo(s, tipo);
+}
+
+// F1: a palavra s[ini..<fim] e igual ao texto dado (byte a byte)
+function palavra_igual([]u8 s, u32 ini, u32 fim, str palavra): bool {
+    const []u8 pb = as_bytes(palavra);
+    if ((fim - ini) != (len(pb) as u32)) {
+        return false;
+    }
+    u32 k = 0;
+    while (k < (fim - ini)) {
+        if (s[ini + k] != pb[k]) {
+            return false;
+        }
+        k += 1;
+    }
+    return true;
+}
+
+// F1 (v2): 0755 e erro: zero a esquerda seguido de digito (0o755 e 0 sozinho nao caem aqui)
+function zero_a_esquerda([]u8 s, u32 i): bool {
+    return (s[i] == 48) && eh_digito(s[i + 1]); // '0'
+}
+
+// F1 (v2): proc, let, and, or e not sao forma antiga: E0110 com a forma certa
+function forma_antiga_v2(*Lexer lx, u32 i, i32 tipo): bool {
+    const d = lx.diag as *common.Diag;
+    if (tipo == KW_PROC) {
+        return common.diag_relatar(d, common.E0110, i, "forma antiga: proc nao existe na v2; use function (function soma(int a, int b): int {)");
+    }
+    if (tipo == KW_LET) {
+        return common.diag_relatar(d, common.E0110, i, "forma antiga: let nao existe na v2; use const x = 1; (nao muda) ou var x = 1; (muda)");
+    }
+    if (tipo == KW_AND) {
+        return common.diag_relatar(d, common.E0110, i, "forma antiga: and nao existe na v2; use && (E logico)");
+    }
+    if (tipo == KW_OR) {
+        return common.diag_relatar(d, common.E0110, i, "forma antiga: or nao existe na v2; use || (OU logico)");
+    }
+    return common.diag_relatar(d, common.E0110, i, "forma antiga: not nao existe na v2; use ! (negacao logica)");
+}
+
+// F6 (v2): `def nome(`, `fn`, `func` e `fun` de outra linguagem. No parser o 1o erro de um fonte v1 sumia: o `proc` mais abaixo para o lexico antes dele
+function funcao_de_outra_linguagem([]u8 s, u32 i, u32 j): bool {
+    if (!(palavra_igual(s, i, j, "def") || palavra_igual(s, i, j, "fn") || palavra_igual(s, i, j, "func") || palavra_igual(s, i, j, "fun"))) {
+        return false;
+    }
+    u32 k = j;
+    while (s[k] == 32 || s[k] == 9) { // ' ' '\t'
+        k += 1;
+    }
+    if (k == j || !eh_inicio_de_nome(s[k])) {
+        return false;
+    }
+    while (eh_parte_de_nome(s[k])) {
+        k += 1;
+    }
+    return s[k] == 40; // '('
+}
+
+// mesma causa e forma do detectar_topo_v2 do parser
+function relatar_funcao_de_outra_linguagem(*Lexer lx, u32 i): bool {
+    const d = lx.diag as *common.Diag;
+    _ = common.diag_relatar(d, common.E0110, i, "forma de outra linguagem: a funcao da v2 comeca com 'function' (nao fn/func/def/fun)");
+    const linha = common.fonte_localizar_no_arquivo(lx.fonte as *common.Fonte, i).linha;
+    const explicacao = format(f"A linha {linha} usa uma forma de outra linguagem, que a sintaxe v2 da Forja nao aceita.", alloc: frame);
+    common.diag_forma(d, explicacao, "Escreva function nome(int a, int b): int { ... }.");
+    return false;
 }
 
 // C: frontend/lexer.c:182
-proc ler_texto(lx: ^Lexer, i: ^u32) -> bool {
-    let f = lx.fonte as ^common.Fonte
-    let s: []u8 = f.texto
-    let n: u32 = f.tam as u32
-    let carrega: bool = eh_caminho_de_load(s, i^)
-    var j: u32 = i^ + 1
-    while (j < n) and (s[j] != 34) and (s[j] != 10) { // '"' '\n'
-        if (s[j] == 92) and (s[j + 1] != 10) and (s[j + 1] != 0) { // '\\' '\n' NUL
-            if carrega {
-                j += 2
+function ler_texto(*Lexer lx, *u32 i): bool {
+    const f = lx.fonte as *common.Fonte;
+    const []u8 s = f.texto;
+    const u32 n = f.tam as u32;
+    const bool carrega = eh_caminho_de_load(s, *i);
+    u32 j = *i + 1;
+    while ((j < n) && (s[j] != 34) && (s[j] != 10)) { // '"' '\n'
+        if ((s[j] == 92) && (s[j + 1] != 10) && (s[j + 1] != 0)) { // '\\' '\n' NUL
+            if (carrega) {
+                j += 2;
             } else {
-                let tam_esc: u32 = tamanho_do_escape(s, j, 34)
-                if tam_esc == 0 {
-                    return escape_invalido(lx, s, j)
+                const u32 tam_esc = tamanho_do_escape(s, j, 34);
+                if (tam_esc == 0) {
+                    return escape_invalido(lx, s, j);
                 }
-                j += tam_esc
+                j += tam_esc;
             }
         } else {
-            j += 1
+            j += 1;
         }
     }
-    if (j >= n) or (s[j] != 34) { // '"'
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, i^, "texto sem fechar na linha: falta a aspa de fechamento")
+    if ((j >= n) || (s[j] != 34)) { // '"'
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, *i, "texto sem fechar na linha: falta a aspa de fechamento");
     }
-    let sym: i32 = internar_bytes(lx, s, i^ + 1, (j - i^) - 1)
-    empurrar_token(lx, TK_TEXTO, i^, (j + 1) - i^, sym)
-    i^ = j + 1
-    return true
+    const i32 sym = internar_bytes(lx, s, *i + 1, (j - *i) - 1);
+    empurrar_token(lx, TK_TEXTO, *i, (j + 1) - *i, sym);
+    *i = j + 1;
+    return true;
 }
 
 // C: frontend/lexer.c:194
-proc ler_nome(lx: ^Lexer, i: ^u32) -> bool {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    var j: u32 = i^ + 1
-    while eh_parte_de_nome(s[j]) {
-        j += 1
+function ler_nome(*Lexer lx, *u32 i): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    u32 j = *i + 1;
+    while (eh_parte_de_nome(s[j])) {
+        j += 1;
     }
     // 'f' colado na aspa abre f"...": testado depois do nome
-    if (s[j] == 34) and (j == (i^ + 1)) and (s[i^] == 102) { // '"' 'f'
-        return lexer_ler_f_texto(lx, i)
+    if ((s[j] == 34) && (j == (*i + 1)) && (s[*i] == 102)) { // '"' 'f'
+        return lexer_ler_f_texto(lx, i);
     }
-    let sym: i32 = internar_bytes(lx, s, i^, j - i^)
-    var tipo: i32 = TK_IDENT
-    if sym < KW_QTD {
-        tipo = KW_CONST + sym
+    const i32 sym = internar_bytes(lx, s, *i, j - *i);
+    i32 tipo = TK_IDENT;
+    if (sym < KW_QTD) {
+        tipo = KW_CONST + sym;
     }
-    empurrar_token(lx, tipo, i^, j - i^, sym)
-    i^ = j
-    return true
+    if (lx.dialeto) {
+        if ((tipo == KW_PROC) || (tipo == KW_LET) || (tipo == KW_AND) || (tipo == KW_OR) || (tipo == KW_NOT)) {
+            return forma_antiga_v2(lx, *i, tipo);
+        }
+        if (funcao_de_outra_linguagem(s, *i, j)) {
+            return relatar_funcao_de_outra_linguagem(lx, *i);
+        }
+        if (palavra_igual(s, *i, j, "function")) { // F1: function e o proc da v2
+            tipo = KW_PROC;
+        } else if (palavra_igual(s, *i, j, "foreach")) { // F1: foreach reservada na v2
+            tipo = KW_FOREACH;
+        }
+    }
+    empurrar_token(lx, tipo, *i, j - *i, sym);
+    *i = j;
+    return true;
 }
 
 // C: frontend/lexer.c:208
 // C2F: s era `const char *` (str); aqui []u8 (a Fonte, SENT): o C anda para tras ate o '\n' e le alem do fim, o que um str nao permite
-proc linha_comeca_com_for_c(s: []u8, i: u32) -> bool {
-    var k: u32 = i
-    while (k > 0) and (s[k - 1] != 10) { // '\n'
-        k -= 1
+function linha_comeca_com_for_c([]u8 s, u32 i): bool {
+    u32 k = i;
+    while ((k > 0) && (s[k - 1] != 10)) { // '\n'
+        k -= 1;
     }
-    while (s[k] == 32) or (s[k] == 9) { // ' ' '\t'
-        k += 1
+    while ((s[k] == 32) || (s[k] == 9)) { // ' ' '\t'
+        k += 1;
     }
     // strncmp(s + k, "for", 3) != 0
-    if (s[k] != 102) or (s[k + 1] != 111) or (s[k + 2] != 114) { // 'f' 'o' 'r'
-        return false
+    if ((s[k] != 102) || (s[k + 1] != 111) || (s[k + 2] != 114)) { // 'f' 'o' 'r'
+        return false;
     }
-    k += 3
-    while (s[k] == 32) or (s[k] == 9) { // ' ' '\t'
-        k += 1
+    k += 3;
+    while ((s[k] == 32) || (s[k] == 9)) { // ' ' '\t'
+        k += 1;
     }
-    return s[k] == 40 // '('
+    return s[k] == 40; // '('
 }
 
 // C: frontend/lexer.c:222
-proc ponto_e_virgula_invalido(lx: ^Lexer, i: u32) -> bool {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    let d = lx.diag as ^common.Diag
-    var k: u32 = i + 1
-    while (s[k] == 32) or (s[k] == 9) or (s[k] == 13) { // ' ' '\t' '\r'
-        k += 1
+function ponto_e_virgula_invalido(*Lexer lx, u32 i): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    const d = lx.diag as *common.Diag;
+    u32 k = i + 1;
+    while ((s[k] == 32) || (s[k] == 9) || (s[k] == 13)) { // ' ' '\t' '\r'
+        k += 1;
     }
-    let fim_da_linha: bool = (s[k] == 10) or (s[k] == 0) or ((s[k] == 47) and (s[k + 1] == 47)) // '\n' '\0' '/' '/'
-    if linha_comeca_com_for_c(s, i) {
-        _ = common.idioma_relatar(d, common.IDI_FOR_ESTILO_C, i, "for (;;)")
-        _ = common.diag_sugerir(&d.sug, common.DIAG_SO_DICA, "troque o cabecalho pelo for da Forja: for i in 0..<n {")
-        return false
+    const bool fim_da_linha = (s[k] == 10) || (s[k] == 0) || ((s[k] == 47) && (s[k + 1] == 47)); // '\n' '\0' '/' '/'
+    if (linha_comeca_com_for_c(s, i)) {
+        _ = common.idioma_relatar(d, common.IDI_FOR_ESTILO_C, i, "for (;;)");
+        _ = common.diag_sugerir(&d.sug, common.DIAG_SO_DICA, "troque o cabecalho pelo for da Forja: for i in 0..<n {");
+        return false;
     }
-    _ = common.idioma_relatar(d, common.IDI_PONTO_E_VIRGULA, i, ";")
-    if fim_da_linha {
-        _ = common.diag_sugerir(&d.sug, common.DIAG_CERTA, "remova o ';' do fim da linha")
-        _ = common.diag_editar(&d.sug, i, i + 1, "")
+    _ = common.idioma_relatar(d, common.IDI_PONTO_E_VIRGULA, i, ";");
+    if (fim_da_linha) {
+        _ = common.diag_sugerir(&d.sug, common.DIAG_CERTA, "remova o ';' do fim da linha");
+        _ = common.diag_editar(&d.sug, i, i + 1, "");
     } else {
-        _ = common.diag_sugerir(&d.sug, common.DIAG_SO_DICA, "um comando por linha: troque o ';' por uma quebra de linha")
+        _ = common.diag_sugerir(&d.sug, common.DIAG_SO_DICA, "um comando por linha: troque o ';' por uma quebra de linha");
     }
-    return false
+    return false;
 }
 
 // C: frontend/lexer.c:244
-proc caractere_invalido(lx: ^Lexer, i: u32) -> bool {
-    let ch: u8 = (lx.fonte as ^common.Fonte).texto[i]
-    if ch == 59 { // ';'
-        return ponto_e_virgula_invalido(lx, i)
+function caractere_invalido(*Lexer lx, u32 i): bool {
+    const u8 ch = (lx.fonte as *common.Fonte).texto[i];
+    if (ch == 59) { // ';'
+        return ponto_e_virgula_invalido(lx, i);
     }
-    if ((ch as i32) >= 33) and ((ch as i32) < 127) {
-        let visivel = common.c2f_byte_texto((ch as i32) as u8)
-        defer delete(visivel)
-        let msg_1 = format(f"caractere invalido '{visivel}'", alloc = heap)
-        defer delete(msg_1)
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, i, msg_1)
+    if (ch == 36 && lx.dialeto) { // '$' de PHP: um E0110 so; os proximos '$' sao pulados em ler_um
+        lx.viu_cifrao = true;
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0110, i, "forma de PHP: a variavel nao leva '$' na Forja; escreva x no lugar de $x (tire todos os '$')");
     }
-    if (ch as i32) >= 128 {
-        let hex_2 = common.c2f_hex_maiusc(common.c2f_s2u_64((ch as i32) as i64), 2)
-        defer delete(hex_2)
-        let msg_2 = format(f"caractere fora do ASCII (byte 0x{hex_2}): nome, tipo e comando so usam a-z, A-Z, 0-9 e _ (sem acento); acento so vale dentro de texto entre aspas", alloc = heap)
-        defer delete(msg_2)
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, i, msg_2)
+    if (((ch as i32) >= 33) && ((ch as i32) < 127)) {
+        const visivel = common.c2f_byte_texto((ch as i32) as u8);
+        defer delete(visivel);
+        const msg_1 = format(f"caractere invalido '{visivel}'", alloc: heap);
+        defer delete(msg_1);
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, i, msg_1);
     }
-    let hex_3 = common.c2f_hex_maiusc(common.c2f_s2u_64((ch as i32) as i64), 2)
-    defer delete(hex_3)
-    let msg_3 = format(f"caractere invalido (byte 0x{hex_3})", alloc = heap)
-    defer delete(msg_3)
-    return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, i, msg_3)
+    if ((ch as i32) >= 128) {
+        const hex_2 = common.c2f_hex_maiusc(common.c2f_s2u_64((ch as i32) as i64), 2);
+        defer delete(hex_2);
+        const msg_2 = format(f"caractere fora do ASCII (byte 0x{hex_2}): nome, tipo e comando so usam a-z, A-Z, 0-9 e _ (sem acento); acento so vale dentro de texto entre aspas", alloc: heap);
+        defer delete(msg_2);
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, i, msg_2);
+    }
+    const hex_3 = common.c2f_hex_maiusc(common.c2f_s2u_64((ch as i32) as i64), 2);
+    defer delete(hex_3);
+    const msg_3 = format(f"caractere invalido (byte 0x{hex_3})", alloc: heap);
+    defer delete(msg_3);
+    return common.diag_relatar(lx.diag as *common.Diag, common.E0001, i, msg_3);
 }
 
 // F4 (D4)/F5: tamanho do escape que comeca na barra s[k]: 2 para n t r 0, barra-dupla e a aspa dada (39 no caractere, 34 no texto); 4 para xHH; 0 = desconhecido
-pub proc tamanho_do_escape(s: []u8, k: u32, aspa: u8) -> u32 {
-    let c: u8 = s[k + 1]
-    if (c == 110) or (c == 116) or (c == 114) or (c == 92) or (c == aspa) or (c == 48) { // 'n' 't' 'r' '\\' aspa '0'
-        return 2
+pub function tamanho_do_escape([]u8 s, u32 k, u8 aspa): u32 {
+    const u8 c = s[k + 1];
+    if ((c == 110) || (c == 116) || (c == 114) || (c == 92) || (c == aspa) || (c == 48)) { // 'n' 't' 'r' '\\' aspa '0'
+        return 2;
     }
-    if (c == 120) and ((k + 3) < (len(s) as u32)) and eh_digito_hex(s[k + 2]) and eh_digito_hex(s[k + 3]) { // 'x'
-        return 4
+    if ((c == 120) && ((k + 3) < (len(s) as u32)) && eh_digito_hex(s[k + 2]) && eh_digito_hex(s[k + 3])) { // 'x'
+        return 4;
     }
-    return 0
+    return 0;
 }
 
 // F5: como mostrar a barra e o byte seguinte na mensagem: '\q' se imprimivel, senao a barra seguida do byte 0xHH
-proc escape_mostrado(c: u8) -> str {
-    if (c >= 33) and (c < 127) { // '!' '~'
-        let v = common.c2f_byte_texto(c)
-        defer delete(v)
-        return format(f"'\\{v}'", alloc = heap)
+function escape_mostrado(u8 c): str {
+    if ((c >= 33) && (c < 127)) { // '!' '~'
+        const v = common.c2f_byte_texto(c);
+        defer delete(v);
+        return format(f"'\\{v}'", alloc: heap);
     }
-    let hex_e = common.c2f_hex_maiusc(common.c2f_s2u_64((c as i32) as i64), 2)
-    defer delete(hex_e)
-    return format(f"a barra seguida do byte 0x{hex_e}", alloc = heap)
+    const hex_e = common.c2f_hex_maiusc(common.c2f_s2u_64((c as i32) as i64), 2);
+    defer delete(hex_e);
+    return format(f"a barra seguida do byte 0x{hex_e}", alloc: heap);
 }
 
 // F5: barra do texto que nao forma escape valido: E0001 com a forma certa; \u ganha a dica do UTF-8
-proc escape_invalido(lx: ^Lexer, s: []u8, j: u32) -> bool {
-    let c: u8 = s[j + 1]
-    if c == 120 { // 'x'
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, j, "escape '\\x' sem 2 digitos hex: use \\xHH com 2 digitos 0-9 a-f (um byte)")
+function escape_invalido(*Lexer lx, []u8 s, u32 j): bool {
+    const u8 c = s[j + 1];
+    if (c == 120) { // 'x'
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, j, "escape '\\x' sem 2 digitos hex: use \\xHH com 2 digitos 0-9 a-f (um byte)");
     }
-    let mostrado = escape_mostrado(c)
-    defer delete(mostrado)
-    if c == 117 { // 'u'
-        let msg_u = format(f"escape desconhecido {mostrado} em texto: use \\n \\t \\r \\\\ \\\" \\0 ou \\xHH (2 digitos hex); o arquivo e UTF-8: escreva o proprio caractere, um byte = \\xHH", alloc = heap)
-        defer delete(msg_u)
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, j, msg_u)
+    const mostrado = escape_mostrado(c);
+    defer delete(mostrado);
+    if (c == 117) { // 'u'
+        const msg_u = format(f"escape desconhecido {mostrado} em texto: use \\n \\t \\r \\\\ \\\" \\0 ou \\xHH (2 digitos hex); o arquivo e UTF-8: escreva o proprio caractere, um byte = \\xHH", alloc: heap);
+        defer delete(msg_u);
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, j, msg_u);
     }
-    let msg_1 = format(f"escape desconhecido {mostrado} em texto: use \\n \\t \\r \\\\ \\\" \\0 ou \\xHH (2 digitos hex)", alloc = heap)
-    defer delete(msg_1)
-    return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, j, msg_1)
+    const msg_1 = format(f"escape desconhecido {mostrado} em texto: use \\n \\t \\r \\\\ \\\" \\0 ou \\xHH (2 digitos hex)", alloc: heap);
+    defer delete(msg_1);
+    return common.diag_relatar(lx.diag as *common.Diag, common.E0001, j, msg_1);
 }
 
 // F5: #load("caminho") le o caminho cru (sem validar escape): a aspa de abertura em ini segue '(' e 'load' depois de '#'
-pub proc eh_caminho_de_load(s: []u8, ini: u32) -> bool {
-    var k: u32 = ini
-    while (k > 0) and ((s[k - 1] == 32) or (s[k - 1] == 9)) { // ' ' '\t'
-        k -= 1
+pub function eh_caminho_de_load([]u8 s, u32 ini): bool {
+    u32 k = ini;
+    while ((k > 0) && ((s[k - 1] == 32) || (s[k - 1] == 9))) { // ' ' '\t'
+        k -= 1;
     }
-    if (k == 0) or (s[k - 1] != 40) { // '('
-        return false
+    if ((k == 0) || (s[k - 1] != 40)) { // '('
+        return false;
     }
-    k -= 1
-    while (k > 0) and ((s[k - 1] == 32) or (s[k - 1] == 9)) {
-        k -= 1
+    k -= 1;
+    while ((k > 0) && ((s[k - 1] == 32) || (s[k - 1] == 9))) {
+        k -= 1;
     }
-    if k < 5 {
-        return false
+    if (k < 5) {
+        return false;
     }
-    if not ((s[k - 4] == 108) and (s[k - 3] == 111) and (s[k - 2] == 97) and (s[k - 1] == 100)) { // 'load'
-        return false
+    if (!((s[k - 4] == 108) && (s[k - 3] == 111) && (s[k - 2] == 97) && (s[k - 1] == 100))) { // 'load'
+        return false;
     }
-    return s[k - 5] == 35 // '#'
+    return s[k - 5] == 35; // '#'
 }
 
 // F4 (D4): 'a' e literal INTEIRO de um byte (tipo pelo contexto, como 97); vazio, multibyte ou escape desconhecido = E0001
-proc ler_caractere(lx: ^Lexer, i: ^u32) -> bool {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    let ini: u32 = i^
-    var fim_corpo: u32 = ini + 2
-    if s[ini + 1] == 92 { // '\\'
-        let tam: u32 = tamanho_do_escape(s, ini + 1, 39)
-        if tam == 0 {
-            return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "escape desconhecido em caractere: use n t r, barra dupla, aspa escapada, 0 ou x seguido de 2 digitos hex")
+function ler_caractere(*Lexer lx, *u32 i): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    const u32 ini = *i;
+    u32 fim_corpo = ini + 2;
+    if (s[ini + 1] == 92) { // '\\'
+        const u32 tam = tamanho_do_escape(s, ini + 1, 39);
+        if (tam == 0) {
+            return common.diag_relatar(lx.diag as *common.Diag, common.E0001, ini, "escape desconhecido em caractere: use n t r, barra dupla, aspa escapada, 0 ou x seguido de 2 digitos hex");
         }
-        fim_corpo = ini + 1 + tam
-    } else if s[ini + 1] == 39 { // '\''
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "caractere vazio: escreva um caractere ASCII entre as aspas simples")
-    } else if (s[ini + 1] == 10) or (s[ini + 1] == 0) { // '\n' e fim do texto
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "caractere sem aspa de fecho na mesma linha")
-    } else if (s[ini + 1] < 32) or (s[ini + 1] > 126) { // fora de 0x20..0x7E: multibyte ou controle
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "caractere fora de 0x20..0x7E (multibyte nao vale): use um caractere ASCII ou x seguido de 2 digitos hex")
+        fim_corpo = ini + 1 + tam;
+    } else if (s[ini + 1] == 39) { // '\''
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, ini, "caractere vazio: escreva um caractere ASCII entre as aspas simples");
+    } else if ((s[ini + 1] == 10) || (s[ini + 1] == 0)) { // '\n' e fim do texto
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, ini, "caractere sem aspa de fecho na mesma linha");
+    } else if ((s[ini + 1] < 32) || (s[ini + 1] > 126)) { // fora de 0x20..0x7E: multibyte ou controle
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, ini, "caractere fora de 0x20..0x7E (multibyte nao vale): use um caractere ASCII ou x seguido de 2 digitos hex");
     }
-    if s[fim_corpo] != 39 { // '\''
-        return common.diag_relatar(lx.diag as ^common.Diag, common.E0001, ini, "caractere com mais de um byte: use um so caractere ASCII entre as aspas simples")
+    if (s[fim_corpo] != 39) { // '\''
+        if (lx.dialeto) {
+            return common.diag_relatar(lx.diag as *common.Diag, common.E0001, ini, "caractere com mais de um byte: texto vai entre aspas duplas (\"abc\"); entre aspas simples vai um so caractere ASCII ('a' = 97)");
+        }
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, ini, "caractere com mais de um byte: use um so caractere ASCII entre as aspas simples");
     }
-    empurrar_token(lx, TK_INT, ini, fim_corpo + 1 - ini, -1)
-    i^ = fim_corpo + 1
-    return true
+    empurrar_token(lx, TK_INT, ini, fim_corpo + 1 - ini, -1);
+    *i = fim_corpo + 1;
+    return true;
 }
 
 // C: frontend/lexer.c:257
-proc ler_um(lx: ^Lexer, i: ^u32) -> bool {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    if eh_inicio_de_nome(s[i^]) {
-        return ler_nome(lx, i)
+function ler_um(*Lexer lx, *u32 i): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    if (eh_inicio_de_nome(s[*i])) {
+        return ler_nome(lx, i);
     }
-    if s[i^] == 34 { // '"'
-        return ler_texto(lx, i)
+    if (s[*i] == 34) { // '"'
+        return ler_texto(lx, i);
     }
-    if eh_digito(s[i^]) {
-        if eh_prefixo_de_numero(s[i^], s[i^ + 1]) {
-            return ler_numero_prefixado(lx, i)
+    if (eh_digito(s[*i])) {
+        if (eh_prefixo_de_numero(s[*i], s[*i + 1]) || (lx.dialeto && (s[*i] == 48) && (s[*i + 1] == 111))) { // '0' 'o' F1
+            return ler_numero_prefixado(lx, i);
         }
-        var real: bool = false
-        let fim: u32 = fim_do_numero(s, i^, &real)
-        if numero_mal_formado(lx, s, fim) {
-            return false
+        if (lx.dialeto && zero_a_esquerda(s, *i)) {
+            return common.diag_relatar(lx.diag as *common.Diag, common.E0001, *i, "zero a esquerda nao vale na v2: 0755 e erro; escreva 755 ou 0o755 (octal)");
         }
-        var tipo_num: i32 = TK_INT
-        if real {
-            tipo_num = TK_REAL
+        bool real = false;
+        const u32 fim = fim_do_numero(s, *i, &real);
+        if (numero_mal_formado(lx, s, fim)) {
+            return false;
         }
-        empurrar_token(lx, tipo_num, i^, fim - i^, -1)
-        i^ = fim
-        return true
+        i32 tipo_num = TK_INT;
+        if (real) {
+            tipo_num = TK_REAL;
+        }
+        empurrar_token(lx, tipo_num, *i, fim - *i, -1);
+        *i = fim;
+        return true;
     }
-    if s[i^] == 39 { // '\''
-        return ler_caractere(lx, i)
+    if (s[*i] == 39) { // '\''
+        return ler_caractere(lx, i);
     }
-    var tipo: i32 = 0
-    let n: u32 = casar_simbolo(s[i^..<len(s)], &tipo)
-    if n == 0 {
-        return caractere_invalido(lx, i^)
+    i32 tipo = 0;
+    u32 n = 0;
+    if (lx.dialeto) {
+        n = casar_simbolo_v2(s[*i..<len(s)], &tipo);
+    } else {
+        n = casar_simbolo(s[*i..<len(s)], &tipo);
     }
-    empurrar_token(lx, tipo, i^, n, -1)
-    i^ += n
-    return true
+    if (n == 0) {
+        if (s[*i] == 36 && lx.viu_cifrao) { // '$'
+            *i += 1;
+            return true;
+        }
+        return caractere_invalido(lx, *i);
+    }
+    empurrar_token(lx, tipo, *i, n, -1);
+    *i += n;
+    return true;
 }
 
 // C: frontend/lexer.c:279
-proc lexer_ler_token_simples(lx: ^Lexer, i: ^u32) -> bool {
-    return ler_um(lx, i)
+function lexer_ler_token_simples(*Lexer lx, *u32 i): bool {
+    return ler_um(lx, i);
 }
 
 // C: frontend/lexer.c:286
-proc recuperar_da_linha(lx: ^Lexer, i: ^u32, n: u32) -> bool {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    if (lx.erros == none) or (not common.diag_lista_guardar(lx.erros, lx.diag as ^common.Diag, 0)) {
-        return false
+function recuperar_da_linha(*Lexer lx, *u32 i, u32 n): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    if ((lx.erros == none) || (!common.diag_lista_guardar(lx.erros, lx.diag as *common.Diag, 0))) {
+        return false;
     }
-    while (i^ < n) and (s[i^] != 10) { // '\n'
-        i^ += 1
+    while ((*i < n) && (s[*i] != 10)) { // '\n'
+        *i += 1;
     }
-    return true
+    return true;
 }
 
 // C: frontend/lexer.c:296
 // C2F: s era `const char *` (str); aqui []u8 (a Fonte, SENT), como em linha_comeca_com_for_c
-proc bloco_de_uma_linha(s: []u8, ini: u32, fecho: u32, fecha: bool) -> bool {
-    if not fecha {
-        return false
+function bloco_de_uma_linha([]u8 s, u32 ini, u32 fecho, bool fecha): bool {
+    if (!fecha) {
+        return false;
     }
-    for m in ini..<fecho { // memchr(s + ini, '\n', fecho - ini) != NULL
-        if s[m] == 10 { // '\n'
-            return false
+    for (var m = ini; m < fecho; m++) { // memchr(s + ini, '\n', fecho - ini) != NULL
+        if (s[m] == 10) { // '\n'
+            return false;
         }
     }
-    var k: u32 = fecho + 2
-    while (s[k] == 32) or (s[k] == 9) or (s[k] == 13) { // ' ' '\t' '\r'
-        k += 1
+    u32 k = fecho + 2;
+    while ((s[k] == 32) || (s[k] == 9) || (s[k] == 13)) { // ' ' '\t' '\r'
+        k += 1;
     }
-    return (s[k] == 10) or (s[k] == 0) // '\n' '\0'
+    return (s[k] == 10) || (s[k] == 0); // '\n' '\0'
 }
 
 // C: frontend/lexer.c:305
-proc sugerir_comentario_de_linha(lx: ^Lexer, ini: u32, fecho: u32, fecha: bool) {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    let d = lx.diag as ^common.Diag
-    if not bloco_de_uma_linha(s, ini, fecho, fecha) {
-        _ = common.diag_sugerir(&d.sug, common.DIAG_SO_DICA, "escreva // no comeco de cada linha do comentario e tire o fecho do bloco")
-        return
+function sugerir_comentario_de_linha(*Lexer lx, u32 ini, u32 fecho, bool fecha) {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    const d = lx.diag as *common.Diag;
+    if (!bloco_de_uma_linha(s, ini, fecho, fecha)) {
+        _ = common.diag_sugerir(&d.sug, common.DIAG_SO_DICA, "escreva // no comeco de cada linha do comentario e tire o fecho do bloco");
+        return;
     }
-    var inicio_do_fecho: u32 = fecho
-    while (inicio_do_fecho > (ini + 2)) and ((s[inicio_do_fecho - 1] == 32) or (s[inicio_do_fecho - 1] == 9)) { // ' ' '\t'
-        inicio_do_fecho -= 1
+    u32 inicio_do_fecho = fecho;
+    while ((inicio_do_fecho > (ini + 2)) && ((s[inicio_do_fecho - 1] == 32) || (s[inicio_do_fecho - 1] == 9))) { // ' ' '\t'
+        inicio_do_fecho -= 1;
     }
-    _ = common.diag_sugerir(&d.sug, common.DIAG_CERTA, "troque o comentario de bloco pelo comentario de linha //")
-    _ = common.diag_editar(&d.sug, ini, ini + 2, "//")
-    _ = common.diag_editar(&d.sug, inicio_do_fecho, fecho + 2, "")
+    _ = common.diag_sugerir(&d.sug, common.DIAG_CERTA, "troque o comentario de bloco pelo comentario de linha //");
+    _ = common.diag_editar(&d.sug, ini, ini + 2, "//");
+    _ = common.diag_editar(&d.sug, inicio_do_fecho, fecho + 2, "");
 }
 
 // C: frontend/lexer.c:320
-proc comentario_de_bloco_alheio(lx: ^Lexer, i: ^u32, n: u32) -> bool {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    var fecho: u32 = i^ + 2
-    while (fecho < n) and (not ((s[fecho] == 42) and (s[fecho + 1] == 47))) { // '*' '/'
-        fecho += 1
+function comentario_de_bloco_alheio(*Lexer lx, *u32 i, u32 n): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    u32 fecho = *i + 2;
+    while ((fecho < n) && (!((s[fecho] == 42) && (s[fecho + 1] == 47)))) { // '*' '/'
+        fecho += 1;
     }
-    _ = common.idioma_relatar(lx.diag as ^common.Diag, common.IDI_COMENTARIO_DE_BLOCO, i^, "/*")
-    sugerir_comentario_de_linha(lx, i^, fecho, fecho < n)
-    if (lx.erros == none) or (not common.diag_lista_guardar(lx.erros, lx.diag as ^common.Diag, 0)) {
-        return false
+    _ = common.idioma_relatar(lx.diag as *common.Diag, common.IDI_COMENTARIO_DE_BLOCO, *i, "/*");
+    sugerir_comentario_de_linha(lx, *i, fecho, fecho < n);
+    if ((lx.erros == none) || (!common.diag_lista_guardar(lx.erros, lx.diag as *common.Diag, 0))) {
+        return false;
     }
-    var tern_1: u32 = n
-    if fecho < n {
-        tern_1 = fecho + 2
+    u32 tern_1 = n;
+    if (fecho < n) {
+        tern_1 = fecho + 2;
     }
-    i^ = tern_1
-    return true
+    *i = tern_1;
+    return true;
+}
+
+// F1 (v2): /* */ e comentario comum, sem aninhar e sem aviso; sem fecho = E0001 na abertura
+function comentario_de_bloco_v2(*Lexer lx, *u32 i, u32 n): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    u32 fecho = *i + 2;
+    while ((fecho < n) && (!((s[fecho] == 42) && (s[fecho + 1] == 47)))) { // '*' '/'
+        fecho += 1;
+    }
+    if (fecho >= n) {
+        return common.diag_relatar(lx.diag as *common.Diag, common.E0001, *i, "comentario de bloco sem fecho: escreva */ para fechar o comentario");
+    }
+    *i = fecho + 2;
+    return true;
 }
 
 // C: frontend/lexer.c:334
-proc saltar_comentario(lx: ^Lexer, i: ^u32, n: u32) -> bool {
-    let s: []u8 = (lx.fonte as ^common.Fonte).texto
-    let inicio: u32 = i^
-    if s[i^ + 1] == 42 { // '*'
-        return comentario_de_bloco_alheio(lx, i, n)
+function saltar_comentario(*Lexer lx, *u32 i, u32 n): bool {
+    const []u8 s = (lx.fonte as *common.Fonte).texto;
+    const u32 inicio = *i;
+    if (s[*i + 1] == 42) { // '*'
+        if (lx.dialeto) {
+            return comentario_de_bloco_v2(lx, i, n);
+        }
+        return comentario_de_bloco_alheio(lx, i, n);
     }
-    while (i^ < n) and (s[i^] != 10) { // '\n'
-        i^ += 1
+    while ((*i < n) && (s[*i] != 10)) { // '\n'
+        *i += 1;
     }
-    if lx.comentarios != none {
-        append(lx.comentarios as ^[dynamic]LexerComentario, item = LexerComentario{inicio = inicio, fim = i^})
+    if (lx.comentarios != none) {
+        append(lx.comentarios as *[dynamic]LexerComentario, item: LexerComentario{inicio: inicio, fim: *i});
     }
-    return true
+    return true;
 }
 
 // C: frontend/lexer.c:348
 // LIMITE: cognitiva 20 (laco de despacho por caractere: quebra, espaco, comentario e token na mesma cadeia; cada ramo ja delega a uma funcao)
-pub proc lexer_analisar(lx: ^Lexer) -> bool {
-    let f = lx.fonte as ^common.Fonte
-    let s: []u8 = f.texto
+pub function lexer_analisar(*Lexer lx): bool {
+    const f = lx.fonte as *common.Fonte;
+    const []u8 s = f.texto;
     // Contrato da Fonte: posicoes de 32 bits e NUL em texto[tam]; ler_nome, fim_do_numero e ler_texto leem 1 caractere alem do fim
-    if f.tam > (common.FONTE_TAM_MAX as u64) {
-        let msg_1 = format(f"lexer: fonte de {f.tam} bytes passa do limite de {common.FONTE_TAM_MAX} (posicoes de 32 bits)", alloc = heap)
-        defer delete(msg_1)
-        common.falha_interna(msg_1)
-        return false
+    if (f.tam > (common.FONTE_TAM_MAX as u64)) {
+        const msg_1 = format(f"lexer: fonte de {f.tam} bytes passa do limite de {common.FONTE_TAM_MAX} (posicoes de 32 bits)", alloc: heap);
+        defer delete(msg_1);
+        common.falha_interna(msg_1);
+        return false;
     }
-    if s[f.tam] != 0 {
-        common.falha_interna("lexer: a fonte nao termina em NUL (contrato de FonteLer e FonteDeTexto)")
-        return false
+    if (s[f.tam] != 0) {
+        common.falha_interna("lexer: a fonte nao termina em NUL (contrato de FonteLer e FonteDeTexto)");
+        return false;
     }
-    var i: u32 = lx.inicio
-    let n: u32 = f.tam as u32
-    if cap(lx.tokens) > 0 { // lexer reaproveitado (modulos): mesmo vetor, tokens do trecho novo
-        clear(&lx.tokens)
+    u32 i = lx.inicio;
+    u32 n = f.tam as u32;
+    if (lx.fim != 0) {
+        n = lx.fim;
+    }
+    lx.dialeto = common.fonte_dialeto_em(f as *common.Fonte, i); // F1: o dialeto e do trecho (arquivo; modulos tem o seu)
+    if (cap(lx.tokens) > 0) { // lexer reaproveitado (modulos): mesmo vetor, tokens do trecho novo
+        clear(&lx.tokens);
     } else {
-        lx.tokens = make([dynamic]Token, alloc = heap)
+        lx.tokens = make([dynamic]Token, alloc: heap);
     }
-    reserve(&lx.tokens, (((n - i) / 2) + 64) as int) // fonte real tem ~0,35 token por byte; acima disso o vetor dobra normalmente
-    while i < n {
-        let ch: u8 = s[i]
-        if ch == 10 { // '\n'
-            empurrar_quebra(lx, i)
-            i += 1
-        } else if (ch == 32) or (ch == 9) or (ch == 13) { // ' ' '\t' '\r'
-            i += 1
-        } else if (ch == 47) and ((s[i + 1] == 47) or (s[i + 1] == 42)) { // '/' '/' '*'
-            if not saltar_comentario(lx, &i, n) {
-                return false
+    reserve(&lx.tokens, (((n - i) / 2) + 64) as int); // fonte real tem ~0,35 token por byte; acima disso o vetor dobra normalmente
+    while (i < n) {
+        const u8 ch = s[i];
+        if (ch == 10) { // '\n'
+            empurrar_quebra(lx, i);
+            i += 1;
+        } else if ((ch == 32) || (ch == 9) || (ch == 13)) { // ' ' '\t' '\r'
+            i += 1;
+        } else if ((ch == 47) && ((s[i + 1] == 47) || (s[i + 1] == 42))) { // '/' '/' '*'
+            if (!saltar_comentario(lx, &i, n)) {
+                return false;
             }
-        } else if not ler_um(lx, &i) {
-            if not recuperar_da_linha(lx, &i, n) {
-                return false
+        } else if (!ler_um(lx, &i)) {
+            if (!recuperar_da_linha(lx, &i, n)) {
+                return false;
             }
         }
     }
-    empurrar_token(lx, TK_EOF, n, 0, -1)
-    return (lx.erros == none) or ((lx.erros as ^common.DiagLista).n == 0)
+    empurrar_token(lx, TK_EOF, n, 0, -1);
+    return (lx.erros == none) || ((lx.erros as *common.DiagLista).n == 0);
 }
 
 // C: frontend/lexer.c:377
-pub proc lexer_liberar(lx: ^Lexer) {
-    delete(lx.tokens)
+pub function lexer_liberar(*Lexer lx) {
+    delete(lx.tokens);
 }
 
 // So para os `test` do pacote (common.fonte_de_texto nao e pub): Fonte em memoria com a sentinela de 4 zeros (C2F-18); quem chama usa common.fonte_liberar
-proc fonte_de_teste(texto: str) -> common.Fonte {
-    var f: common.Fonte = common.Fonte{}
-    f.dono_texto = make([dynamic]u8, alloc = heap)
-    append(&f.dono_texto, items = as_bytes(texto))
-    resize(&f.dono_texto, len(texto) + 4)
-    f.caminho = "t.fj"
-    f.texto = f.dono_texto[..]
-    f.tam = len(texto) as u64
-    return f
+function fonte_de_teste(str texto): common.Fonte {
+    common.Fonte f = common.Fonte{};
+    f.dono_texto = make([dynamic]u8, alloc: heap);
+    append(&f.dono_texto, items: as_bytes(texto));
+    resize(&f.dono_texto, len(texto) + 4);
+    f.caminho = "t.fj";
+    f.texto = f.dono_texto[..];
+    f.tam = len(texto) as u64;
+    return f;
 }
 
 // G3 P-front A: o dump de tokens do C (let x = 12 -> LET IDENT ASSIGN INT NL EOF) e o E0001 de caractere invalido, conferidos no diferencial C x Forja
 test "lexer: tokens, palavra-chave e caractere invalido" {
-    var a: common.Arena = common.Arena{}
-    var nomes: common.Interner = common.Interner{}
-    common.interner_iniciar(&nomes, &a)
-    lexer_nomes_iniciais(&nomes)
-    var f: common.Fonte = fonte_de_teste("let x = 12\n")
-    var d: common.Diag = common.Diag{}
-    var lx: Lexer = Lexer{fonte = &f, nomes = &nomes, diag = &d}
-    expect(lexer_analisar(&lx))
-    expect(len(lx.tokens) == 6)
-    expect(lx.tokens[0].tipo == (KW_LET as u8) and lx.tokens[1].tipo == (TK_IDENT as u8) and lx.tokens[2].tipo == (TK_ASSIGN as u8))
-    expect(lx.tokens[3].tipo == (TK_INT as u8) and lx.tokens[4].tipo == (TK_NL as u8) and lx.tokens[5].tipo == (TK_EOF as u8))
-    lexer_liberar(&lx)
-    common.fonte_liberar(&f)
-    var f2: common.Fonte = fonte_de_teste("a $ b\n")
-    var d2: common.Diag = common.Diag{}
-    var lx2: Lexer = Lexer{fonte = &f2, nomes = &nomes, diag = &d2}
-    expect(not lexer_analisar(&lx2))
-    expect(d2.tem and d2.off == 2)
-    lexer_liberar(&lx2)
-    common.fonte_liberar(&f2)
-    common.interner_liberar(&nomes)
-    common.arena_liberar(&a)
+    common.Arena a = common.Arena{};
+    common.Interner nomes = common.Interner{};
+    common.interner_iniciar(&nomes, &a);
+    lexer_nomes_iniciais(&nomes);
+    common.Fonte f = fonte_de_teste("let x = 12\n");
+    f.sem_marca = common.SEM_MARCA_V1;
+    common.Diag d = common.Diag{};
+    Lexer lx =Lexer{fonte: &f, nomes: &nomes, diag: &d};
+    expect(lexer_analisar(&lx));
+    expect(len(lx.tokens) == 6);
+    expect(lx.tokens[0].tipo == (KW_LET as u8) && lx.tokens[1].tipo == (TK_IDENT as u8) && lx.tokens[2].tipo == (TK_ASSIGN as u8));
+    expect(lx.tokens[3].tipo == (TK_INT as u8) && lx.tokens[4].tipo == (TK_NL as u8) && lx.tokens[5].tipo == (TK_EOF as u8));
+    lexer_liberar(&lx);
+    common.fonte_liberar(&f);
+    common.Fonte f2 = fonte_de_teste("a $ b\n");
+    f2.sem_marca = common.SEM_MARCA_V1;
+    common.Diag d2 = common.Diag{};
+    Lexer lx2 = Lexer{fonte: &f2, nomes: &nomes, diag: &d2};
+    expect(!lexer_analisar(&lx2));
+    expect(d2.tem && d2.off == 2);
+    lexer_liberar(&lx2);
+    common.fonte_liberar(&f2);
+    common.interner_liberar(&nomes);
+    common.arena_liberar(&a);
+}
+
+// F1 (S1): dialeto v2. Sem a marca, os tokens sao os de hoje (v1); com ela, ; e token e a quebra de linha nao separa comandos
+test "lexer v2: marca liga o dialeto e ; vira token sem TK_NL" {
+    common.Arena a = common.Arena{};
+    common.Interner nomes = common.Interner{};
+    common.interner_iniciar(&nomes, &a);
+    lexer_nomes_iniciais(&nomes);
+    common.Fonte f = fonte_de_teste("/* forja v2 */\nint x = 1;\n");
+    common.Diag d = common.Diag{};
+    Lexer lx = Lexer{fonte: &f, nomes: &nomes, diag: &d};
+    expect(lexer_analisar(&lx));
+    expect(lx.dialeto);
+    expect(len(lx.tokens) == 6);
+    expect(lx.tokens[4].tipo == (TK_SEMI as u8) && lx.tokens[5].tipo == (TK_EOF as u8));
+    expect(lx.tokens[0].tipo == (TK_IDENT as u8) && lx.tokens[3].tipo == (TK_INT as u8));
+    lexer_liberar(&lx);
+    common.fonte_liberar(&f);
+    common.interner_liberar(&nomes);
+    common.arena_liberar(&a);
+}
+
+// F1 (S1): tokens novos da v2: && || ^ ^= => ++ --
+test "lexer v2: operadores novos" {
+    common.Arena a = common.Arena{};
+    common.Interner nomes = common.Interner{};
+    common.interner_iniciar(&nomes, &a);
+    lexer_nomes_iniciais(&nomes);
+    common.Fonte f = fonte_de_teste("/* forja v2 */ a && b || c ^ d ^= e => f ++ g -- h\n"); // codigo na linha da marca
+    common.Diag d = common.Diag{};
+    Lexer lx = Lexer{fonte: &f, nomes: &nomes, diag: &d};
+    expect(lexer_analisar(&lx));
+    expect(len(lx.tokens) == 16);
+    expect(lx.tokens[1].tipo == (TK_ANDAND as u8) && lx.tokens[3].tipo == (TK_OROR as u8));
+    expect(lx.tokens[5].tipo == (TK_XOR as u8) && lx.tokens[7].tipo == (TK_XOREQ as u8));
+    expect(lx.tokens[9].tipo == (TK_FATARROW as u8) && lx.tokens[11].tipo == (TK_PLUSPLUS as u8));
+    expect(lx.tokens[13].tipo == (TK_MINUSMINUS as u8));
+    lexer_liberar(&lx);
+    common.fonte_liberar(&f);
+    common.interner_liberar(&nomes);
+    common.arena_liberar(&a);
+}
+
+// F1 (S1): /* */ sem aninhar e sem aviso; 0o17 = 15; function e foreach viram palavras da v2
+test "lexer v2: comentario de bloco, 0o, function e foreach" {
+    common.Arena a = common.Arena{};
+    common.Interner nomes = common.Interner{};
+    common.interner_iniciar(&nomes, &a);
+    lexer_nomes_iniciais(&nomes);
+    common.Fonte f = fonte_de_teste("/* forja v2 */\n/* um /* dois */ x = 0o17\nfunction f foreach\n");
+    common.Diag d = common.Diag{};
+    Lexer lx = Lexer{fonte: &f, nomes: &nomes, diag: &d};
+    expect(lexer_analisar(&lx));
+    expect(!d.tem);
+    expect(len(lx.tokens) == 7);
+    expect(lx.tokens[2].tipo == (TK_INT as u8));
+    expect(lx.tokens[3].tipo == (KW_PROC as u8) && lx.tokens[5].tipo == (KW_FOREACH as u8));
+    u64 v = 0;
+    expect(lexer_ler_inteiro_u64(as_bytes("0o17"), &v) && v == 15);
+    lexer_liberar(&lx);
+    common.fonte_liberar(&f);
+    common.interner_liberar(&nomes);
+    common.arena_liberar(&a);
+}
+
+// F1 (S1): 0755 e erro na v2 (E0001 na posicao do zero)
+test "lexer v2: 0755 e erro" {
+    common.Arena a = common.Arena{};
+    common.Interner nomes = common.Interner{};
+    common.interner_iniciar(&nomes, &a);
+    lexer_nomes_iniciais(&nomes);
+    common.Fonte f = fonte_de_teste("/* forja v2 */\nx = 0755\n");
+    common.Diag d = common.Diag{};
+    Lexer lx = Lexer{fonte: &f, nomes: &nomes, diag: &d};
+    expect(!lexer_analisar(&lx));
+    expect(d.tem && d.off == 19);
+    lexer_liberar(&lx);
+    common.fonte_liberar(&f);
+    common.interner_liberar(&nomes);
+    common.arena_liberar(&a);
+}
+
+// F1 (S1): proc, let, and, or e not sao forma antiga na v2 (E0110 na palavra)
+test "lexer v2: proc let and or not recusados" {
+    common.Arena a = common.Arena{};
+    common.Interner nomes = common.Interner{};
+    common.interner_iniciar(&nomes, &a);
+    lexer_nomes_iniciais(&nomes);
+    common.Fonte f = fonte_de_teste("/* forja v2 */\nproc x\n");
+    common.Diag d = common.Diag{};
+    Lexer lx = Lexer{fonte: &f, nomes: &nomes, diag: &d};
+    expect(!lexer_analisar(&lx));
+    expect(d.tem && d.off == 15);
+    lexer_liberar(&lx);
+    common.fonte_liberar(&f);
+    common.interner_liberar(&nomes);
+    common.arena_liberar(&a);
+}
+
+// F1 (S1): sem a marca continua v1: && sao dois & e a quebra vira TK_NL
+test "lexer v1: sem a marca && e dois & e quebra e TK_NL" {
+    common.Arena a = common.Arena{};
+    common.Interner nomes = common.Interner{};
+    common.interner_iniciar(&nomes, &a);
+    lexer_nomes_iniciais(&nomes);
+    common.Fonte f = fonte_de_teste("a && b\n");
+    f.sem_marca = common.SEM_MARCA_V1;
+    common.Diag d = common.Diag{};
+    Lexer lx = Lexer{fonte: &f, nomes: &nomes, diag: &d};
+    expect(lexer_analisar(&lx));
+    expect(!lx.dialeto);
+    expect(len(lx.tokens) == 6);
+    expect(lx.tokens[1].tipo == (TK_AMP as u8) && lx.tokens[2].tipo == (TK_AMP as u8));
+    expect(lx.tokens[4].tipo == (TK_NL as u8));
+    lexer_liberar(&lx);
+    common.fonte_liberar(&f);
+    common.interner_liberar(&nomes);
+    common.arena_liberar(&a);
 }

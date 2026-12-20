@@ -608,7 +608,7 @@ def ChecaLinha(Linha):
 # ----------------------------------------------------------------------------------------------
 
 def CopiaDoEncoder():
-    Texto = ENCODER.read_text(encoding="utf-8")
+    Texto = ENCODER.read_text(encoding="utf-8").removeprefix("/* forja v2 */ ")  # o gerador ja tem a propria marca no byte 0
     return Texto[: Texto.index(MARCA_TESTES)].strip("\n")
 
 

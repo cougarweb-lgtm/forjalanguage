@@ -1,5 +1,5 @@
 /*
- * rt_ryu.c - a unidade propria do runtime nativo (M3 F5) que o construir.bat compila UMA vez em rt_win_ryu.o. Desde o Ryu P4 ela nao leva mais o Ryu d2fixed/d2exp
+ * rt_ryu.c - a unidade propria do runtime nativo (M3 F5) que o construir_rt.py compila UMA vez em rt_win_ryu.o. Desde o Ryu P4 ela nao leva mais o Ryu d2fixed/d2exp
  * (a tabela POW10 saiu; {x:.N} e o rt_fmt_fixo.c do musl): sobram nela o std:os, o std:proc e o std:arquivo.
  *
  * Versao: 0.5.0

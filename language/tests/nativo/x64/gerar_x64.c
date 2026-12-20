@@ -9,7 +9,7 @@
  *            0.1.2 - M2 P10b: o runtime lido e o do modo do programa (RtNativoWin(modo)).
  *            0.1.1 - backend x64 P8: Alvo.gerar ganhou o parametro da listagem (aqui NULL).
  *            0.1.0 - backend x64 P7a: ModoX64 (teste_nativo.exe x64 <arq.fj> <saida.exe> [--release]).
- * Verificacao: python -I ..\tests\nativo\obj\verificar_obj.py (exige construir.bat antes)
+ * Verificacao: python -I ..\tests\nativo\obj\verificar_obj.py (exige o forja.exe antes)
  *
  * Saida: exit 0 = exe gravado | 1, 2, 3 = os de BirComPrograma | 4 = falha do gerador, do ligador ou da gravacao (causa em stderr).
  */

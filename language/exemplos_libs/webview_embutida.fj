@@ -1,115 +1,115 @@
-// Exemplo do vendor:webview/webview_dyn 0.2.0: .exe unico (DLL e pagina embutidas por #load) + chamada lenta em thread.
+/* forja v2 */ // Exemplo do vendor:webview/webview_dyn 0.2.0: .exe unico (DLL e pagina embutidas por #load) + chamada lenta em thread.
 // Build: forja build webview_embutida.fj -o webview_embutida.exe   (so o .exe: a DLL sai de dentro dele na 1a execucao)
 // Uso: webview_embutida.exe <arquivo_de_saida>. Passou = exit 0 e a saida com "fim [{...}]" (ms >= 2900 e ticks >= 20).
 // Para tirar o console: python C:\CLAUDE_AGI\tools\pe_subsistema\pe_subsistema.py webview_embutida.exe --gui
-import "std:os"
-import "std:file"
-import "std:json" as json
-import "std:mem"
-import "std:thread"
-import "vendor:webview/webview_dyn"
+import "std:os";
+import "std:file";
+import "std:json" as json;
+import "std:mem";
+import "std:thread";
+import "vendor:webview/webview_dyn";
 
-const DLL_EMBUTIDA: str = #load("vendor/webview.dll")
-const PAGINA: str = #load("webview_embutida.html")
+const str DLL_EMBUTIDA = #load("vendor/webview.dll");
+const str PAGINA = #load("webview_embutida.html");
 
 struct Estado {
-    janela: webview_dyn.Janela
-    saida: str
-    tarefas: ^[dynamic]thread.Thread
-    arena: mem.Arena
+    webview_dyn.Janela janela;
+    str saida;
+    *[dynamic]thread.Thread tarefas;
+    mem.Arena arena;
 }
 
 struct Tarefa {
-    est: rawptr
-    id: str
+    rawptr est;
+    str id;
 }
 
-proc somar_req(req: str) -> int ! json.JsonError {
-    let arena = mem.arena_create()
-    defer mem.arena_destroy(arena)
-    let doc = try json.parse(req, alloc = arena)
-    let a = try json.item(doc, 0)
-    let b = try json.item(doc, 1)
-    let x = try json.integer(a)
-    let y = try json.integer(b)
-    return x + y
+function somar_req(str req): int ! json.JsonError {
+    const arena = mem.arena_create();
+    defer mem.arena_destroy(arena);
+    const doc = try json.parse(req, alloc: arena);
+    const a = try json.item(doc, 0);
+    const b = try json.item(doc, 1);
+    const x = try json.integer(a);
+    const y = try json.integer(b);
+    return x + y;
 }
 
-proc ao_somar(id: cstr, req: cstr, arg: rawptr) {
-    let est = arg as ^Estado
-    let soma = somar_req(req as str) or_else -1
-    let resp = format_c(f"{soma}", alloc = heap)
-    defer delete(resp)
-    _ = webview_dyn.responder(&est.janela, id, 0, resp)
+function ao_somar(cstr id, cstr req, rawptr arg) {
+    const est = arg as *Estado;
+    const soma = somar_req(req as str) or_else -1;
+    const resp = format_c(f"{soma}", alloc: heap);
+    defer delete(resp);
+    _ = webview_dyn.responder(&est.janela, id, 0, resp);
 }
 
 // Roda FORA da thread da janela: dorme 3 s e responde (responder e seguro fora da thread da UI).
-proc trabalho(arg: rawptr) -> u32 {
-    let t = arg as ^Tarefa
-    let est = t.est as ^Estado
-    os.sleep_ms(3000)
-    let id = format_c(f"{t.id}", alloc = heap)
-    _ = webview_dyn.responder(&est.janela, id, 0, "\"pronto\"")
-    delete(id)
-    return 0
+function trabalho(rawptr arg): u32 {
+    const t = arg as *Tarefa;
+    const est = t.est as *Estado;
+    os.sleep_ms(3000);
+    const id = format_c(f"{t.id}", alloc: heap);
+    _ = webview_dyn.responder(&est.janela, id, 0, "\"pronto\"");
+    delete(id);
+    return 0;
 }
 
-proc ao_lento(id: cstr, req: cstr, arg: rawptr) {
-    let est = arg as ^Estado
-    let t = new(Tarefa, alloc = est.arena)
-    t.est = arg
-    t.id = format(f"{id as str}", alloc = est.arena)
-    switch r in thread.spawn(trabalho, t as rawptr) {
+function ao_lento(cstr id, cstr req, rawptr arg) {
+    const est = arg as *Estado;
+    const t = new(Tarefa, alloc: est.arena);
+    t.est = arg;
+    t.id = format(f"{id as str}", alloc: est.arena);
+    switch (var r = thread.spawn(trabalho, t as rawptr)) {
     case thread.Thread:
-        append(est.tarefas, item = r)
+        append(est.tarefas, item: r); break;
     case thread.ThreadError:
-        _ = webview_dyn.responder(&est.janela, id, 1, "\"sem_thread\"")
+        _ = webview_dyn.responder(&est.janela, id, 1, "\"sem_thread\""); break;
     }
 }
 
-proc ao_fim(id: cstr, req: cstr, arg: rawptr) {
-    let est = arg as ^Estado
-    let linha = format(f"fim {req as str}\n", alloc = heap)
-    defer delete(linha)
-    _ = file.append_str(est.saida, linha)
-    _ = webview_dyn.responder(&est.janela, id, 0, "null")
-    _ = webview_dyn.terminar(&est.janela)
+function ao_fim(cstr id, cstr req, rawptr arg) {
+    const est = arg as *Estado;
+    const linha = format(f"fim {req as str}\n", alloc: heap);
+    defer delete(linha);
+    _ = file.append_str(est.saida, linha);
+    _ = webview_dyn.responder(&est.janela, id, 0, "null");
+    _ = webview_dyn.terminar(&est.janela);
 }
 
 // Liga os 3 binds, roda ate o JS chamar fim() e espera as threads de trabalho. Devolve o exit code.
-proc executar(janela: webview_dyn.Janela, saida: str) -> int {
-    var tarefas = make([dynamic]thread.Thread, alloc = heap)
-    defer delete(tarefas)
-    let arena = mem.arena_create()
-    defer mem.arena_destroy(arena)
-    var est = Estado{janela = janela, saida = saida, tarefas = &tarefas, arena = arena}
-    let pagina = format_c(f"{PAGINA}", alloc = heap)
-    defer delete(pagina)
-    _ = webview_dyn.titulo(&est.janela, "S3 .exe unico")
-    _ = webview_dyn.tamanho(&est.janela, 800, 600)
-    _ = webview_dyn.ligar(&est.janela, "somar", ao_somar as rawptr, &est as rawptr)
-    _ = webview_dyn.ligar(&est.janela, "lento3s", ao_lento as rawptr, &est as rawptr)
-    _ = webview_dyn.ligar(&est.janela, "fim", ao_fim as rawptr, &est as rawptr)
-    _ = webview_dyn.html(&est.janela, pagina)
-    _ = webview_dyn.rodar(&est.janela)
-    for t in tarefas {
-        _ = thread.join(t)
+function executar(webview_dyn.Janela janela, str saida): int {
+    var tarefas = make([dynamic]thread.Thread, alloc: heap);
+    defer delete(tarefas);
+    const arena = mem.arena_create();
+    defer mem.arena_destroy(arena);
+    var est = Estado{janela: janela, saida: saida, tarefas: &tarefas, arena: arena};
+    const pagina = format_c(f"{PAGINA}", alloc: heap);
+    defer delete(pagina);
+    _ = webview_dyn.titulo(&est.janela, "S3 .exe unico");
+    _ = webview_dyn.tamanho(&est.janela, 800, 600);
+    _ = webview_dyn.ligar(&est.janela, "somar", ao_somar as rawptr, &est as rawptr);
+    _ = webview_dyn.ligar(&est.janela, "lento3s", ao_lento as rawptr, &est as rawptr);
+    _ = webview_dyn.ligar(&est.janela, "fim", ao_fim as rawptr, &est as rawptr);
+    _ = webview_dyn.html(&est.janela, pagina);
+    _ = webview_dyn.rodar(&est.janela);
+    foreach (tarefas as t) {
+        _ = thread.join(t);
     }
-    _ = webview_dyn.destruir(&est.janela)
-    return 0
+    _ = webview_dyn.destruir(&est.janela);
+    return 0;
 }
 
-proc main() {
-    let args = os.args()
-    if len(args) < 2 {
-        os.exit(2)
+function main() {
+    const args = os.args();
+    if (len(args) < 2) {
+        os.exit(2);
     }
-    _ = file.remove_file(args[1])
-    switch r in webview_dyn.abrir(as_bytes(DLL_EMBUTIDA), "ForjaWebviewExample\\embutida", 0) {
+    _ = file.remove_file(args[1]);
+    switch (var r = webview_dyn.abrir(as_bytes(DLL_EMBUTIDA), "ForjaWebviewExample\\embutida", 0)) {
     case webview_dyn.Janela:
-        os.exit(executar(r, args[1]))
+        os.exit(executar(r, args[1])); break;
     case webview_dyn.ErroApi:
-        _ = file.append_str(args[1], "erro: abrir a janela\n")
-        os.exit(5)
+        _ = file.append_str(args[1], "erro: abrir a janela\n");
+        os.exit(5); break;
     }
 }

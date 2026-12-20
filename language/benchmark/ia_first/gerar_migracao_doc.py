@@ -24,12 +24,15 @@ import tempfile
 from pathlib import Path
 
 LANG = Path(__file__).resolve().parent.parent.parent
-TABELA_PADRAO = LANG / "compiler" / "common" / "renomeados.c"
+TABELA_PADRAO = LANG / "forja_fj" / "common" / "renomeados.fj"
 DOC_PADRAO = LANG / "doc" / "migracao.txt"
 MARCA = "RENOMEADOS (Emenda 4)"
-ENTRADA = re.compile(r'^\s*\{(REN_\w+),\s*"([^"\\\t]*)",\s*"([^"\\\t]*)",\s*"([^"\\\t]*)",\s*"([^"\\\t]*)"(?:,\s*(?:true|false))?\},\s*$', re.M)
-CLASSE = re.compile(r'^\s*\[(REN_\w+)\]\s*=\s*"([^"\\\t]*)",\s*$', re.M)
-LINHAS_ENTRADA = re.compile(r"^\s*\{REN_", re.M)
+# F6: a tabela agora e renomeados.fj (Forja): `Renomeado{classe: REN_X, escopo: "..", antigo: "..", novo: "..", nota: "..", recusar: true},`
+ENTRADA = re.compile(r'Renomeado\{classe: (REN_\w+), escopo: "([^"\\\t]*)", antigo: "([^"\\\t]*)", novo: "([^"\\\t]*)", nota: "([^"\\\t]*)"(?:, recusar: (?:true|false))?\}', re.M)
+CONSTANTE_CLASSE = re.compile(r"^pub const i32 (REN_\w+) = (\d+);", re.M)
+BLOCO_CLASSE_TEXTO = re.compile(r"^const \[\d+\]str CLASSE_TEXTO = \{\n(.*?)^\};", re.M | re.S)
+ITEM_CLASSE_TEXTO = re.compile(r'^\s*"([^"\\\t]*)",\s*$', re.M)
+LINHAS_ENTRADA = re.compile(r"Renomeado\{classe: REN_", re.M)
 CABECALHO = [
     MARCA + " - nomes em portugues da superficie que viram ingles (IDIOMA UNICO = INGLES). Gerado por tests\\ia_first\\gerar_migracao_doc.py a partir de",
     "compiler\\common\\renomeados.c (tabela unica); nao edite a mao. Estado (passo L3f): so a forma da coluna novo compila; a da coluna antigo e E0110 \"forma antiga; rode forja migrar\"",
@@ -45,7 +48,11 @@ class ErroFormato(Exception):
 def LerTabela(Caminho):
     """As entradas de renomeados.c como lista de (classe_texto, escopo, antigo, novo, nota), na ordem da tabela; ErroFormato se uma linha de entrada nao casa."""
     Texto = Caminho.read_text(encoding="utf-8")
-    Classes = dict(CLASSE.findall(Texto))
+    Bloco = BLOCO_CLASSE_TEXTO.search(Texto)
+    if Bloco is None:
+        raise ErroFormato(f"{Caminho.name}: sem o bloco CLASSE_TEXTO")
+    Textos = ITEM_CLASSE_TEXTO.findall(Bloco.group(1))
+    Classes = {Nome: Textos[int(Indice)] for Nome, Indice in CONSTANTE_CLASSE.findall(Texto) if int(Indice) < len(Textos)}
     Achadas = ENTRADA.findall(Texto)
     if not Achadas or len(Achadas) != len(LINHAS_ENTRADA.findall(Texto)):
         raise ErroFormato(f"{Caminho.name}: {len(LINHAS_ENTRADA.findall(Texto))} linhas de entrada, {len(Achadas)} no formato esperado")
@@ -85,7 +92,7 @@ def Selftest():
     """Gera, confere, muda uma entrada sem regerar (tem de dar diferente), regera (igual) e checa a idempotencia e o texto antigo intacto."""
     with tempfile.TemporaryDirectory() as Pasta:
         Tabela, Doc = Path(Pasta) / "renomeados.c", Path(Pasta) / "migracao.txt"
-        Tabela.write_text('[REN_ROTULO] = "rotulo",\n    {REN_ROTULO, "e", "a", "b", "n"},\n', encoding="utf-8", newline="\n")
+        Tabela.write_text('pub const i32 REN_ROTULO = 0;\nconst [1]str CLASSE_TEXTO = {\n    "rotulo",\n};\nRenomeado{classe: REN_ROTULO, escopo: "e", antigo: "a", novo: "b", nota: "n", recusar: true},\n', encoding="utf-8", newline="\n")
         Antigo = "TEXTO ANTIGO\nlinha 2\n"
         Doc.write_text(Antigo, encoding="utf-8", newline="\n")
         Doc.write_bytes(Gerar(Tabela, Doc).encode("utf-8"))
@@ -95,7 +102,7 @@ def Selftest():
         Resultados.append(("diferente apos mudar a tabela", not Verificar(Tabela, Doc)))
         Doc.write_bytes(Gerar(Tabela, Doc).encode("utf-8"))
         Resultados.append(("igual apos regerar", Verificar(Tabela, Doc) and Doc.read_bytes().count(MARCA.encode()) == 1))
-        Tabela.write_text(Tabela.read_text() + '    {REN_ROTULO, "e", "a", "b"},\n', encoding="utf-8", newline="\n")
+        Tabela.write_text(Tabela.read_text() + 'Renomeado{classe: REN_ROTULO, escopo: "e", antigo: "a", novo: "b"},\n', encoding="utf-8", newline="\n")
         try:
             LerTabela(Tabela)
             Resultados.append(("linha de entrada malformada recusada", False))

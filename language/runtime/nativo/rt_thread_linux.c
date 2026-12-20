@@ -10,7 +10,7 @@
  *
  * Exige a variante libc (NativoUsaThreadsNoElf: o main do musl e o crt1.o da semente). Os prototipos do musl sao a mao (sysv_abi), como em rt_linux_entrada_libc.c.
  * Compilar: as flags do rt_linux_* (-DRT_ALVO_LINUX, -fno-asynchronous-unwind-tables -fno-unwind-tables): gcc -c rt_thread_linux.c -o rt_linux_thread.o
- * Verificacao: construir.bat e python -I tests\nativo\linux\m5c\verificar_m5c_linux.py --forja <forja.exe>.
+ * Verificacao: runtime\nativo\construir_rt.py e python -I tests\nativo\linux\m5c\verificar_m5c_linux.py --forja <forja.exe>.
  */
 #include <stddef.h>
 #include <stdint.h>

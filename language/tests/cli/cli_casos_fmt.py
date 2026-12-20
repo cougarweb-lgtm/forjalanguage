@@ -35,7 +35,7 @@ from verificar_cli import ConferirExecucao, PastaAqui, Rodar
 
 FIXTURES = PastaAqui.parent / "fmt" / "casos"
 NOME_BASE = "espaco_basico"
-ERRO_DE_SINTAXE = b"proc main( {\n"
+ERRO_DE_SINTAXE = b"function main( {\n"
 RODAPE_DRY_RUN_UM = "1 mudariam, 0 nao analisados, 0 canonicos"
 RODAPE_GRAVADO_UM = "1 gravados, 0 nao analisados, 0 canonicos"
 RODAPE_CANONICO_UM = "0 mudariam, 0 nao analisados, 1 canonicos"
@@ -304,10 +304,10 @@ def CasoFmtSoLeituraNaoSobrescreve(Forja, PastaSaidas):
 
 # ---------- F1 P2: check --canonico (F0001) ----------
 
-FONTE_CANONICO_P2 = "proc main() {\n    print(1)\n}\n"
-FONTE_FORA_DA_FORMA_P2 = "proc main() {\n      print( 1 )\n}\n"  # indentacao de 6 espacos e 2 espacos dentro de ( )
-FONTE_ERRO_SEMANTICO_P2 = "proc main() {\n      print(x)\n}\n"  # x nao declarado (E0201) e fora da forma
-FONTE_ERRO_SINTAXE_P2 = "proc main( {\n"
+FONTE_CANONICO_P2 = "function main() {\n    print(1);\n}\n"
+FONTE_FORA_DA_FORMA_P2 = "function main() {\n      print( 1 );\n}\n"  # indentacao de 6 espacos e 2 espacos dentro de ( )
+FONTE_ERRO_SEMANTICO_P2 = "function main() {\n      print(x);\n}\n"  # x nao declarado (E0201) e fora da forma
+FONTE_ERRO_SINTAXE_P2 = "function main( {\n"
 
 
 def EscreverFonteP2(Pasta, Nome, Texto):
@@ -424,7 +424,7 @@ def CasoCanonicoForaDoCheck(Forja, PastaSaidas):
 
 
 def CasoCheckCanonicoResumo(Forja, PastaSaidas):
-    """0.25.1: check --canonico --resumo imprime o F0001 na forma resumo (SaidaDiag unico do principal), igual byte a byte ao forja_c.exe."""
+    """0.25.1: check --canonico --resumo imprime o F0001 na forma resumo (SaidaDiag unico do principal); a comparacao com o forja_c.exe saiu em F6 (C aposentado)."""
     Problemas = []
     Pasta = NovaPasta()
     try:
@@ -438,11 +438,6 @@ def CasoCheckCanonicoResumo(Forja, PastaSaidas):
             return Problemas
         if set(Dados) != {"codigo", "arquivo", "linha", "coluna", "causa", "sugestao"}:
             Problemas.append(f"F0001 em --resumo deveria ter so codigo, arquivo, linha, coluna, causa e sugestao: {sorted(Dados)}")
-        Oraculo = Path(Forja).with_name("forja_c.exe")
-        if Oraculo.exists():
-            Antigo = Rodar(str(Oraculo), ["check", "--canonico", "--resumo", str(Arquivo)])
-            if Antigo.stdout != Rodada.stdout:
-                Problemas.append(f"o F0001 resumido difere do forja_c.exe ({len(Rodada.stdout)} contra {len(Antigo.stdout)} bytes)")
     finally:
         shutil.rmtree(Pasta, ignore_errors=True)
     return Problemas

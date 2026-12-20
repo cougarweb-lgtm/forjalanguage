@@ -9,11 +9,11 @@ Regras:
   - consultar (simbolos, api, escopo) e mapa (--json e --resumo): "arquivos" do modulo, "arquivo" por item, linhas e bytes somados nos arquivos do pacote, o escopo so enxerga os imports do arquivo do ponto;
   - fmt de uma pasta de pacote: cada arquivo e formatado; editar dentro do pacote cai no arquivo certo e o import de um arquivo some com a declaracao que o usava;
   - mover_decl de ou para um pacote (inclusive entre os arquivos do mesmo pacote) = exit 1, motivo "pacote", 0 arquivo alterado; mover entre modulos de arquivo num projeto COM pacotes segue valendo;
-  - migrar de uma raiz que importa um pacote: troca a raiz, o pacote fica intacto e o texto migrado compila;
+  - migrar a pasta de uma raiz que importa um pacote (F6): troca a raiz e converte a sintaxe de raiz e pacote; o texto migrado compila;
   - build --projeto: .fj acrescentado ou removido na pasta de um pacote invalida o cache ("fonte mudou: <pasta>").
 
-Versao: 1.0.0
-Changelog: 1.0.0 - Linguagem v1.13 L1b: primeira versao (8 casos).
+Versao: 1.2.0
+Changelog: 1.2.0 - F6 (sintaxe v2 padrao): CasoPacoteMigrar migra a PASTA (raiz e pacote); o pacote nao fica intacto, passa a v2 (check da raiz 0). 1.1.0 - F6: o rotulo migrado da raiz e `alloc: heap` (v2). 1.0.0 - Linguagem v1.13 L1b: primeira versao (8 casos).
 Verificacao: python verificar_cli.py --forja <forja.exe>
 """
 
@@ -55,7 +55,7 @@ def JsonDe(Rodada, Problemas):
 def LinhaDe(Arquivo, Inicio):
     """Linha (a partir de 1) da 1a linha de 'Arquivo' que comeca com 'Inicio'."""
     for Numero, Linha in enumerate(Arquivo.read_text(encoding="utf-8").split("\n"), start=1):
-        if Linha.startswith(Inicio):
+        if Linha.removeprefix("/* forja v2 */ ").startswith(Inicio):
             return Numero
     raise ValueError(f"{Arquivo.name} nao tem linha que comece com {Inicio!r}")
 
@@ -78,8 +78,8 @@ def CasoPacoteAst(Forja, PastaSaidas):
         Doc = JsonDe(Rodada, Problemas)
         if Doc is None:
             return Problemas
-        Esperado = {("geo", "geo:total"): ("geo/a.fj", "pub proc total"), ("geo", "geo:Ponto"): ("geo/b.fj", "pub struct Ponto"), ("geo", "geo:soma"): ("geo/b.fj", "pub proc soma("),
-                    ("geo", "geo:soma_dobrada"): ("geo/b.fj", "pub proc soma_dobrada"), ("util", "util:dobro"): ("util/c.fj", "pub proc dobro"), ("util", "util:somar"): ("util/d.fj", "proc somar")}
+        Esperado = {("geo", "geo:total"): ("geo/a.fj", "pub function total"), ("geo", "geo:Ponto"): ("geo/b.fj", "pub struct Ponto"), ("geo", "geo:soma"): ("geo/b.fj", "pub function soma("),
+                    ("geo", "geo:soma_dobrada"): ("geo/b.fj", "pub function soma_dobrada"), ("util", "util:dobro"): ("util/c.fj", "pub function dobro"), ("util", "util:somar"): ("util/d.fj", "function somar")}
         for (Modulo, Id), (Arquivo, Inicio) in Esperado.items():
             Decl = DeclsDoModulo(Doc, Modulo).get(Id)
             if Decl is None:
@@ -113,8 +113,8 @@ def CasoPacoteConsultar(Forja, PastaSaidas):
         Simbolos = JsonDe(Rodar(Forja, ["consultar", "simbolos", Principal, "--modulo", "geo", "--json"], Pasta=Pasta), Problemas)
         if Simbolos is not None:
             Achados = {S["id"]: (NomeDe(S["arquivo"]), S["pos"][0]) for S in Simbolos["simbolos"]}
-            Esperado = {"geo:total": ("a.fj", LinhaDe(Pasta / "geo" / "a.fj", "pub proc total")), "geo:Ponto": ("b.fj", LinhaDe(Pasta / "geo" / "b.fj", "pub struct Ponto")),
-                        "geo:soma": ("b.fj", LinhaDe(Pasta / "geo" / "b.fj", "pub proc soma("))}
+            Esperado = {"geo:total": ("a.fj", LinhaDe(Pasta / "geo" / "a.fj", "pub function total")), "geo:Ponto": ("b.fj", LinhaDe(Pasta / "geo" / "b.fj", "pub struct Ponto")),
+                        "geo:soma": ("b.fj", LinhaDe(Pasta / "geo" / "b.fj", "pub function soma("))}
             for Id, Valor in Esperado.items():
                 if Achados.get(Id) != Valor:
                     Problemas.append(f"simbolos {Id}: {Achados.get(Id)}, esperado {Valor}")
@@ -214,12 +214,12 @@ def CasoPacoteEditar(Forja, PastaSaidas):
     Raiz, Pasta = CopiaDe(PROJ)
     try:
         Antes = HashPasta(Pasta)
-        Recusa, _ = Editar(Forja, Pasta, Raiz, [{"op": "inserir_decl", "modulo": "geo", "no_fim": True, "texto": "proc nova() -> int {\n    return 1\n}"}])
+        Recusa, _ = Editar(Forja, Pasta, Raiz, [{"op": "inserir_decl", "modulo": "geo", "no_fim": True, "texto": "function nova(): int {\n    return 1;\n}"}])
         Problemas += ConferirExecucao(Recusa, 1)
         if "pasta com 2 arquivos" not in Recusa.stderr or HashPasta(Pasta) != Antes:
             Problemas.append(f"no_fim em pacote sem \"arquivo\": esperava recusa com 'pasta com 2 arquivos' e 0 arquivo alterado: {Recusa.stderr[:200]!r}")
-        Operacoes = [{"op": "inserir_decl", "depois_de": "Ponto", "texto": "proc dobro_do_dobro(n: int) -> int {\n    return n * 4\n}"}, {"op": "remover_decl", "id": "soma_dobrada"},
-                     {"op": "trocar_corpo", "id": "geo:total", "texto": "return 5"}]
+        Operacoes = [{"op": "inserir_decl", "depois_de": "Ponto", "texto": "function dobro_do_dobro(int n): int {\n    return n * 4;\n}"}, {"op": "remover_decl", "id": "soma_dobrada"},
+                     {"op": "trocar_corpo", "id": "geo:total", "texto": "return 5;"}]
         Rodada, Doc = Editar(Forja, Pasta, Raiz, Operacoes)
         Problemas += ConferirExecucao(Rodada, 0)
         Depois = HashPasta(Pasta)
@@ -233,7 +233,7 @@ def CasoPacoteEditar(Forja, PastaSaidas):
         Rodada, Doc = Editar(Forja, Pasta, Raiz, [{"op": "renomear", "id": "geo:soma", "novo": "somar_pontos"}])
         Problemas += ConferirExecucao(Rodada, 0)
         A, B = (Pasta / "geo" / "a.fj").read_text(encoding="utf-8"), (Pasta / "geo" / "b.fj").read_text(encoding="utf-8")
-        if "somar_pontos" not in B or "pub proc soma(" in B:
+        if "somar_pontos" not in B or "pub function soma(" in B:
             Problemas.append("renomear: a declaracao em b.fj nao mudou")
         Problemas += [f"check depois do renomear: {P}" for P in ConferirExecucao(Rodar(Forja, ["check", str(Pasta / "main.fj")]), 0)]
     finally:
@@ -267,22 +267,21 @@ def CasoPacoteMover(Forja, PastaSaidas):
 
 
 def CasoPacoteMigrar(Forja, PastaSaidas):
-    """migrar de uma raiz que importa um pacote: troca a forma antiga da raiz, deixa o pacote intacto, o texto migrado compila com o pacote e a 2a passada acha 0 trocas."""
+    """migrar a pasta de uma raiz que importa um pacote (F6: sintaxe v2 padrao): troca o nome antigo da raiz, converte a sintaxe da raiz e do pacote, o texto migrado compila com o pacote e a 2a passada acha 0 trocas."""
     Problemas = []
     Raiz, Pasta = CopiaDe(MIGRAR)
     try:
-        Pacote = HashPasta(Pasta / "pk")
         Seco = JsonDe(Rodar(Forja, ["migrar", str(Pasta / "raiz.fj"), "--json"]), Problemas)
         if Seco is not None and (Seco["arquivos"][0]["estado"] != "ok" or Seco["total_trocas"] != 1 or Seco["arquivos_alterados"] != 0):
             Problemas.append(f"dry-run fora do esperado: {Seco['arquivos'][0]['estado']}, {Seco['total_trocas']} trocas")
         Problemas += [f"antes de migrar o check deveria falhar (E0110): {P}" for P in ConferirExecucao(Rodar(Forja, ["check", str(Pasta / "raiz.fj")]), 1)]
-        Aplicado = JsonDe(Rodar(Forja, ["migrar", str(Pasta / "raiz.fj"), "--aplicar", "--json"]), Problemas)
-        if Aplicado is not None and Aplicado["arquivos_alterados"] != 1:
-            Problemas.append(f"--aplicar: {Aplicado['arquivos_alterados']} alterados, esperado 1")
-        if "alloc = heap" not in (Pasta / "raiz.fj").read_text(encoding="utf-8") or HashPasta(Pasta / "pk") != Pacote:
-            Problemas.append("a raiz nao foi migrada ou o pacote foi alterado")
-        Problemas += [f"check depois de migrar: {P}" for P in ConferirExecucao(Rodar(Forja, ["check", str(Pasta / "raiz.fj")]), 0)]
-        Segunda = JsonDe(Rodar(Forja, ["migrar", str(Pasta / "raiz.fj"), "--json"]), Problemas)
+        Aplicado = JsonDe(Rodar(Forja, ["migrar", str(Pasta), "--aplicar", "--json"]), Problemas)
+        if Aplicado is not None and Aplicado["total_trocas"] != 1:
+            Problemas.append(f"--aplicar na pasta: {Aplicado['total_trocas']} trocas, esperado 1 (so a raiz tem forma antiga de nome)")
+        if "alloc: heap" not in (Pasta / "raiz.fj").read_text(encoding="utf-8"):
+            Problemas.append("a raiz nao foi migrada")
+        Problemas += [f"check da raiz depois de migrar: {P}" for P in ConferirExecucao(Rodar(Forja, ["check", str(Pasta / "raiz.fj")]), 0)]
+        Segunda = JsonDe(Rodar(Forja, ["migrar", str(Pasta), "--json"]), Problemas)
         if Segunda is not None and Segunda["total_trocas"] != 0:
             Problemas.append("a 2a passada achou trocas (nao e idempotente)")
     finally:
@@ -296,8 +295,8 @@ def CasoPacoteCachePasta(Forja, PastaSaidas):
     Raiz = Path(tempfile.mkdtemp(prefix="cli_pacote_cache_"))
     try:
         (Raiz / "pk").mkdir()
-        (Raiz / "app.fj").write_text('import "pk"\n\nproc main() {\n    print(pk.um())\n}\n', encoding="utf-8", newline="\n")
-        (Raiz / "pk" / "a.fj").write_text("pub proc um() -> int {\n    return 1\n}\n", encoding="utf-8", newline="\n")
+        (Raiz / "app.fj").write_text('import "pk";\n\nfunction main() {\n    print(pk.um());\n}\n', encoding="utf-8", newline="\n")
+        (Raiz / "pk" / "a.fj").write_text("pub function um(): int {\n    return 1;\n}\n", encoding="utf-8", newline="\n")
         (Raiz / "forja.proj").write_text("saida = bin\nproduto app exe app.fj\n", encoding="utf-8", newline="\n")
         Manifesto = str(Raiz / "forja.proj")
         Primeira = Rodar(Forja, ["build", "--projeto", Manifesto])
@@ -308,7 +307,7 @@ def CasoPacoteCachePasta(Forja, PastaSaidas):
         Plano = Rodar(Forja, ["build", "--projeto", Manifesto, "--plano"])
         if "1 reusados" not in Plano.stdout + Plano.stderr:
             Problemas.append(f"sem mudar nada o plano deveria reusar: {Plano.stdout + Plano.stderr!r}")
-        (Raiz / "pk" / "b.fj").write_text("pub proc um() -> int {\n    return 2\n}\n", encoding="utf-8", newline="\n")
+        (Raiz / "pk" / "b.fj").write_text("pub function um(): int {\n    return 2;\n}\n", encoding="utf-8", newline="\n")
         Plano = Rodar(Forja, ["build", "--projeto", Manifesto, "--plano"])
         if "fonte mudou: pk" not in Plano.stdout + Plano.stderr:
             Problemas.append(f"com b.fj novo na pasta o plano deveria recompilar (fonte mudou: pk): {Plano.stdout + Plano.stderr!r}")

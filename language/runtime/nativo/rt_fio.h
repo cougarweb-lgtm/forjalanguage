@@ -15,7 +15,7 @@
  *
  * Incluido por rt_win.c e rt_linux.c DEPOIS de rt_salto.c (ForjaSalto) e ANTES de rt_nativo.c; nao compila sozinho. Os campos sao acessados por macros nos .c de origem
  * (#define rt_frame (rt_fio()->frame) etc.), para o resto do codigo seguir igual.
- * Verificacao: construir.bat sem saida e python -I ..\tests\rodar_bateria.py --modo rapida --mudou nativo runtime
+ * Verificacao: runtime\nativo\construir_rt.py sem saida e python -I ..\tests\rodar_bateria.py --modo rapida --mudou nativo runtime
  */
 #ifndef RT_FIO_H
 #define RT_FIO_H

@@ -10,7 +10,7 @@
  *
  * Sem libc: so syscall 202 por rt_syscall_linux.h. Objeto so entra na ligacao quando o programa referencia forja_sync_* (RuntimeUsaRyu).
  * Compilar: as flags do rt_linux_* (-DRT_ALVO_LINUX, -fno-asynchronous-unwind-tables -fno-unwind-tables): gcc -c rt_sync_linux.c -o rt_linux_sync.o
- * Verificacao: construir.bat e python -I tests\nativo\linux\m5c\verificar_m5c_linux.py --forja <forja.exe>.
+ * Verificacao: runtime\nativo\construir_rt.py e python -I tests\nativo\linux\m5c\verificar_m5c_linux.py --forja <forja.exe>.
  */
 #include <stddef.h>
 #include <stdint.h>

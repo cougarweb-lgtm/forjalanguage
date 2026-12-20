@@ -1,4 +1,4 @@
-; highlights.scm - cores da Forja (.fj). Versao 0.5.0 (0.5.0: palavra ends do foreign (grammar 0.9.0); 0.4.0: palavras creates/destroys/takes do foreign (grammar 0.8.0); 0.3.0: sem mudanca de consulta - integer hex/bin e c_name do foreign_proc ja caem em @number/@string; 0.2.0: v1.11 L17: quat, static_assert de topo, '_' de descarte). Verificacao: python verificar.py --consultas
+; highlights.scm - cores da Forja (.fj, sintaxe v2). Versao 1.0.0 (1.0.0: grammar 1.0.0 = v2 C + PHP: function/foreach, ponteiro '*', && || !, char, nomes de no function_declaration/foreign_function/function_type/foreach_statement; 0.5.0 e antes: v1, ver language\gaveta\volta_f7\tree_sitter_antes.zip). Verificacao: python verificar.py --consultas
 ; Capturas no padrao tree-sitter (@keyword, @type, @function, @string, @number, @comment, @operator ...).
 
 ; comentarios
@@ -6,6 +6,7 @@
 
 ; literais
 (string) @string
+(char) @string
 (fstring) @string
 (fstring_content) @string
 (format_spec) @string.special
@@ -19,19 +20,18 @@
 
 ; palavras-chave
 [
-  "proc" "const" "let" "var" "struct" "enum" "union" "unit" "foreign" "link" "opaque"
+  "function" "const" "var" "struct" "enum" "union" "unit" "foreign" "link" "opaque"
   "test" "defer" "import"
 ] @keyword
 
-; clausula de posse do foreign (v0.8.0): contextual, so depois da assinatura do proc foreign
+; clausula de posse do foreign: contextual, so depois da assinatura da funcao foreign
 [ "creates" "destroys" "takes" "ends" ] @keyword
 
 (alias) @namespace
 
-[ "if" "else" "for" "in" "while" "switch" "case" "default" "break" "continue" "return" ] @keyword.control
+[ "if" "else" "for" "foreach" "in" "while" "switch" "case" "default" "break" "continue" "return" ] @keyword.control
 
 [ "try" "or_else" "as" ] @keyword.operator
-[ "and" "or" "not" ] @keyword.operator
 (modifier) @keyword
 
 ; tipos
@@ -39,12 +39,12 @@
 ((type_identifier) @type.builtin
   (#match? @type.builtin "^(i8|i16|i32|i64|u8|u16|u32|u64|int|uint|f32|f64|bool|str|cstr|rawptr|quat)$"))
 "dynamic" @type.builtin
-(pointer_type "^" @type)
+(pointer_type "*" @type)
 (optional_type "?" @type)
 
 ; definicoes
-(proc_declaration name: (identifier) @function)
-(foreign_proc name: (identifier) @function)
+(function_declaration name: (identifier) @function)
+(foreign_function name: (identifier) @function)
 (test_declaration name: (string) @string.special)
 (const_declaration name: (identifier) @constant)
 (unit_declaration name: (identifier) @type)
@@ -63,15 +63,15 @@
   (#match? @function.builtin "^(new|make|append|print|expect|transmute)$"))
 (static_assert_declaration function: (identifier) @function.builtin)
 
-; '_ = f()' descarta o resultado: o '_' nao e variavel
+; '_ = f();' descarta o resultado: o '_' nao e variavel
 ((assignment_statement target: (identifier) @variable.builtin)
   (#eq? @variable.builtin "_"))
 
 ; operadores e pontuacao
 [
-  "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">=" "=" "+=" "-="
-  "&" "|" "~" "<<" ">>" "->" "!" "?" "^" ".." "..<" "..="
+  "+" "-" "*" "/" "%" "==" "!=" "<" "<=" ">" ">=" "=" "+=" "-=" "*=" "/=" "%=" "&=" "|=" "^=" "<<=" ">>="
+  "&" "|" "^" "~" "<<" ">>" "&&" "||" "!" "?" ".." "..<" "..=" "++" "--" "=>"
 ] @operator
 
 [ "(" ")" "[" "]" "{" "}" ] @punctuation.bracket
-[ "," ":" "." ] @punctuation.delimiter
+[ "," ":" ";" "." ] @punctuation.delimiter

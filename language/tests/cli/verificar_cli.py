@@ -349,6 +349,7 @@ CASOS = [
     ("IA1-b01: explicar E1006 (import de ultimo segmento reservado)", Higiene.CasoExplicarE1006),
     ("IA1-b05: forja corrigir (caminho absoluto): diff sem gravar, --aplicar troca var por let e o check passa", Higiene.CasoCorrigirDiffEAplicar),
     ("IA1-b05: forja corrigir com arquivo inexistente, opcao ou codigo desconhecido = exit 2", Higiene.CasoCorrigirUsoErrado),
+    ("IA2 0.50.3: E0708 com {nome} entre aspas: corrigir --aplicar faz 0 edicoes", Higiene.CasoE0708InterpolacaoSoDica),
     ("IA1-b01: import std:proc = E1001 (sugere std:os) e x/proc sem as = E1006 na linha 1, no check e nos 2 backends", Higiene.CasoImportRenomeadoOuReservado),
     ("v1.11 L10a-bis: explicar E0708 cita o nome com sublinhado (_r)", Higiene.CasoExplicarE0708Sublinhado),
     ("v1.11 L10a-bis: explicar E0709 cita _ = try f()", Higiene.CasoExplicarE0709DescarteTry),
@@ -373,6 +374,7 @@ CASOS = [
     ("IA1-I1: forja ast --projeto e <pasta>: um item por modulo na ordem dos imports; ref aponta para id do documento; pasta sem main.fj = exit 2", Ast.CasoAstProjeto),
     ("IA1-I1: ids estaveis: linha em branco, comentario e proc novo antes da 1a declaracao nao mudam id nem conteudo das existentes", Ast.CasoAstIdsEstaveis),
     ("0.25.1: forja ast de #load ausente ou absoluto inexistente: AST sintatica sem ref*, exit 0, stderr vazio; check e ast --tipos seguem E1007 3:17; igual ao C com o .bin presente (sem ref*)", Ast.CasoAstLoadAusente),
+    ("F6: ast e migrate de um arquivo so com o mesmo nome do apelido do import (mod.Tipo{ nao e E0101)", Ast.CasoAstImportComNomeDoArquivo),
     ("IA1-I2: forja consultar simbolos, assinatura, campos e refs em JSON (consultar_versao, pergunta, categorias e params certos)", Consultar.CasoConsultarPerguntas),
     ("IA1-I2: forja consultar tipo e escopo por arq:L:C; duas execucoes dao bytes iguais", Consultar.CasoConsultarPosicoes),
     ("IA1-I2: forja consultar: pergunta desconhecida lista as perguntas, nome/posicao/opcao errados = exit 2, projeto com erro = exit 1", Consultar.CasoConsultarUsoErrado),
@@ -393,6 +395,7 @@ CASOS = [
     ("IA1-I4: forja editar: colisao de nome (E0202) e desfeita com exit 1 e 0 arquivo alterado; sem --ops, ops ruim, operacao desconhecida e opcao errada = exit 2", Editar.CasoEditarDesfazEUsoErrado),
     ("IA1-I5: forja editar inserir_decl: dry-run com a declaracao nova no diff e 0 arquivo gravado; com --aplicar grava e o check do resultado sai 0", Editar.CasoEditarInserirDecl),
     ("IA1-I5: forja editar mover_decl entre modulos: declaracao muda de arquivo, imports e chamadas ajustados, check 0 e o run igual ao da fixture", Editar.CasoEditarMoverDecl),
+    ("F6: forja editar renomear o contador do for v2 troca declaracao, condicao, i++ e corpo; o run sai igual", Editar.CasoEditarContadorDoFor),
     ("IA1-I5: forja editar remover_decl de declaracao ainda usada e recusado (exit 1, desfeito=false, motivo com as referencias, 0 arquivo alterado, com e sem --aplicar)", Editar.CasoEditarRemoverRecusado),
     ("IA1-b12: run --rastreio x64 no R0006 = coluna, valor {indice, tamanho} e pilha pegar/main", Rastreio.CasoRastreioR0006),
     ("IA1-b12: sem --rastreio o R0006 nao leva coluna/valor/pilha; programa sem erro igual com e sem a flag", Rastreio.CasoRastreioSemFlag),
@@ -408,6 +411,7 @@ CASOS = [
     ("IA1-b14: check e build nos dois backends dao os mesmos relacionados; o --resumo nao os traz", Relacionados.CasoRelacionadosIguaisNosBackends),
     ("IA1-L1: E0110 do '&&' igual no check e nos builds x64 e c (codigo, linha, coluna) e nenhum exe gerado", Idioma.CasoIdiomaMesmoDiagnosticoNosBackends),
     ("IA1-L1: forja corrigir --aplicar troca '&&' por 'and' (sem --aplicar nada e gravado) e o check do resultado sai 0", Idioma.CasoIdiomaCorrigirAplica),
+    ("texto sem f com {nome} de local: E0110 com correcao certa 'f'; corrigir --aplicar poe o f e o run imprime 'ola ana'", Idioma.CasoIdiomaTextoSemFAplica),
     ("O0 P13: 'a ^ b' = E0110 com a troca por '~'; p^.campo, pm^[i], pn^ + 1 seguem como deref e 'x^' sozinho segue E0306", Idioma.CasoIdiomaXorSoComOperando),
     ("IA1-L1: explicar e spec do E0110; as fixtures err_E0110_* de tests\\sintaxe dao E0110 na linha esperada", Idioma.CasoIdiomaCatalogoESpec),
     ("IA1-L3d1: forja migrar em dry-run (padrao e --dry-run --json): JSON com 5 trocas, 0 arquivo gravado, bytes iguais", Migrar.CasoMigrarDryRun),
@@ -415,6 +419,7 @@ CASOS = [
     ("IA1-L3d1: forja migrar: arquivo com erro = nao_analisado, exit 1, intacto; sem entrada, --prova, --dry-run com --aplicar e entrada inexistente = exit 2", Migrar.CasoMigrarNaoAnalisadoEUsoErrado),
     ("IA1-L3d2: forja migrar --comentarios: codigo Forja em comentario reescrito (17 trocas, igual ao .novo.fj, check 0, 2a passada 0) e prosa em revisao_comentario sem edicao", Migrar.CasoMigrarComentarios),
     ("F5: forja migrar troca barra invalida de texto por barra dobrada (valor igual, check 0, 2a passada 0)", Migrar.CasoMigrarEscapeTexto),
+    ("F2: forja migrar --sintaxe v2|v1: dry-run nao grava, --aplicar grava e a volta devolve os bytes, ja na sintaxe = exit 0, nao convertivel = exit 1 intacto, valor invalido = exit 2", Migrar.CasoMigrarSintaxe),
     ("S4 P1: forja test roda os test transitivos (raiz -> a -> b), na ordem da IR", S4.CasoS4Transitivo),
     ("S4 P1: forja test --filtro \"[mods/a]\" roda so o test de mods/a (2 filtrados)", S4.CasoS4Filtro),
     ("S4 P1: forja test --json: o campo teste leva o rotulo qualificado do modulo", S4.CasoS4JsonRotulo),
@@ -641,7 +646,7 @@ def Principal():
         return 2
     Forja = Argumentos.forja.resolve()
     if not Forja.exists():
-        print(f"forja.exe nao encontrado em {Forja}; rode construir.bat", file=sys.stderr)
+        print(f"forja.exe nao encontrado em {Forja}; veja semente\\LEIAME.txt", file=sys.stderr)
         return 2
     return 0 if Verificar(Forja, Parte) else 1
 

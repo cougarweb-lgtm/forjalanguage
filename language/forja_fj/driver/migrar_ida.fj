@@ -1,0 +1,225 @@
+/* forja v2 */ // driver/migrar_ida.fj - ida v1 -> v2 (F2, M3): entrada `ida_v2`, trocas de token, declaracoes e a inversao "nome: T" -> "T nome".
+// Versao: 0.1.0
+// Pede o texto ja em canon1 (parenteses do D4, X^[..], virgulas): as edicoes daqui nunca repetem as de la.
+
+import "frontend";
+
+const str MARCA_COM_ESPACO = "/* forja v2 */ ";
+const u8 BYTE_LF = 10;
+const u8 BYTE_CR = 13;
+const u8 BYTE_BARRA = 47;
+
+// registra em r todas as edicoes da ida; devolve o motivo de nao converter ("" = ok)
+function ida_v2(*Reescrita r): str {
+    Nos nos = Nos{};
+    nos_iniciar(&nos);
+    defer nos_liberar(&nos);
+    reescrita_coletar(r, &nos);
+    for (var i = 0; i < len(nos.exprs); i++) {
+        ida_expr(r, nos.exprs[i]);
+    }
+    const str motivo = ida_breaks_do_arquivo(r);
+    if (len(motivo) > 0) {
+        return motivo;
+    }
+    for (var i = 0; i < len(nos.stmts); i++) {
+        ida_stmt(r, nos.stmts[i]);
+    }
+    for (var i = 0; i < len(nos.tipos); i++) {
+        ida_tipo_funcao(r, nos.tipos[i]);
+    }
+    ?*frontend.Decl atual = r.parser.programa.primeira;
+    while (atual != none) {
+        const d = atual as *frontend.Decl;
+        if (!reescrita_eh_do_prefixo(r, d.pos)) {
+            ida_decl(r, d);
+        }
+        atual = d.prox;
+    }
+    ida_marca(r);
+    return ida_tokens(r);
+}
+
+// linha 1 vazia: so a marca (sem espaco no fim da linha)
+function ida_marca(*Reescrita r) {
+    r.prefixo = MARCA_COM_ESPACO;
+    if (r.fonte.tam > 0 && (r.fonte.texto[0] == BYTE_LF || r.fonte.texto[0] == BYTE_CR)) {
+        r.prefixo = frontend.MARCA_V2;
+    }
+}
+
+// ---------- trocas que dependem so do token ----------
+
+function ida_tokens(*Reescrita r): str {
+    for (var k = 0; k < len(r.toks); k++) {
+        const i32 i = k as i32;
+        const i32 tipo = r.toks[i].tipo;
+        if (tipo == frontend.KW_PROC) {
+            reescrita_trocar(r, i, "function");
+        } else if (tipo == frontend.KW_LET) {
+            reescrita_trocar(r, i, "const");
+        } else if (tipo == frontend.KW_AND) {
+            reescrita_trocar(r, i, "&&");
+        } else if (tipo == frontend.KW_OR) {
+            reescrita_trocar(r, i, "||");
+        } else if (tipo == frontend.KW_NOT) {
+            reescrita_trocar(r, i, "!");
+            r.toks[i].come_depois = true;
+        } else if (tipo == frontend.TK_ARROW) {
+            reescrita_trocar(r, i, ":");
+            r.toks[i].come_antes = true;
+        } else if (tipo == frontend.TK_TILEQ) {
+            reescrita_trocar(r, i, "^=");
+        } else if (tipo == frontend.TK_CARET && !r.toks[i].trocado) {
+            reescrita_trocar(r, i, "*"); // '^' de tipo: o de deref ja foi apagado
+        } else if (tipo == frontend.TK_IDENT && ida_nome_reservado(r, i)) {
+            return "nome reservado na v2 (function ou foreach)";
+        }
+    }
+    return "";
+}
+
+function ida_nome_reservado(*Reescrita r, i32 i): bool {
+    const []u8 nome = reescrita_tok_texto(r, i);
+    return ida_igual(nome, "function") || ida_igual(nome, "foreach");
+}
+
+function ida_igual([]u8 a, str b): bool {
+    return bytes_iguais(a, as_bytes(b));
+}
+
+// ---------- posicoes ----------
+
+// ultimo token do comando que passa por j: pula os pares e para antes de quebra de linha ou do '}' de fora
+function ida_fim_da_linha(*Reescrita r, i32 j): i32 {
+    const i32 n = len(r.toks) as i32;
+    i32 k = j;
+    while (true) {
+        if (r.toks[k].par > k) {
+            k = r.toks[k].par;
+            continue;
+        }
+        if ((k + 1) >= n || r.toks[k + 1].tipo == frontend.TK_RBRACE || ida_quebra_entre(r, k)) {
+            break;
+        }
+        k += 1;
+    }
+    return k;
+}
+
+function ida_quebra_entre(*Reescrita r, i32 k): bool {
+    u32 a = r.toks[k].fim;
+    while (a < r.toks[k + 1].ini) {
+        if (r.fonte.texto[a] == BYTE_LF) {
+            return true;
+        }
+        a += 1;
+    }
+    return false;
+}
+
+// "nome: T" -> "T nome": o tipo troca de lugar com o nome e o ':' sai (o vao depois dele fica entre os dois)
+function ida_inverter(*Reescrita r, i32 i_nome, TokVao t) {
+    const i32 dois_pontos = i_nome + 1;
+    const u8 depois = r.fonte.texto[r.toks[dois_pontos].fim];
+    str novo = " ";
+    if (depois == 32 || depois == 9) {
+        novo = "";
+    }
+    reescrita_trocar(r, dois_pontos, novo);
+    reescrita_permutar(r, TokVao{ini: i_nome, fim: i_nome}, t);
+}
+
+// ---------- declaracoes ----------
+
+function ida_decl(*Reescrita r, *frontend.Decl d) {
+    const i32 tipo = d.tipo_no as i32;
+    if (tipo == frontend.D_CONST) {
+        ida_nome_e_fim(r, d.pos, &d.tipo);
+    } else if (tipo == frontend.D_UNIDADE_BASE) {
+        ida_unidade_base(r, d);
+    } else if (tipo == frontend.D_UNIDADE_DERIV || tipo == frontend.D_IMPORT || tipo == frontend.D_LINK || tipo == frontend.D_ASSERT) {
+        ida_ponto_e_virgula(r, d.pos);
+    } else if (tipo == frontend.D_STRUCT) {
+        ida_struct(r, d);
+    } else if (tipo == frontend.D_PROC) {
+        ida_assinatura(r, d);
+    }
+}
+
+function ida_ponto_e_virgula(*Reescrita r, u32 pos) {
+    reescrita_inserir_depois(r, ida_fim_da_linha(r, reescrita_tok_em(r, pos)), ";");
+}
+
+// "nome: T ... " com ';': se a linha acaba no tipo, o ';' vai no nome (que passa a ser o ultimo)
+function ida_nome_e_fim(*Reescrita r, u32 pos, *frontend.TipoRef t) {
+    const i32 nome = reescrita_tok_em(r, pos);
+    const TokVao vt = vao_tipo(r, t);
+    const i32 fim = ida_fim_da_linha(r, nome);
+    ida_inverter(r, nome, vt);
+    if (fim == vt.fim) {
+        reescrita_inserir_depois(r, nome, ";");
+    } else {
+        reescrita_inserir_depois(r, fim, ";");
+    }
+}
+
+// "unit Metros: f32" -> "unit f32 Metros;" ('f32' nao tem TipoRef na arvore)
+function ida_unidade_base(*Reescrita r, *frontend.Decl d) {
+    const i32 nome = reescrita_tok_em(r, d.pos);
+    ida_inverter(r, nome, TokVao{ini: nome + 2, fim: nome + 2});
+    reescrita_inserir_depois(r, nome, ";");
+}
+
+function ida_struct(*Reescrita r, *frontend.Decl d) {
+    if (d.externo) {
+        ida_ponto_e_virgula(r, d.pos); // opaque Nome
+        return;
+    }
+    const []frontend.Campo campos = d.campos or_else {};
+    for (var i = 0; i < len(campos); i++) {
+        ida_nome_e_fim(r, campos[i].pos, &campos[i].tipo);
+    }
+}
+
+function ida_params(*Reescrita r, []frontend.Param params) {
+    for (var i = 0; i < len(params); i++) {
+        ida_inverter(r, reescrita_tok_em(r, params[i].pos), vao_tipo(r, &params[i].tipo));
+    }
+}
+
+function ida_assinatura(*Reescrita r, *frontend.Decl d) {
+    ida_params(r, d.params or_else {});
+    ida_params(r, d.retornos or_else {});
+    if (d.externo) {
+        ida_ponto_e_virgula(r, d.pos);
+    }
+}
+
+// ---------- testes ----------
+
+function editar_ida(*Reescrita r) {
+    _ = ida_v2(r);
+}
+
+test "ida v2: declaracoes, ponteiro, for, switch com break N, e o resultado reparseia" {
+    const str v1 = "proc f(p: ^int, xs: []int) {\n    var n: int = 0\n    while true {\n        switch r in g(a = 1) {\n        case int:\n            break\n        case Erro:\n            n += p^\n        }\n    }\n    for i, &x in xs {\n        print(f\"{h(i, b = x^):03}\")\n    }\n    for i in 0..=n {\n    }\n}\n";
+    const str v2 = reescrever_de_teste(v1, "", editar_ida);
+    defer delete(v2);
+    expect(v2 == "/* forja v2 */ function f(*int p, []int xs) {\n    int n = 0;\n    while (true) {\n        switch (var r = g(a: 1)) {\n        case int:\n            break 2;\n        case Erro:\n            n += *p; break;\n        }\n    }\n    foreach (xs as i => &x) {\n        print(f\"{h(i, b: *x):03}\");\n    }\n    for (var i = 0; i <= n; i++) {\n    }\n}\n");
+    const str de_novo = reescrever_de_teste(v2, "", editar_nada);
+    defer delete(de_novo);
+    expect(de_novo == v2);
+}
+
+// proc(a: T) -> R: os nomes dos parametros ficam em alvo[n+1..]
+function ida_tipo_funcao(*Reescrita r, *frontend.TipoRef t) {
+    if ((t.forma as i32) != frontend.TR_PROC) {
+        return;
+    }
+    const []frontend.TipoRef filhos = t.alvo or_else {};
+    const int n = t.nome as int;
+    for (var i = 0; i < n; i++) {
+        ida_inverter(r, reescrita_tok_em(r, filhos[n + 1 + i].pos), vao_tipo(r, &filhos[1 + i]));
+    }
+}

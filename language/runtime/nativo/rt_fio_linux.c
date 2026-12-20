@@ -13,7 +13,7 @@
  * SysV (o stub que cria o fio na ponte); a entrada fjt_-16 (Win64, jmp fjtm_) so e para comparador/callback chamado pelo PROPRIO runtime, o que o P58 (rt_thread_linux.c) tambem nao faz.
  *
  * Incluido por rt_linux.c depois de rt_aloc.c (usa FORJA_FRAME_BYTES, sys_* e memset de rt_mem.c); nao compila sozinho.
- * Verificacao: construir.bat e python -I tests\nativo\linux\threads\verificar_threads_linux.py --forja <forja.exe>
+ * Verificacao: runtime\nativo\construir_rt.py e python -I tests\nativo\linux\threads\verificar_threads_linux.py --forja <forja.exe>
  */
 #ifndef RT_ALVO_LINUX
 #error "rt_fio_linux.c so compila para Linux: use -DRT_ALVO_LINUX"

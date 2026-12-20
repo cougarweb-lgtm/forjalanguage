@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Confere as regras de C da casa (limites para agente de IA, CROSS-R05 / Emenda 5 do contrato_ia1) no backend nativo.
 
-Escopo: compiler\\nativo\\** (todo o backend), compiler\\ir\\layout.* (layout passou a ir\ no G3 G0b), compiler\\cache\\*, os arquivos do orquestrador em driver\\ (lista literal ArquivosDoOrquestrador) e runtime\\nativo\\* (o rt que vai dentro do exe).
+Escopo (F6, 20/12/2026): so runtime\\nativo\\* (o rt que vai dentro do exe); o backend C saiu com o compilador C.
 Por arquivo: linhas (> 800).
 Por funcao (Alvos / Tetos):
   - linhas        alvo 60, teto 100
@@ -78,11 +78,6 @@ QtdPiores = 20
 Medida = namedtuple("Medida", "Relat Ini Nome Valores Marcas")
 ArquivosComAtributo = ("runtime/nativo/rt_compat.h",)
 ArquivoTerceiro = "fadec_envelope.c"
-# P22-O: o orquestrador de projeto mora em driver\ (o resto do driver nao entra); lista literal, so os que ja existem sao lidos (orquestrar nasce no O1b, processo_win no O2).
-ArquivosDoOrquestrador = ("driver/orquestrar.c", "driver/orquestrar.h", "driver/orquestrar_exec.c", "driver/orquestrar_interno.h", "driver/processo_win.c", "driver/processo_win.h",
-                         "driver/orquestrar_tempos.c", "driver/orquestrar_tempos.h", "driver/erro_sistema.c", "driver/erro_sistema.h",
-                         "driver/fmt_nucleo.c", "driver/fmt_nucleo.h", "driver/fmt_espaco.c", "driver/fmt_indent.c", "driver/fmt_interno.h",
-                         "driver/cmd_fmt.c", "driver/cmd_fmt.h", "driver/cmd_fmt_arquivo.c", "driver/cmd_fmt_json.c", "driver/cmd_fmt_interno.h")
 AssinaturasRt = {
     "forja_falha_estouro", "forja_falha_estouro_u", "forja_faixa", "forja_faixa_u64", "forja_fatia_confere",
     "forja_frame_realocar", "forja_indice_lista", "forja_lista_criar", "forja_lista_crescer",
@@ -114,7 +109,7 @@ ReExpressao = re.compile(r"\(\s*\{")
 ReSetjmp = re.compile(r"\b(setjmp|longjmp)\b")
 ReAtributo = re.compile(r"__attribute__")
 ReAsm = re.compile(r"\b(__asm__|__asm|asm)\b")
-ArquivosComAsm = ("runtime/nativo/rt_salto.c", "runtime/nativo/rt_fio.h", "runtime/nativo/rt_perfil_win.c", "runtime/nativo/rt_legado.c", "compiler/nativo/rt_embutido.c", "runtime/nativo/rt_sys_linux.c", "runtime/nativo/rt_syscall_linux.h", "runtime/nativo/rt_linux_entrada_cru.c", "runtime/nativo/rt_linux_entrada_libc.c")  # rt_linux_entrada_cru.c (M5b P39): o _start do ELF, asm de sistema como o de rt_sys_linux.c  # rt_sys_linux.c e rt_syscall_linux.h: syscall, _start e restaurador do Linux; rt_legado.c: os stubs da toolchain (___chkstk_ms preserva todos os registradores, so asm); rt_embutido.c so embute o rt por .incbin
+ArquivosComAsm = ("runtime/nativo/rt_salto.c", "runtime/nativo/rt_fio.h", "runtime/nativo/rt_perfil_win.c", "runtime/nativo/rt_legado.c", "runtime/nativo/rt_sys_linux.c", "runtime/nativo/rt_syscall_linux.h", "runtime/nativo/rt_linux_entrada_cru.c", "runtime/nativo/rt_linux_entrada_libc.c")  # rt_linux_entrada_cru.c (M5b P39): o _start do ELF, asm de sistema como o de rt_sys_linux.c  # rt_sys_linux.c e rt_syscall_linux.h: syscall, _start e restaurador do Linux; rt_legado.c: os stubs da toolchain (___chkstk_ms preserva todos os registradores, so asm)
 
 
 def LimparCodigo(Texto):
@@ -332,15 +327,11 @@ def ConferirEstadoMutavel(Caminho, Codigo, Relatorio, Bruto=""):
 
 
 def ArquivosDoEscopo():
+    # F6: o escopo e so o runtime nativo (o backend C saiu; o compilador agora e forja_fj, fora desta conferencia)
     Arquivos = []
-    Pastas = ((PastaCompiler / "nativo", "**/*"), (PastaCompiler / "ir", "layout.*"), (PastaRuntime, "*"), (PastaCompiler / "cache", "*"))
-    for Pasta, Padrao in Pastas:
-        for Caminho in sorted(Pasta.glob(Padrao)):
-            if Caminho.is_file() and Caminho.suffix in (".c", ".h"):
-                Arquivos.append(Caminho)
-    for Nome in ArquivosDoOrquestrador:
-        if (PastaCompiler / Nome).is_file():
-            Arquivos.append(PastaCompiler / Nome)
+    for Caminho in sorted(PastaRuntime.glob("*")):
+        if Caminho.is_file() and Caminho.suffix in (".c", ".h"):
+            Arquivos.append(Caminho)
     return Arquivos
 
 
@@ -500,7 +491,7 @@ def ConferirConstrucoes(Caminho, Codigo, Relatorio):
         if ReAtributo.search(Linha) and not Relat.endswith(ArquivosComAtributo):
             Relatorio.append(f"{Relat}:{Numero}: __attribute__ fora de runtime/nativo/rt_compat.h")
         if ReAsm.search(Linha) and not Relat.endswith(ArquivosComAsm):
-            Relatorio.append(f"{Relat}:{Numero}: asm fora de runtime/nativo/rt_salto.c e rt_legado.c (e do .incbin de rt_embutido.c)")
+            Relatorio.append(f"{Relat}:{Numero}: asm fora de runtime/nativo/rt_salto.c e rt_legado.c")
         if ReSetjmp.search(Linha) and NoCompilador:
             Relatorio.append(f"{Relat}:{Numero}: setjmp/longjmp no compilador")
         Casa = RePararametroVla.match(Linha)

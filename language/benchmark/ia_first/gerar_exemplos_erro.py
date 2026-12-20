@@ -22,7 +22,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-LANG = Path(r"C:\Users\USUARIO\Documents\TEMPO\DESENVOLVIMENTO\FORJA\language")
+LANG = Path(r"C:\DESENVOLVIMENTO\FORJA\language")
 PASTAS = [LANG / "tests" / "sintaxe", LANG / "tests" / "semantica"]
 SAIDA_PADRAO = LANG / "doc" / "exemplos.txt"
 PADRAO_NOME = re.compile(r"^err_(E\d{4})_.*\.fj$")
@@ -53,6 +53,8 @@ def AplicarCorrecao(Fonte, Edicoes):
     """Fonte (bytes) com as edicoes {linha, coluna, coluna_fim, antigo, novo} aplicadas; None se alguma nao bate com o texto. Colunas em bytes, a partir de 1."""
     Linhas = Fonte.split(b"\n")
     for Edicao in sorted(Edicoes, key=lambda E: (E["linha"], E["coluna"]), reverse=True):
+        if not 1 <= Edicao["linha"] <= len(Linhas):  # conserto que aponta fora do arquivo nao e conserto: sem exemplo
+            return None
         Alvo = Linhas[Edicao["linha"] - 1]
         Ini, Fim = Edicao["coluna"] - 1, Edicao["coluna_fim"] - 1
         if Alvo[Ini:Fim] != Edicao["antigo"].encode("utf-8"):
@@ -120,9 +122,12 @@ def Entrada(Cand):
     return Saida
 
 
+PREFERIDAS = {"err_E0707_v2_var_simples.fj", "err_E0708_v2_const_sem_uso.fj"}  # F6/P4g: comentario do topo sem a forma antiga (let)
+
+
 def Chave(Cand):
-    """Ordem de preferencia: com conserto verificado, menor fonte, nome."""
-    return (Cand["conserto"] is None, len(Cand["fonte"]), Cand["arquivo"].name)
+    """Ordem de preferencia: fixture preferida, com conserto verificado, menor fonte, nome."""
+    return (Cand["arquivo"].name not in PREFERIDAS, Cand["conserto"] is None, len(Cand["fonte"]), Cand["arquivo"].name)
 
 
 def Melhores(Candidatos):

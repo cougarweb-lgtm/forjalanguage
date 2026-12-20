@@ -94,8 +94,10 @@ def ProblemasDoNetAntigo(Forja, Raiz, Nome):
     """O check de um ok_net_* na forma antiga: exit 1 e o 1o diagnostico e E0110 "forma antiga" (o migrar nao analisa quem importa vendor:net: a divida E0709 do net.fj)."""
     Codigo, Saida, _ = L3C.Rodar(Forja, ["check", f"{Nome}.fj"], str(Raiz))
     Diagnosticos = L3C.LerDiagnosticos(Saida)
-    if Codigo != 1 or not Diagnosticos or Diagnosticos[0].get("codigo") != "E0110" or not Diagnosticos[0].get("causa", "").startswith("forma antiga:"):
-        return [f"{Nome}: exit {Codigo}, 1o diagnostico {[(D.get('codigo'), D.get('causa')) for D in Diagnosticos[:1]]}, esperado E0110 'forma antiga'"]
+    # v2 (F6/P4a): sintaxe v1 sem marca sai com "sintaxe antiga:" (UM E0110), como no check da forma antiga do L3c
+    Causa = Diagnosticos[0].get("causa", "") if Diagnosticos else ""
+    if Codigo != 1 or not Diagnosticos or Diagnosticos[0].get("codigo") != "E0110" or not (Causa.startswith("forma antiga:") or Causa.startswith("sintaxe antiga:")):
+        return [f"{Nome}: exit {Codigo}, 1o diagnostico {[(D.get('codigo'), D.get('causa')) for D in Diagnosticos[:1]]}, esperado E0110 'forma antiga' ou 'sintaxe antiga'"]
     return []
 
 

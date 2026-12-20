@@ -1,0 +1,676 @@
+/* forja v2 */ // driver/migrar_reescrita.fj - motor de reescrita por tokens guiada pela arvore (F2): serve a ida (v1 -> v2) e a volta (v2 -> v1).
+// Versao: 0.1.1
+// Changelog: 0.1.1 - permutas ordenadas por a.ini na emissao (a varredura por token era quadratica).
+//
+// API (todo indice de token e de r.toks; TK_NL e TK_EOF nao entram: quebra de linha e comentario ficam no texto entre tokens)
+//   r = new(Reescrita, alloc = heap); reescrita_abrir(r, caminho, texto_sem_bom, imports) -> false = r.motivo (lexico/parser, 1o erro).
+//       O dialeto vem da marca (r.dialeto); "imports" sao linhas 'import ...' que so o parser ve (pedacos de std); texto e AST usam os
+//       mesmos offsets; decl com reescrita_eh_do_prefixo(r, d.pos) e do prefixo e deve ser pulada. No fim: reescrita_liberar(r); delete(r).
+//   Arvore: r.parser.programa; reescrita_coletar(r, &nos) lista exprs, stmts e tipos do arquivo, FILHOS ANTES DOS PAIS.
+//   TokVaos: vao_expr / vao_stmt / vao_tipo -> TokVao{ini, fim} (tokens, fim incluso): menor posicao da subarvore + fechos abertos dentro dele.
+//       Decl.pos e o NOME (nao a palavra-chave). Consulta: reescrita_tok_em(off), tok_texto, r.toks[i].tipo, r.toks[i].par (casamento de ( [ { f"), vao_envolto.
+//   Edicao: reescrita_trocar, inserir_antes, inserir_depois (a chamada mais nova fica mais por fora: chame de dentro para fora), envolver,
+//       apagar(i, VAO_NENHUM|VAO_ANTES|VAO_DEPOIS: come tambem os espacos vizinhos, nunca '\n'), permutar(a, b) (vaos disjuntos, a antes de b;
+//       o que esta dentro deles vai junto, o texto entre eles fica), r.prefixo (antes do byte 0) e r.corte_inicio (bytes do original a pular).
+//   reescrita_emitir(r, &saida). Sem edicao a saida e igual a entrada. NUNCA passe texto com '\n' nas edicoes.
+
+import "common";
+import "frontend";
+
+const i32 VAO_NENHUM = 0;
+const i32 VAO_ANTES = 1;
+const i32 VAO_DEPOIS = 2;
+const u16 TOKEN_SATURADO = 65535;
+
+struct TokVao {
+    i32 ini;
+    i32 fim;
+}
+
+struct TokenR {
+    u32 ini;
+    u32 fim;
+    i32 tipo;
+    i32 par; // token que fecha (no abridor) ou que abre (no fecho); -1 = nenhum
+    bool come_antes;
+    bool come_depois;
+    bool trocado;
+    str novo;
+    str antes;
+    str depois;
+}
+
+struct Permuta {
+    TokVao a;
+    TokVao b;
+}
+
+struct Reescrita {
+    common.Fonte fonte;
+    common.Arena arena;
+    common.Interner nomes;
+    common.Diag diag;
+    frontend.Lexer lexer;
+    frontend.Parser parser;
+    frontend.Modulos modulos;
+    [dynamic]?*frontend.Expr cargas;
+    [dynamic]frontend.LexerComentario comentarios; // so os '//' (o lexer nao guarda os /* */ da v2)
+    [dynamic]TokenR toks;
+    [dynamic]Permuta permutas;
+    bool dialeto;
+    u8 sem_marca; // posto por quem abre: dialeto do texto sem marca (common.SEM_MARCA_V1/V2; 0 = o padrao)
+    u32 ins_ini; // trecho do texto que so o parser ve (imports do nucleo)
+    u32 ins_fim;
+    str prefixo;
+    u32 corte_inicio;
+    str motivo;
+}
+
+struct Nos {
+    [dynamic]*frontend.Expr exprs;
+    [dynamic]*frontend.Stmt stmts;
+    [dynamic]*frontend.TipoRef tipos;
+}
+
+// ---------- abrir / liberar ----------
+
+function reescrita_abrir(*Reescrita r, str caminho, []u8 texto, str imports): bool {
+    bool padrao = common.DIALETO_PADRAO_V2;
+    if (r.sem_marca != 0) {
+        padrao = r.sem_marca == common.SEM_MARCA_V2;
+    }
+    r.dialeto = common.eh_v2(texto, padrao);
+    int ponto = 0;
+    if (common.tem_marca(texto)) {
+        ponto = len(frontend.MARCA_V2);
+    }
+    var junto = make([dynamic]u8, alloc: heap);
+    defer delete(junto);
+    append(&junto, items: texto[0..<ponto]);
+    append(&junto, items: as_bytes(imports));
+    append(&junto, items: texto[ponto..<len(texto)]);
+    r.ins_ini = ponto as u32;
+    r.ins_fim = (ponto + len(imports)) as u32;
+    const str inteiro = from_bytes(junto[..], alloc: heap);
+    defer delete(inteiro);
+    _ = common.fonte_adotar_texto(&r.fonte, caminho, inteiro, len(inteiro) as u64);
+    r.fonte.sem_marca = r.sem_marca;
+    r.cargas = make([dynamic]?*frontend.Expr, alloc: heap);
+    r.comentarios = make([dynamic]frontend.LexerComentario, alloc: heap);
+    r.toks = make([dynamic]TokenR, alloc: heap);
+    r.permutas = make([dynamic]Permuta, alloc: heap);
+    common.interner_iniciar(&r.nomes, &r.arena);
+    frontend.lexer_nomes_iniciais(&r.nomes);
+    r.lexer = frontend.Lexer{fonte: &r.fonte, nomes: &r.nomes, diag: &r.diag, comentarios: &r.comentarios};
+    frontend.modulos_iniciar(&r.modulos, &r.nomes, caminho);
+    r.modulos.isolado = true;
+    r.parser = frontend.Parser{fonte: &r.fonte, nomes: &r.nomes, arena: &r.arena, diag: &r.diag, modulos: &r.modulos, cargas: &r.cargas};
+    if (!frontend.lexer_analisar(&r.lexer)) {
+        return reescrita_falhar(r);
+    }
+    r.parser.tokens = &r.lexer.tokens;
+    r.parser.dialeto = r.lexer.dialeto;
+    if (!frontend.parser_analisar(&r.parser)) {
+        return reescrita_falhar(r);
+    }
+    return reescrita_montar_tokens(r);
+}
+
+function reescrita_liberar(*Reescrita r) {
+    delete(r.permutas);
+    delete(r.toks);
+    delete(r.comentarios);
+    delete(r.cargas);
+    frontend.parser_liberar(&r.parser);
+    frontend.modulos_liberar(&r.modulos);
+    frontend.lexer_liberar(&r.lexer);
+    common.interner_liberar(&r.nomes);
+    common.fonte_liberar(&r.fonte);
+    common.arena_liberar(&r.arena);
+}
+
+function reescrita_falhar(*Reescrita r): bool {
+    u32 linha = 0;
+    u32 coluna = 0;
+    common.fonte_localizar(&r.fonte, r.diag.off, &linha, &coluna);
+    const str codigo = common.diag_codigo_texto(r.diag.codigo);
+    const str causa = r.diag.causa or_else "sem diagnostico";
+    r.motivo = format(f"nao analisa: {codigo} linha {linha}: {causa}", alloc: common.arena_mem(&r.arena));
+    return false;
+}
+
+function reescrita_montar_tokens(*Reescrita r): bool {
+    var abertos = make([dynamic]i32, alloc: heap);
+    defer delete(abertos);
+    for (var k = 0; k < len(r.lexer.tokens); k++) {
+        const frontend.Token t = r.lexer.tokens[k];
+        const i32 tipo = t.tipo as i32;
+        if (tipo == frontend.TK_NL || tipo == frontend.TK_EOF || reescrita_eh_do_prefixo(r, t.off)) {
+            continue;
+        }
+        if (t.len_c == TOKEN_SATURADO) {
+            r.motivo = "token de 64 KiB ou mais";
+            return false;
+        }
+        append(&r.toks, item: TokenR{ini: t.off, fim: t.off + (t.len_c as u32), tipo: tipo, par: -1});
+        const i32 n = (len(r.toks) - 1) as i32;
+        if (tipo == frontend.TK_LPAREN || tipo == frontend.TK_LCOLCHETE || tipo == frontend.TK_LBRACE || tipo == frontend.TK_FTEXTO_INICIO || tipo == frontend.TK_FTEXTO_CHAVE) {
+            append(&abertos, item: n);
+        } else if (tipo == frontend.TK_RPAREN || tipo == frontend.TK_RCOLCHETE || tipo == frontend.TK_RBRACE || tipo == frontend.TK_FTEXTO_FIM || tipo == frontend.TK_FTEXTO_FIM_CHAVE) {
+            const i32 abre = pop(&abertos) or_else -1;
+            if (abre >= 0) {
+                r.toks[abre].par = n;
+                r.toks[n].par = abre;
+            }
+        }
+    }
+    return true;
+}
+
+// ---------- consulta ----------
+
+function reescrita_eh_do_prefixo(*Reescrita r, u32 off): bool {
+    return off >= r.ins_ini && off < r.ins_fim;
+}
+
+// ultimo token que comeca em off ou antes
+function reescrita_tok_em(*Reescrita r, u32 off): i32 {
+    int lo = 0;
+    int hi = len(r.toks);
+    while ((hi - lo) > 1) {
+        const int meio = lo + (hi - lo) / 2;
+        if (r.toks[meio].ini <= off) {
+            lo = meio;
+        } else {
+            hi = meio;
+        }
+    }
+    return lo as i32;
+}
+
+function reescrita_tok_texto(*Reescrita r, i32 i): []u8 {
+    return r.fonte.texto[(r.toks[i].ini as int)..<(r.toks[i].fim as int)];
+}
+
+// o vao ja esta inteiro entre um '(' e o ')' dele
+function vao_envolto(*Reescrita r, TokVao v): bool {
+    return v.fim > v.ini && r.toks[v.ini].tipo == frontend.TK_LPAREN && r.toks[v.ini].par == v.fim;
+}
+
+// ---------- coleta (filhos antes dos pais) ----------
+
+function nos_iniciar(*Nos nos) {
+    nos.exprs = make([dynamic]*frontend.Expr, alloc: heap);
+    nos.stmts = make([dynamic]*frontend.Stmt, alloc: heap);
+    nos.tipos = make([dynamic]*frontend.TipoRef, alloc: heap);
+}
+
+function nos_liberar(*Nos nos) {
+    delete(nos.exprs);
+    delete(nos.stmts);
+    delete(nos.tipos);
+}
+
+function coletar_expr(*Nos nos, ?*frontend.Expr e) {
+    if (e == none) {
+        return;
+    }
+    const x = e as *frontend.Expr;
+    coletar_expr(nos, x.a);
+    coletar_expr(nos, x.b);
+    const []frontend.Arg args = x.args or_else {};
+    for (var i = 0; i < len(args); i++) {
+        coletar_expr(nos, args[i].valor);
+    }
+    if (x.alvo != none) {
+        coletar_tipo(nos, x.alvo as *frontend.TipoRef);
+    }
+    append(&nos.exprs, item: x);
+}
+
+// TipoRef zerado (retorno ausente de um tipo proc) nao conta. Num tipo proc, alvo[0..n] sao tipos; alvo[n+1..] guardam so os nomes dos parametros
+function coletar_tipo(*Nos nos, *frontend.TipoRef t) {
+    if (t.pos == 0) {
+        return;
+    }
+    const []frontend.TipoRef filhos = t.alvo or_else {};
+    int quantos = len(filhos);
+    if ((t.forma as i32) == frontend.TR_PROC && quantos > 0) {
+        quantos = (t.nome as int) + 1;
+    }
+    for (var i = 0; i < quantos; i++) {
+        coletar_tipo(nos, &filhos[i]);
+    }
+    append(&nos.tipos, item: t);
+}
+
+function coletar_stmts(*Nos nos, ?*frontend.Stmt primeiro) {
+    ?*frontend.Stmt atual = primeiro;
+    while (atual != none) {
+        const s = atual as *frontend.Stmt;
+        coletar_stmt(nos, s);
+        atual = s.prox;
+    }
+}
+
+function coletar_stmt(*Nos nos, *frontend.Stmt s) {
+    if (s.tem_tipo) {
+        coletar_tipo(nos, &s.tipo);
+    }
+    coletar_expr(nos, s.alvo);
+    coletar_expr(nos, s.expr);
+    coletar_expr(nos, s.expr2);
+    const []frontend.Caso casos = s.casos or_else {};
+    for (var i = 0; i < len(casos); i++) {
+        coletar_caso(nos, &casos[i]);
+    }
+    coletar_stmts(nos, s.corpo);
+    coletar_stmts(nos, s.senao);
+    append(&nos.stmts, item: s);
+}
+
+function coletar_caso(*Nos nos, *frontend.Caso c) {
+    if (c.tipo_escrito != none) {
+        coletar_tipo(nos, c.tipo_escrito as *frontend.TipoRef);
+    }
+    const []frontend.Caso extras = c.extras or_else {};
+    for (var i = 0; i < len(extras); i++) {
+        coletar_caso(nos, &extras[i]);
+    }
+    coletar_stmts(nos, c.corpo);
+}
+
+function coletar_params(*Nos nos, []frontend.Param params) {
+    for (var i = 0; i < len(params); i++) {
+        coletar_tipo(nos, &params[i].tipo);
+        coletar_expr(nos, params[i].padrao);
+    }
+}
+
+function coletar_decl(*Nos nos, *frontend.Decl d) {
+    coletar_tipo(nos, &d.tipo);
+    if (d.tem_retorno) {
+        coletar_tipo(nos, &d.retorno);
+    }
+    coletar_params(nos, d.params or_else {});
+    coletar_params(nos, d.retornos or_else {});
+    const []frontend.Campo campos = d.campos or_else {};
+    for (var i = 0; i < len(campos); i++) {
+        coletar_tipo(nos, &campos[i].tipo);
+        coletar_expr(nos, campos[i].padrao);
+    }
+    coletar_expr(nos, d.init);
+    coletar_stmts(nos, d.corpo);
+}
+
+function reescrita_coletar(*Reescrita r, *Nos nos) {
+    ?*frontend.Decl atual = r.parser.programa.primeira;
+    while (atual != none) {
+        const d = atual as *frontend.Decl;
+        if (!reescrita_eh_do_prefixo(r, d.pos)) {
+            coletar_decl(nos, d);
+        }
+        atual = d.prox;
+    }
+}
+
+// ---------- vaos ----------
+
+function vao_marcar(*Reescrita r, *TokVao v, i32 i) {
+    if (i < 0 || i >= (len(r.toks) as i32)) {
+        return;
+    }
+    v.ini = min(v.ini, i);
+    v.fim = max(v.fim, i);
+}
+
+function vao_marcar_pos(*Reescrita r, *TokVao v, u32 pos) {
+    vao_marcar(r, v, reescrita_tok_em(r, pos));
+}
+
+function vao_marcar_expr(*Reescrita r, *TokVao v, *frontend.Expr e) {
+    vao_marcar_pos(r, v, e.pos);
+    vao_marcar_pos(r, v, e.pos_op);
+    const i32 tipo = e.tipo_no as i32;
+    if (tipo == frontend.EX_CHAMADA || tipo == frontend.EX_LITERAL_STRUCT) {
+        vao_marcar(r, v, reescrita_tok_em(r, e.pos_op) + 1); // o '(' ou '{' depois do nome
+    }
+    if (e.carregar) {
+        vao_marcar(r, v, reescrita_tok_em(r, e.pos) + 2); // #load(
+    }
+    const []frontend.Arg args = e.args or_else {};
+    for (var i = 0; i < len(args); i++) {
+        if (args[i].pos_nome > 0) {
+            vao_marcar_pos(r, v, args[i].pos_nome);
+        }
+    }
+}
+
+function vao_marcar_tipo(*Reescrita r, *TokVao v, *frontend.TipoRef t) {
+    vao_marcar_pos(r, v, t.pos);
+    const i32 forma = t.forma as i32;
+    if (forma == frontend.TR_PROC) {
+        vao_marcar(r, v, reescrita_tok_em(r, t.pos) + 1); // o '(' de proc(...)
+    } else if (t.pos_tamanho > 0) {
+        vao_marcar_pos(r, v, t.pos_tamanho);
+    }
+}
+
+function vao_marcar_stmt(*Reescrita r, *TokVao v, *frontend.Stmt s) {
+    vao_marcar_pos(r, v, s.pos);
+    if (s.pos_fim > 0) {
+        vao_marcar_pos(r, v, s.pos_fim);
+    }
+    const []frontend.NomeLet nomes = s.nomes or_else {};
+    for (var i = 0; i < len(nomes); i++) {
+        vao_marcar_pos(r, v, nomes[i].pos);
+    }
+    const []frontend.Caso casos = s.casos or_else {};
+    for (var i = 0; i < len(casos); i++) {
+        vao_marcar_pos(r, v, casos[i].pos);
+    }
+}
+
+// estende o fim ate fechar tudo que abriu dentro do vao
+function vao_fechar(*Reescrita r, *TokVao v) {
+    i32 j = v.ini;
+    while (j <= v.fim) {
+        v.fim = max(v.fim, r.toks[j].par);
+        j += 1;
+    }
+}
+
+function vao_dos_nos(*Reescrita r, *Nos nos): TokVao {
+    TokVao v = TokVao{ini: (len(r.toks) as i32), fim: -1};
+    for (var i = 0; i < len(nos.exprs); i++) {
+        vao_marcar_expr(r, &v, nos.exprs[i]);
+    }
+    for (var i = 0; i < len(nos.tipos); i++) {
+        vao_marcar_tipo(r, &v, nos.tipos[i]);
+    }
+    for (var i = 0; i < len(nos.stmts); i++) {
+        vao_marcar_stmt(r, &v, nos.stmts[i]);
+    }
+    if (v.fim >= 0) {
+        vao_fechar(r, &v);
+    }
+    return v;
+}
+
+function vao_expr(*Reescrita r, *frontend.Expr e): TokVao {
+    Nos nos = Nos{};
+    nos_iniciar(&nos);
+    defer nos_liberar(&nos);
+    coletar_expr(&nos, e);
+    return vao_dos_nos(r, &nos);
+}
+
+// inclui o '! E' do retorno, que a arvore nao posiciona
+function vao_tipo(*Reescrita r, *frontend.TipoRef t): TokVao {
+    Nos nos = Nos{};
+    nos_iniciar(&nos);
+    defer nos_liberar(&nos);
+    coletar_tipo(&nos, t);
+    TokVao v = vao_dos_nos(r, &nos);
+    if (t.erro >= 0 && v.fim >= 0) {
+        i32 nome = v.fim + 1; // depois de '!'
+        if (r.toks[v.fim].tipo != frontend.TK_BANG) {
+            nome += 1;
+        }
+        if (t.modulo_erro != 0) {
+            nome += 2;
+        }
+        v.fim = min(nome, (len(r.toks) - 1) as i32);
+    }
+    return v;
+}
+
+// o 'else' de um bloco vazio e o N de 'break N' nao tem posicao na arvore
+function vao_stmt(*Reescrita r, *frontend.Stmt s): TokVao {
+    Nos nos = Nos{};
+    nos_iniciar(&nos);
+    defer nos_liberar(&nos);
+    coletar_stmt(&nos, s);
+    TokVao v = vao_dos_nos(r, &nos);
+    const i32 n = len(r.toks) as i32;
+    const i32 tipo = s.tipo_no as i32;
+    if (tipo == frontend.ST_IF && v.fim + 2 < n && r.toks[v.fim + 1].tipo == frontend.KW_ELSE) {
+        v.fim = max(v.fim + 2, r.toks[v.fim + 2].par);
+    }
+    if (tipo == frontend.ST_BREAK && v.fim + 1 < n && r.toks[v.fim + 1].tipo == frontend.TK_INT && r.dialeto) {
+        v.fim += 1;
+    }
+    return v;
+}
+
+// ---------- edicao ----------
+
+function reescrita_guardar(*Reescrita r, str s): str {
+    return from_bytes(as_bytes(s), alloc: common.arena_mem(&r.arena));
+}
+
+function reescrita_trocar(*Reescrita r, i32 i, str novo) {
+    r.toks[i].novo = reescrita_guardar(r, novo);
+    r.toks[i].trocado = true;
+}
+
+function reescrita_inserir_antes(*Reescrita r, i32 i, str s) {
+    const str antigo = r.toks[i].antes;
+    r.toks[i].antes = format(f"{s}{antigo}", alloc: common.arena_mem(&r.arena));
+}
+
+function reescrita_inserir_depois(*Reescrita r, i32 i, str s) {
+    const str antigo = r.toks[i].depois;
+    r.toks[i].depois = format(f"{antigo}{s}", alloc: common.arena_mem(&r.arena));
+}
+
+function reescrita_envolver(*Reescrita r, TokVao v, str abre, str fecha) {
+    reescrita_inserir_antes(r, v.ini, abre);
+    reescrita_inserir_depois(r, v.fim, fecha);
+}
+
+function reescrita_apagar(*Reescrita r, i32 i, i32 vao) {
+    reescrita_trocar(r, i, "");
+    if (vao == VAO_ANTES) {
+        r.toks[i].come_antes = true;
+    } else if (vao == VAO_DEPOIS) {
+        r.toks[i].come_depois = true;
+    }
+}
+
+function reescrita_permutar(*Reescrita r, TokVao a, TokVao b) {
+    append(&r.permutas, item: Permuta{a: a, b: b});
+}
+
+// ---------- emissor ----------
+
+// texto[a..<b] sem o trecho que so o parser ve
+function emitir_texto(*Reescrita r, u32 a, u32 b, *[dynamic]u8 out) {
+    if (a >= b) {
+        return;
+    }
+    const u32 corte_a = min(max(a, r.ins_ini), b);
+    const u32 corte_b = min(max(b, r.ins_ini), max(a, r.ins_fim));
+    append(out, items: r.fonte.texto[(a as int)..<(corte_a as int)]);
+    if (corte_b < b) {
+        append(out, items: r.fonte.texto[(corte_b as int)..<(b as int)]);
+    }
+}
+
+function eh_espaco_de_linha(u8 ch): bool {
+    return ch == 32 || ch == 9; // ' ' '\t'
+}
+
+// o texto entre o token i-1 e o token i (os vaos comidos sao os da posicao, nao os do que foi permutado para la)
+function emitir_intervalo(*Reescrita r, i32 i, *[dynamic]u8 out) {
+    u32 a = r.toks[i - 1].fim;
+    u32 b = r.toks[i].ini;
+    if (r.toks[i - 1].come_depois) {
+        while (a < b && eh_espaco_de_linha(r.fonte.texto[a])) {
+            a += 1;
+        }
+    }
+    if (r.toks[i].come_antes) {
+        while (b > a && eh_espaco_de_linha(r.fonte.texto[b - 1])) {
+            b -= 1;
+        }
+    }
+    emitir_texto(r, a, b, out);
+}
+
+function emitir_token(*Reescrita r, i32 i, *[dynamic]u8 out) {
+    const *TokenR t = &r.toks[i];
+    append(out, items: as_bytes(t.antes));
+    if (t.trocado) {
+        append(out, items: as_bytes(t.novo));
+    } else {
+        append(out, items: r.fonte.texto[(t.ini as int)..<(t.fim as int)]);
+    }
+    append(out, items: as_bytes(t.depois));
+}
+
+function permuta_antes(*Permuta x, *Permuta y): bool {
+    return x.a.ini < y.a.ini;
+}
+
+// a maior permuta que comeca em i e cabe ate fim; -1 = nenhuma. r.permutas ja vem ordenado por a.ini (reescrita_emitir)
+function permuta_em(*Reescrita r, i32 i, i32 fim): int {
+    int lo = 0;
+    int hi = len(r.permutas);
+    while (lo < hi) {
+        const int meio = lo + (hi - lo) / 2;
+        if (r.permutas[meio].a.ini < i) {
+            lo = meio + 1;
+        } else {
+            hi = meio;
+        }
+    }
+    int achada = -1;
+    i32 maior = -1;
+    int k = lo;
+    while (k < len(r.permutas) && r.permutas[k].a.ini == i) {
+        const Permuta p = r.permutas[k];
+        if (p.b.fim <= fim && p.b.fim > maior) {
+            achada = k;
+            maior = p.b.fim;
+        }
+        k += 1;
+    }
+    return achada;
+}
+
+function emitir_permuta(*Reescrita r, Permuta p, *[dynamic]u8 out) {
+    reescrita_faixa(r, p.b.ini, p.b.fim, out);
+    emitir_intervalo(r, p.a.fim + 1, out);
+    if (p.a.fim + 1 < p.b.ini) {
+        reescrita_faixa(r, p.a.fim + 1, p.b.ini - 1, out);
+        emitir_intervalo(r, p.b.ini, out);
+    }
+    reescrita_faixa(r, p.a.ini, p.a.fim, out);
+}
+
+function reescrita_faixa(*Reescrita r, i32 ini, i32 fim, *[dynamic]u8 out) {
+    i32 i = ini;
+    while (i <= fim) {
+        if (i > ini) {
+            emitir_intervalo(r, i, out);
+        }
+        const int k = permuta_em(r, i, fim);
+        if (k >= 0) {
+            const Permuta p = r.permutas[k];
+            emitir_permuta(r, p, out);
+            i = p.b.fim + 1;
+        } else {
+            emitir_token(r, i, out);
+            i += 1;
+        }
+    }
+}
+
+function reescrita_emitir(*Reescrita r, *[dynamic]u8 out) {
+    append(out, items: as_bytes(r.prefixo));
+    const i32 n = len(r.toks) as i32;
+    const u32 tam = r.fonte.tam as u32;
+    if (n == 0) {
+        emitir_texto(r, r.corte_inicio, tam, out);
+        return;
+    }
+    emitir_texto(r, r.corte_inicio, r.toks[0].ini, out);
+    sort_by(r.permutas[..], less: permuta_antes);
+    reescrita_faixa(r, 0, n - 1, out);
+    u32 a = r.toks[n - 1].fim;
+    if (r.toks[n - 1].come_depois) {
+        while (a < tam && eh_espaco_de_linha(r.fonte.texto[a])) {
+            a += 1;
+        }
+    }
+    emitir_texto(r, a, tam, out);
+}
+
+// ---------- testes ----------
+
+// abre o texto, aplica `editar` e devolve a saida (heap; "" = nao abriu)
+function reescrever_de_teste(str texto, str imports, function(*Reescrita r) editar): str {
+    const *Reescrita r = new(Reescrita, alloc: heap);
+    defer delete(r);
+    defer reescrita_liberar(r);
+    r.sem_marca = common.SEM_MARCA_V1; // os testes do migrate partem de v1 sem marca (a v2 dos testes vem marcada)
+    if (!reescrita_abrir(r, "t.fj", as_bytes(texto), imports)) {
+        return from_bytes(as_bytes(""), alloc: heap);
+    }
+    editar(r);
+    var out = make([dynamic]u8, alloc: heap);
+    defer delete(out);
+    reescrita_emitir(r, &out);
+    return from_bytes(out[..], alloc: heap);
+}
+
+function editar_nada(*Reescrita r) {
+}
+
+// permuta 'nome' e 'tipo' de 'const A: i32 = 1' e apaga o ':'
+function editar_troca_de_const(*Reescrita r) {
+    reescrita_permutar(r, TokVao{ini: 1, fim: 1}, TokVao{ini: 3, fim: 3});
+    reescrita_apagar(r, 2, VAO_NENHUM);
+    reescrita_inserir_depois(r, 5, ";");
+}
+
+// envolve em <> o vao de cada tipo e de cada comando (filhos antes dos pais)
+function editar_marcar_vaos(*Reescrita r) {
+    Nos nos = Nos{};
+    nos_iniciar(&nos);
+    defer nos_liberar(&nos);
+    reescrita_coletar(r, &nos);
+    for (var i = 0; i < len(nos.tipos); i++) {
+        reescrita_envolver(r, vao_tipo(r, nos.tipos[i]), "<", ">");
+    }
+    for (var i = 0; i < len(nos.stmts); i++) {
+        reescrita_envolver(r, vao_stmt(r, nos.stmts[i]), "{:", ":}");
+    }
+}
+
+test "reescrita: vao de tipo (! E, proc, array) e de comando (else vazio, chamada)" {
+    const str saida = reescrever_de_teste("proc f(a: [2]i32, c: proc(x: int) -> int) -> int ! Erro {\n    if a[0] == 1 {\n    } else {\n    }\n    print(c(1))\n}\n", "", editar_marcar_vaos);
+    defer delete(saida);
+    expect(saida == "proc f(a: <[2]<i32>>, c: <proc(x: <int>) -> <int>>) -> <int ! Erro> {\n    {:if a[0] == 1 {\n    } else {\n    }:}\n    {:print(c(1)):}\n}\n");
+}
+
+test "reescrita: sem edicao a saida e a entrada (comentario, f-texto, linhas vazias, CRLF)" {
+    const str texto = "// a\r\n\r\nproc main() {\r\n    let x = 1 // um\n    print(f\"v {{ {x:03} }}\")\n}\n// fim\n";
+    const str saida = reescrever_de_teste(texto, "", editar_nada);
+    defer delete(saida);
+    expect(saida == texto);
+}
+
+test "reescrita: imports do prefixo so o parser ve" {
+    const str texto = "proc f() {\n    let t = tx.trim(\"a\")\n    print(t)\n}\n";
+    const str saida = reescrever_de_teste(texto, "import \"std:text\" as tx\n", editar_nada);
+    defer delete(saida);
+    expect(saida == texto);
+}
+
+test "reescrita: permuta, apagar e ';' antes do comentario" {
+    const str saida = reescrever_de_teste("const A: i32 = 1 // c\n", "", editar_troca_de_const);
+    defer delete(saida);
+    expect(saida == "const i32 A = 1; // c\n");
+}

@@ -42,7 +42,7 @@ TEMPO_MAX = 60
 TEMPO_EXECUCAO = 120
 TAMANHO_AMOSTRA_LOWERING = 35
 ESPACOS = " \t\r\n﻿"  # ﻿ = BOM, que o fmt tira (R1)
-FONTE_TOKEN_GRANDE = b'const A: str = "' + b"x" * 70000 + b'"\n'
+FONTE_TOKEN_GRANDE = b'const str A = "' + b"x" * 70000 + b'";\n'
 
 
 def RodarForja(Forja, Argumentos, Entrada=None):
@@ -86,12 +86,12 @@ def VerificarFixtures(Forja):
 def CasosSinteticos():
     """(nome, entrada, exit esperado, saida esperada, desvios esperados ou None, trecho do stderr)."""
     return [
-        ("bom_crlf", b"\xef\xbb\xbfproc main() {\r\n    print(1)\r\n}\r\n", 0, b"proc main() {\n    print(1)\n}\n", 2, b""),
-        ("canonico", b"proc main() {\n    print(1)\n}\n", 0, b"proc main() {\n    print(1)\n}\n", 0, b""),
+        ("bom_crlf", b"\xef\xbb\xbffunction main() {\r\n    print(1);\r\n}\r\n", 0, b"function main() {\n    print(1);\n}\n", 2, b""),
+        ("canonico", b"function main() {\n    print(1);\n}\n", 0, b"function main() {\n    print(1);\n}\n", 0, b""),
         ("vazio", b"", 0, b"", 0, b""),
-        ("so_comentario_sem_lf", b"// x  ", 0, b"// x\n", 2, b""),
+        ("so_comentario_sem_lf", b"// x  ", 0, b"// x\n", 1, b""),
         ("so_espacos", b"   \n\n", 0, b"", 1, b""),
-        ("erro_sintaxe", b"proc main( {\n", 1, b"", None, b'"estado": "nao_analisado"'),
+        ("erro_sintaxe", b"function main( {\n", 1, b"", None, b'"estado": "nao_analisado"'),
         ("token_grande", FONTE_TOKEN_GRANDE, 1, b"", None, b"65535"),
     ]
 

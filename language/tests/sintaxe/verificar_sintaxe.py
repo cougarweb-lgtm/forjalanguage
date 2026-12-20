@@ -135,7 +135,7 @@ def Principal():
     if Argumentos.selftest:
         return 0 if Autoteste() else 1
     if not Argumentos.forja.exists():
-        print(f"forja.exe nao encontrado em {Argumentos.forja}; rode construir.bat", file=sys.stderr)
+        print(f"forja.exe nao encontrado em {Argumentos.forja}; veja semente\\LEIAME.txt", file=sys.stderr)
         return 2
     return 0 if Verificar(Argumentos.forja, [Argumentos.dourado, PastaAqui]) else 1
 

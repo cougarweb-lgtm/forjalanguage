@@ -283,13 +283,13 @@ def CasoTemposRegistroJsonl(Forja, PastaSaidas):
 
 
 SoMainPoda = PastaAqui.parent / "nativo" / "m4" / "poda" / "so_main.fj"
-ProcDeadComErro = """proc morto() -> i32 {
-    let x: i32 = "texto"
-    return x
+ProcDeadComErro = """function morto(): i32 {
+    const i32 x = "texto";
+    return x;
 }
 
-proc main() {
-    print(1)
+function main() {
+    print(1);
 }
 """
 
@@ -560,33 +560,6 @@ def CasoExplicarX0803(Forja, PastaSaidas):
     return ConferirExplicarDiferencial(Forja, "X0803")
 
 
-# fixture -> (linha, coluna, causa): o X0001 do BIR aponta a construcao da IR que o M1 ainda nao cobre.
-X0001_BIR = {
-    "resultado": (6, 10, "IR_FUNCAO retorno resultado ainda nao suportado no backend nativo (marco M2)"),
-    "foreign": (9, 11, "IR_CHAMADA foreign ainda nao suportado no backend nativo (marco M3)"),
-}
-
-
-def CasoBirX0001(Forja, Nome):
-    """teste_nativo.exe bir <fixture>: exit 1 e 1 linha JSON X0001 com arquivo, linha, coluna e causa exatos."""
-    Driver = Path(Forja).parent / "teste_nativo.exe"
-    if not Driver.exists():
-        return [f"{Driver} nao existe (rode construir.bat)"]
-    Arquivo = f"../nativo/x/{Nome}.fj"
-    Rodada = subprocess.run(
-        [str(Driver), "bir", Arquivo], capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=TimeoutSegundos, cwd=PastaAqui,
-    )
-    Problemas = ConferirExecucao(Rodada, 1) + ConferirJsonCodigo(Rodada.stdout, "X0001")
-    Dados = LinhaJson(Rodada.stdout) or {}
-    Linha, Coluna, Causa = X0001_BIR[Nome]
-    Esperado = {"tipo": "backend", "arquivo": Arquivo, "linha": Linha, "coluna": Coluna, "causa": Causa}
-    for Chave, Valor in Esperado.items():
-        if Dados.get(Chave) != Valor:
-            Problemas.append(f"{Chave} {Dados.get(Chave)!r}, esperado {Valor!r}")
-    return Problemas
-
-
 def ConferirX64IgualAoC(Forja, PastaSaidas, Nome, Esperado):
     """O exe do x64 de nativo/x/<Nome>.fj sai 0 e imprime exatamente Esperado (valor fixo, o mesmo que o C dava antes da F3)."""
     Saida = PastaSaidas / f"{Nome}_x64.exe"
@@ -674,7 +647,7 @@ def CasoX0101SimboloSemBiblioteca(Forja, PastaSaidas):
     Sistema = PastaSistema()
     return ConferirX01xx(Forja, PastaSaidas, "foreign_x0101", "X0101", {
         "arquivo": "../nativo/x/foreign_x0101.fj", "linha": 5, "coluna": 1,
-        "causa": "simbolo 'FuncaoQueNaoExiste' do proc foreign 'FuncaoQueNaoExiste' nao encontrado nas bibliotecas do 'link'",
+        "causa": "simbolo 'FuncaoQueNaoExiste' da funcao foreign 'FuncaoQueNaoExiste' nao encontrado nas bibliotecas do 'link'",
         "proc": "FuncaoQueNaoExiste", "simbolo": "FuncaoQueNaoExiste",
         "procurei_em": [f"{Sistema}/kernel32.dll", f"{Sistema}/ucrtbase.dll"]})
 
@@ -733,8 +706,8 @@ def CasoX0105ImportLibrary32Bits(Forja, PastaSaidas):
 
 
 FIXTURE_ENTRADAS_RAIZ = (
-    'import "mod_a"\nimport "mod_b"\n\nforeign {\n    link "fx_basica"\n    proc fx_i32(a: i32, b: i32) -> i32\n}\n\n'
-    "proc main() {\n    print(mod_a.um() + mod_b.dois())\n    print(fx_i32(10, b = 3))\n}\n"
+    'import "mod_a";\nimport "mod_b";\n\nforeign {\n    link "fx_basica";\n    function fx_i32(i32 a, i32 b): i32;\n}\n\n'
+    "function main() {\n    print(mod_a.um() + mod_b.dois());\n    print(fx_i32(10, b: 3));\n}\n"
 )
 
 
@@ -744,8 +717,8 @@ def MontarProjetoEntradas(PastaSaidas, Nome):
     (Pasta / "proj").mkdir(parents=True)
     (Pasta / "libs").mkdir()
     (Pasta / "proj" / "raiz.fj").write_text(FIXTURE_ENTRADAS_RAIZ, encoding="utf-8", newline="\n")
-    (Pasta / "proj" / "mod_a.fj").write_text("pub proc um() -> int {\n    return 1\n}\n", encoding="utf-8", newline="\n")
-    (Pasta / "proj" / "mod_b.fj").write_text("pub proc dois() -> int {\n    return 2\n}\n", encoding="utf-8", newline="\n")
+    (Pasta / "proj" / "mod_a.fj").write_text("pub function um(): int {\n    return 1;\n}\n", encoding="utf-8", newline="\n")
+    (Pasta / "proj" / "mod_b.fj").write_text("pub function dois(): int {\n    return 2;\n}\n", encoding="utf-8", newline="\n")
     shutil.copy2(PastaDasFixturesX().parent / "m3" / "libs" / "fx_basica.dll", Pasta / "libs" / "fx_basica.dll")
     return Pasta
 
@@ -817,7 +790,7 @@ def MontarProjetoMinimo(PastaSaidas, Nome):
     """<Nome>\\forja.proj com um exe 'app' (app.fj imprime 1); devolve o caminho do forja.proj."""
     Pasta = PastaSaidas / Nome
     Pasta.mkdir(parents=True)
-    (Pasta / "app.fj").write_text("proc main() {\n    print(1)\n}\n", encoding="utf-8", newline="\n")
+    (Pasta / "app.fj").write_text("function main() {\n    print(1);\n}\n", encoding="utf-8", newline="\n")
     (Pasta / "forja.proj").write_text("saida = bin\nproduto app exe app.fj\n", encoding="utf-8", newline="\n")
     return Pasta / "forja.proj"
 
@@ -1060,9 +1033,9 @@ def CasoBuildDevSemCaminhoDoDisco(Forja, PastaSaidas):
     Marca = "marca_disco_7391"
     Projeto = PastaSaidas / Marca
     (Projeto / "geo").mkdir(parents=True, exist_ok=True)
-    (Projeto / "geo" / "conta.fj").write_text("pub proc dobro(n: int) -> int {\n    return n * 2\n}\n", encoding="utf-8", newline="\n")
+    (Projeto / "geo" / "conta.fj").write_text("pub function dobro(int n): int {\n    return n * 2;\n}\n", encoding="utf-8", newline="\n")
     Raiz = Projeto / "raiz.fj"
-    Raiz.write_text('import "geo"\n\nproc main() {\n    print(geo.dobro(21))\n}\n', encoding="utf-8", newline="\n")
+    Raiz.write_text('import "geo";\n\nfunction main() {\n    print(geo.dobro(21));\n}\n', encoding="utf-8", newline="\n")
     Problemas = []
     for Nome, Alvo in (("dev.exe", []), ("dev_linux", ["--target", "x86_64-linux"])):
         Saida = Projeto / Nome

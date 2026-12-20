@@ -40,14 +40,21 @@ Sinds 0.48.0 is de opdrachtregel in het Engels (`--help`, `spec --card`, `explai
 
 ## Syntaxis in een oogopslag
 
-- Één statement per regel, blokken gebruiken altijd accolades, geen puntkomma's en geen haakjes rond de condities van `if` / `while` / `for`.
-- `let` is onveranderlijk, `var` is veranderlijk, `const` vereist een type.
-- Logische operatoren zijn `and`, `or`, `not`. Er is geen `&&`, `||` of `!`.
-- Fouten zijn waarden: `T ! E` betekent "een waarde of een fout". Gebruik `try` om door te geven, `or_else` voor een standaardwaarde en `switch` om beide gevallen af te handelen.
+Sinds 0.54.0 is de syntaxis v2.0 (Linguagem v2.0), de standaard: ze lijkt op C en PHP, maar is geen van beide. Bestanden zonder de markering `/* forja v2 */` op regel 1 zijn v2; de markering is optioneel.
+
+- Statements eindigen met `;`. Blokken gebruiken altijd accolades; `if`, `while`, `for` en `switch` hebben hun condities tussen haakjes: `if (c) { }`.
+- Typen staan vooraan: `int n = 1;`, `str s = "a";`. Pointers zijn `*T`: `&x` neemt het adres en `*p` leest het.
+- `const` verandert nooit (op topniveau is een type verplicht); `var a = 1;` is veranderlijk met afgeleid type; `i32 n = 0;` is veranderlijk met type.
+- Logische operatoren zijn `&&`, `||`, `!`. Bitoperatoren zijn `&`, `|`, `^`, `~`, `<<`, `>>`. Er bestaan geen `and`, `or` of `not`.
+- Fouten zijn waarden: `T ! E` betekent "een waarde of een fout". Gebruik `try` om door te geven, `or_else` voor een standaardwaarde en `switch (var r = f())` om beide gevallen af te handelen.
 - Optionele waarden zijn `?T`; de lege waarde is `none`.
 - Geen impliciete conversies: gebruik `as`.
-- Geheugen is expliciet: alloceer met `alloc = heap`, geef vrij met `delete`, meestal via `defer`.
-- De compiler dwingt de naamgeving af: `PascalCase` voor typen en eenheden, `UPPER_CASE` voor constanten, `snake_case` voor de rest. Commentaar is alleen `//`.
+- Geheugen is expliciet: alloceer met `alloc: heap`, geef vrij met `delete`, meestal via `defer`.
+- De compiler dwingt de naamgeving af: `PascalCase` voor typen en eenheden, `UPPER_CASE` voor constanten, `snake_case` voor de rest. Commentaar is `//` of `/* */`.
+
+### Migratie van de oude syntaxis
+
+De oude syntaxis (v1, gebruikt tot en met 0.53.0) kent `proc`, `let`, `x: T`, `^T`, `for x in`, `and` / `or` / `not` en geen puntkomma's; ze is niet langer de standaard. Converteer een bestand of een hele map met `forja migrate --syntax v2 <file|folder> --apply` (zonder `--apply` toont het alleen wat er zou veranderen). Meldt de compiler "sintaxe antiga", voer dan dit commando uit.
 
 ## Voorbeelden
 
@@ -56,14 +63,14 @@ Elk onderstaand voorbeeld is een volledig programma.
 ### Hallo, standaard- en benoemde argumenten
 
 ```forja
-proc double(n: int, times: int = 2) -> int {
-    return n * times
+function double(int n, int times = 2): int {
+    return n * times;
 }
 
-proc main() {
-    print("Hello, Forja!")
-    print(double(21))
-    print(double(7, times = 3))
+function main() {
+    print("Hello, Forja!");
+    print(double(21));
+    print(double(7, times: 3));
 }
 ```
 
@@ -72,30 +79,32 @@ proc main() {
 ```forja
 enum SearchError { not_found }
 
-proc find(id: i32) -> i32 ! SearchError {
-    if id == 0 {
-        return SearchError.not_found
+function find(i32 id): i32 ! SearchError {
+    if (id == 0) {
+        return SearchError.not_found;
     }
-    return id * 10
+    return id * 10;
 }
 
 // "try" passes the error to the caller, which must return the same error type
-proc double_of_found(id: i32) -> i32 ! SearchError {
-    let value = try find(id)
-    return value * 2
+function double_of_found(i32 id): i32 ! SearchError {
+    const value = try find(id);
+    return value * 2;
 }
 
-proc main() {
+function main() {
     // "or_else" gives a default value only when there is an error
-    print(find(3) or_else -1)
-    print(find(0) or_else -1)
+    print(find(3) or_else -1);
+    print(find(0) or_else -1);
 
     // "switch" on a result must handle both the value and the error
-    switch r in double_of_found(4) {
+    switch (var r = double_of_found(4)) {
     case i32:
-        print(r)
+        print(r);
+        break;
     case SearchError:
-        print("not found")
+        print("not found");
+        break;
     }
 }
 ```
@@ -103,24 +112,24 @@ proc main() {
 ### Eenheden van meting en waardebereiken
 
 ```forja
-unit Meters: f32
-unit Seconds: f32
-unit MetersPerSecond = Meters / Seconds
+unit f32 Meters;
+unit f32 Seconds;
+unit MetersPerSecond = Meters / Seconds;
 
 struct Target {
-    health: i32 in 0..=100 = 100
-    level: int in 1..<10 = 1
+    i32 health in 0..=100 = 100;
+    int level in 1..<10 = 1;
 }
 
-proc main() {
-    let distance: Meters = 10.0
-    let elapsed: Seconds = 2.0
-    let speed: MetersPerSecond = distance / elapsed
-    print(speed as int)
+function main() {
+    const Meters distance = 10.0;
+    const Seconds elapsed = 2.0;
+    const MetersPerSecond speed = distance / elapsed;
+    print(speed as int);
 
-    let target = Target{health = 55, level = 9}
-    print(target.health)
-    print(target.level)
+    const target = Target{health: 55, level: 9};
+    print(target.health);
+    print(target.level);
     // distance + elapsed is a compile error (mixed units)
     // a value outside 0..=100 stops a dev build with a runtime error
 }
@@ -129,28 +138,28 @@ proc main() {
 ### Lussen, `defer` en ingebouwde tests
 
 ```forja
-proc sum_up_to(n: int) -> int {
-    var total = 0
-    for i in 1..=n {
-        total += i
+function sum_up_to(int n): int {
+    var total = 0;
+    for (var i = 1; i <= n; i++) {
+        total += i;
     }
-    return total
+    return total;
 }
 
-proc main() {
+function main() {
     // deferred calls run when the block ends, in reverse order
-    defer print("end")
-    defer print("almost done")
-    print(sum_up_to(10))
+    defer print("end");
+    defer print("almost done");
+    print(sum_up_to(10));
 }
 
 // run with: forja test file.fj
 test "sum from 1 to 10" {
-    expect(sum_up_to(10) == 55)
+    expect(sum_up_to(10) == 55);
 }
 
 test "sum of zero terms" {
-    expect(sum_up_to(0) == 0)
+    expect(sum_up_to(0) == 0);
 }
 ```
 
@@ -158,61 +167,61 @@ test "sum of zero terms" {
 
 ```forja
 foreign {
-    link "msvcrt"
-    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
-    proc c_free = "free"(p: rawptr)
+    link "msvcrt";
+    function c_calloc = "calloc"(u64 n, u64 size): ?*i32;
+    function c_free = "free"(rawptr p);
 }
 
 // the slice is borrowed: whoever allocated the memory releases it
-proc add_all(values: []i32) -> int {
-    var total: int = 0
-    for x in values {
-        total = total + x as int
+function add_all([]i32 values): int {
+    int total = 0;
+    foreach (values as x) {
+        total = total + x as int;
     }
-    return total
+    return total;
 }
 
-proc main() {
-    let n: i32 = 5
-    let p = c_calloc(5, size = 4)
-    var v = slice_from(p, len = n)
-    for i in 0..<len(v) {
-        v[i] = (i * i) as i32
+function main() {
+    const i32 n = 5;
+    const p = c_calloc(5, size: 4);
+    var v = slice_from(p, len: n);
+    for (var i = 0; i < len(v); i++) {
+        v[i] = (i * i) as i32;
     }
-    print(len(v))
-    print(add_all(v[..]))
-    c_free(p as rawptr)
+    print(len(v));
+    print(add_all(v[..]));
+    c_free(p as rawptr);
 }
 ```
 
 ### Woorden tellen met een map
 
 ```forja
-proc count_words(words: []str, total: ^map[str]int) {
-    for w in words {
-        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+function count_words([]str words, *map[str]int total) {
+    foreach (words as w) {
+        insert(total, key: w, value: (get(*total, key: w) or_else 0) + 1);
     }
 }
 
-proc main() {
-    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
-    var total = make(map[str]int, alloc = heap)
-    defer delete(total)
-    count_words(words[..], &total)
-    let order: [3]str = {"sun", "moon", "sea"}
-    for name in order {
-        print(f"{name}={get(total, key = name) or_else 0}")
+function main() {
+    [6]str words = {"sun", "moon", "sun", "sea", "sun", "moon"};
+    var total = make(map[str]int, alloc: heap);
+    defer delete(total);
+    count_words(words[..], &total);
+    const [3]str order = {"sun", "moon", "sea"};
+    foreach (order as name) {
+        print(f"{name}={get(total, key: name) or_else 0}");
     }
 }
 
 // run with: forja test file.fj
 test "count_words adds repeated words" {
-    var words: [3]str = {"sun", "sea", "sun"}
-    var total = make(map[str]int, alloc = heap)
-    defer delete(total)
-    count_words(words[..], &total)
-    expect((get(total, key = "sun") or_else 0) == 2)
-    expect(get(total, key = "moon") == none)
+    [3]str words = {"sun", "sea", "sun"};
+    var total = make(map[str]int, alloc: heap);
+    defer delete(total);
+    count_words(words[..], &total);
+    expect((get(total, key: "sun") or_else 0) == 2);
+    expect(get(total, key: "moon") == none);
 }
 ```
 
@@ -221,17 +230,17 @@ test "count_words adds repeated words" {
 Een build zonder `--release` behoudt de debuginformatie. Het volledige programma staat in [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj):
 
 ```forja
-proc square(n: int) -> int {
-    let result = n * n
-    return result
+function square(int n): int {
+    const result = n * n;
+    return result;
 }
 
-proc main() {
-    var total = 0
-    for i in 1..=4 {
-        total += square(i)
+function main() {
+    var total = 0;
+    for (var i = 1; i <= 4; i++) {
+        total += square(i);
     }
-    print(total)
+    print(total);
 }
 ```
 
@@ -329,4 +338,4 @@ Bibliotheken van derden behouden hun eigen licenties: [`THIRD_PARTY_NOTICES.txt`
 
 ## Status
 
-Compiler **0.50.2**, taal **v1.14**. Op Windows: `run`, `test`, `build`. De doelen ARM64/Android en iOS zijn bewezen op emulatoren, simulatoren en CI, **niet op echte toestellen**. `forja.exe` is niet digitaal ondertekend: Windows kan een waarschuwing tonen; controleer de SHA256. Pictogram: `forja build --icon app.ico` zet het icoon van `.exe`- en `.dll`-bestanden op Windows (sleutel `icon` in `forja.proj`).
+Compiler **0.54.0**, taal **v2.0**. Op Windows: `run`, `test`, `build`. De doelen ARM64/Android en iOS zijn bewezen op emulatoren, simulatoren en CI, **niet op echte toestellen**. `forja.exe` is niet digitaal ondertekend: Windows kan een waarschuwing tonen; controleer de SHA256. Pictogram: `forja build --icon app.ico` zet het icoon van `.exe`- en `.dll`-bestanden op Windows (sleutel `icon` in `forja.proj`).

@@ -1,7 +1,9 @@
 # verificar.py - gera o parser tree-sitter da Forja, compila a DLL e confere os .fj validos do projeto.
 # Objetivo: provar que a gramatica (grammar.js + src/scanner.c) aceita TODO .fj que o compilador aceita (ZERO nos ERROR/MISSING).
-# Versao: 0.8.0
-# Changelog: 0.8.0 - so a versao (acompanha grammar.js 0.9.0: clausula de posse 'ends'; sem mudanca de logica).
+# Versao: 1.0.0
+# Changelog: 1.0.0 - gramatica v2 (acompanha grammar.js 1.0.0): pastas = std, vendor, exemplos_libs, examples e forja_fj (tests/benchmark
+#                    misturam v1); vendor e forja_fj validam por 'forja ast'; scanner.c virou stub (continua compilado junto).
+#            0.8.0 - so a versao (acompanha grammar.js 0.9.0: clausula de posse 'ends'; sem mudanca de logica).
 #            0.7.0 - so a versao (acompanha grammar.js 0.8.0: clausula de posse creates/destroys/takes; sem mudanca de logica).
 #            0.6.0 - opcao --forja <exe> (compilador usado como criterio de validade; default continua o caminho antigo).
 #            0.5.0 - so a versao (acompanha grammar.js 0.5.0: static_assert de topo, [dynamic, N]T; sem mudanca de logica).
@@ -13,7 +15,7 @@
 #   --sem-gerar  nao roda 'tree-sitter generate' (usa src/parser.c ja gerado)
 #   --detalhe    imprime a linha com erro de cada arquivo que falhar
 # Depende de: tree_sitter (pip), gcc (MinGW), node + tree-sitter-cli local (npm install, na propria pasta).
-# Criterio de validade: C:\Users\USUARIO\Documents\TEMPO\DESENVOLVIMENTO\FORJA\language\compiler\forja.exe check <arq> com saida 0 (err_* ficam de fora sozinhos);
+# Criterio de validade: C:\DESENVOLVIMENTO\FORJA\language\compiler\forja.exe check <arq> com saida 0 (err_* ficam de fora sozinhos);
 #   arquivo dentro de pasta 'mods' ou de language\std: forja ast <arq> com saida 0.
 # Reversao: apagar a pasta tree-sitter-forja e as linhas "forja" do indexador.py do CodeGraph.
 
@@ -26,10 +28,14 @@ from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent
 DLL = PASTA / "build" / "forja.dll"
-FORJA_EXE = Path(r"C:\Users\USUARIO\Documents\TEMPO\DESENVOLVIMENTO\FORJA\language\compiler\forja.exe")
-RAIZ_PROJETO = Path(r"C:\Users\USUARIO\Documents\TEMPO\DESENVOLVIMENTO\FORJA")
+FORJA_EXE = Path(r"C:\DESENVOLVIMENTO\FORJA\language\compiler\forja.exe")
+RAIZ_PROJETO = Path(r"C:\DESENVOLVIMENTO\FORJA")
 PASTA_STD = RAIZ_PROJETO / "language" / "std"
-PASTAS_FJ = [RAIZ_PROJETO / "language" / "tests", PASTA_STD, RAIZ_PROJETO / "examples", RAIZ_PROJETO / "benchmark"]
+# v2: so pastas inteiramente em sintaxe v2 (tests/ e benchmark/ misturam v1 e v2; a v1 nao e mais coberta pela gramatica)
+PASTA_VENDOR = RAIZ_PROJETO / "language" / "vendor"
+PASTA_FORJA_FJ = RAIZ_PROJETO / "language" / "forja_fj"
+PASTAS_FJ = [PASTA_STD, PASTA_VENDOR, RAIZ_PROJETO / "language" / "exemplos_libs", RAIZ_PROJETO / "examples", PASTA_FORJA_FJ]
+PASTAS_MODULO = [PASTA_STD, PASTA_VENDOR, PASTA_FORJA_FJ]
 
 
 def GerarParser() -> None:
@@ -67,7 +73,7 @@ def ListarFj() -> list[Path]:
 
 
 def CompiladorAceita(Arquivo: Path) -> bool:
-    EhModulo = "mods" in Arquivo.parent.parts or PASTA_STD in Arquivo.parents
+    EhModulo = "mods" in Arquivo.parent.parts or any(Pasta in Arquivo.parents for Pasta in PASTAS_MODULO)
     Comando = "ast" if EhModulo else "check"
     Resultado = subprocess.run([str(FORJA_EXE), Comando, str(Arquivo)], capture_output=True, cwd=Arquivo.parent)
     return Resultado.returncode == 0

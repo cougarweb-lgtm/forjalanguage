@@ -93,9 +93,12 @@ def CausaDoStdout(Texto):
 
 
 def ModulosDaStd():
-    """Os nomes da tabela STD de frontend\\modulos_std.c (a fonte da verdade), com o prefixo std:."""
-    Fonte = (RAIZ_LANGUAGE / "compiler" / "frontend" / "modulos_std.c").read_text(encoding="utf-8")
-    return {f"std:{Nome}" for Nome in re.findall(r'\{"(\w+)", forja_std_\w+_ini', Fonte)}
+    """Os nomes da tabela STD_NOMES de forja_fj\\frontend\\modulos_std.fj (a fonte da verdade), com o prefixo std:."""
+    Fonte = (RAIZ_LANGUAGE / "forja_fj" / "frontend" / "modulos_std.fj").read_text(encoding="utf-8")
+    Tabela = re.search(r"const \[\d+\]str STD_NOMES = \{([^}]*)\}", Fonte)
+    if not Tabela:
+        raise ValueError("STD_NOMES nao encontrado em modulos_std.fj")
+    return {f"std:{Nome}" for Nome in re.findall(r'"(\w+)"', Tabela.group(1))}
 
 
 def ModulosDoVendor():

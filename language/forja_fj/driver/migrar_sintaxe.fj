@@ -1,0 +1,580 @@
+/* forja v2 */ // driver/migrar_sintaxe.fj - `forja migrate --syntax v2|v1 <a.fj|pasta> [--dry-run|--apply] [--json]` (F2). Saida 0 ok; 1 ha nao_convertivel; 2 uso ou E/S.
+// Versao: 0.3.0
+// Changelog: 0.3.0 - M6: a volta (migrar_volta.fj) e a conferencia `volta == canon1` antes de a ida ser aceita.
+//            0.2.0 - a ida (v1 -> v2): canon1, migrar_ida*.fj e autoconferencia do resultado.
+// A ida (v1 -> v2) e canon1 + migrar_ida*.fj; a volta e migrar_volta.fj. Todo arquivo aberto passa antes pela reescrita identidade (conferida byte a
+// byte). `--canon1` (conferencia da prova) para na normalizacao canon1 da v1.
+
+import "cache";
+import "common";
+import "frontend";
+import "nativo";
+import "semantic";
+
+struct PedidoSintaxe {
+    bool alvo_v2;
+    bool tem_alvo;
+    bool aplicar;
+    bool dry_run;
+    bool canon;
+}
+
+struct ResultadoSintaxe {
+    str estado;
+    str motivo; // "" = null
+    bool mudou;
+    bool normalizou; // o canon1 mudou a v1
+    CanonSitios sitios;
+    [dynamic]u8 novo; // o arquivo inteiro a gravar (com o BOM, se havia)
+}
+
+struct TotaisSintaxe {
+    u32 arquivos;
+    u32 convertidos;
+    u32 ja_na_sintaxe;
+    u32 nao_convertiveis;
+    CanonSitios sitios;
+}
+
+const str ESTADO_CONVERTIDO = "convertido";
+const str ESTADO_JA_NA_SINTAXE = "ja_na_sintaxe";
+const str ESTADO_NAO_CONVERTIVEL = "nao_convertivel";
+const [3]u8 BOM_UTF8 = {239, 187, 191};
+const str USO_SINTAXE = "uso: forja migrate --syntax v2|v1 <arquivo.fj | pasta> ... [--dry-run | --apply] [--json]\n";
+
+function sintaxe_stderr(str texto) {
+    common.c2f_saida_formatar(common.c2f_saida_stderr(), texto);
+}
+
+function sintaxe_uso_errado(str motivo): i32 {
+    const msg = format(f"forja: migrar: {motivo}\n", alloc: heap);
+    defer delete(msg);
+    sintaxe_stderr(msg);
+    common.c2f_saida_escrever_texto(common.c2f_saida_stderr(), USO_SINTAXE);
+    return SAIDA_USO_4;
+}
+
+// none = argumentos validos, senao o motivo do uso errado
+function ler_pedido_sintaxe([]str args, *PedidoSintaxe p, *[dynamic]str entradas): ?str {
+    int k = 0;
+    while (k < len(args)) {
+        const str arg = args[k];
+        k += 1;
+        if (arg == "--json") {
+            continue;
+        }
+        if (arg == "--sintaxe" || arg == "--syntax") {
+            if (k >= len(args) || (args[k] != "v2" && args[k] != "v1")) {
+                return "--syntax pede v2 ou v1";
+            }
+            p.alvo_v2 = args[k] == "v2";
+            p.tem_alvo = true;
+            k += 1;
+        } else if (arg == "--aplicar" || arg == "--apply") {
+            p.aplicar = true;
+        } else if (arg == "--dry-run") {
+            p.dry_run = true;
+        } else if (arg == "--canon1") {
+            p.canon = true;
+        } else if (len(arg) > 0 && arg[0] == 45) { // '-'
+            return "opcao desconhecida (valem --syntax, --dry-run, --apply e --json)";
+        } else {
+            append(entradas, item: arg);
+        }
+    }
+    if (p.aplicar && p.dry_run) {
+        return "--dry-run e --apply nao valem juntos";
+    }
+    if (!p.tem_alvo || (p.canon && !p.alvo_v2)) {
+        return "--syntax pede v2 ou v1 (--canon1 so com v2)";
+    }
+    if (len(*entradas) == 0) {
+        return "falta o arquivo .fj ou a pasta";
+    }
+    return none;
+}
+
+// ---------- pedacos de std: os apelidos de import estao no nucleo ----------
+
+function fim_da_linha_sintaxe([]u8 s, int ini): int {
+    int k = ini;
+    while (k < len(s) && s[k] != 10 && s[k] != 13) {
+        k += 1;
+    }
+    return k;
+}
+
+function texto_contem([]u8 s, str parte): bool {
+    const []u8 p = as_bytes(parte);
+    for (var i = 0; i < (len(s) - len(p) + 1); i++) {
+        bool igual = true;
+        for (var k = 0; k < len(p); k++) {
+            if (s[i + k] != p[k]) {
+                igual = false;
+                break;
+            }
+        }
+        if (igual) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// linhas 'import ...' do nucleo cujo modulo o pedaco ainda nao importa
+function juntar_imports([]u8 nucleo, []u8 pedaco, *[dynamic]u8 saida) {
+    int ini = 0;
+    while (ini < len(nucleo)) {
+        const int fim = fim_da_linha_sintaxe(nucleo, ini);
+        []u8 linha = nucleo[ini..<fim];
+        // nucleo ja convertido: sem a marca e sem o ';' (a lista sai sempre na forma v1)
+        if (common.tem_marca(linha)) {
+            linha = linha[len(frontend.MARCA_V2)..<len(linha)];
+            while (len(linha) > 0 && linha[0] == 32) {
+                linha = linha[1..<len(linha)];
+            }
+        }
+        for (var k = 0; k < len(linha); k++) {
+            if (linha[k] == 59) { // ';'
+                linha = linha[0..<k];
+                break;
+            }
+        }
+        if (len(linha) > 8 && linha[0] == 105 && linha[1] == 109 && linha[2] == 112 && linha[3] == 111 && linha[4] == 114 && linha[5] == 116 && linha[6] == 32) {
+            int aspa = 8;
+            while (aspa < len(linha) && linha[aspa] != 34) { // '"'
+                aspa += 1;
+            }
+            const str modulo = from_bytes(linha[7..<min(aspa + 1, len(linha))], alloc: heap);
+            defer delete(modulo);
+            if (!texto_contem(pedaco, modulo)) {
+                append(saida, items: linha);
+                append(saida, item: 10 as u8);
+            }
+        }
+        ini = fim + 1;
+    }
+}
+
+// <...>/std/<mod>/<pedaco>.fj -> os imports de <...>/std/<mod>.fj; "" nos demais
+function imports_do_nucleo(str caminho, []u8 pedaco): str {
+    int barra = -1;
+    int anterior = -1;
+    for (var i = 0; i < len(caminho); i++) {
+        if (caminho[i] == 47 || caminho[i] == 92) { // '/' '\\'
+            anterior = barra;
+            barra = i;
+        }
+    }
+    var saida = make([dynamic]u8, alloc: heap);
+    defer delete(saida);
+    const int std_ini = anterior - 3;
+    if (anterior >= 3 && caminho[std_ini..<anterior] == "std" && (std_ini == 0 || caminho[std_ini - 1] == 47 || caminho[std_ini - 1] == 92)) {
+        const str pasta = caminho[0..<barra];
+        const str nucleo = format(f"{pasta}.fj", alloc: heap);
+        defer delete(nucleo);
+        var dados = make([dynamic]u8, alloc: heap);
+        defer delete(dados);
+        if (cache.arquivo_ler_inteiro(nucleo, &dados)) {
+            juntar_imports(dados[0..<(len(dados) - 1)], pedaco, &saida);
+        }
+    }
+    return from_bytes(saida[..], alloc: heap);
+}
+
+// ---------- um arquivo ----------
+
+function contar_quebras([]u8 s): int {
+    int n = 0;
+    for (var i = 0; i < len(s); i++) {
+        if (s[i] == 10) {
+            n += 1;
+        }
+    }
+    return n;
+}
+
+function bytes_iguais([]u8 a, []u8 b): bool {
+    if (len(a) != len(b)) {
+        return false;
+    }
+    for (var i = 0; i < len(a); i++) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function sintaxe_recusar(*ResultadoSintaxe res, str motivo) {
+    res.estado = ESTADO_NAO_CONVERTIVEL;
+    res.motivo = from_bytes(as_bytes(motivo), alloc: frame);
+}
+
+// autoconferencia: o resultado analisa sem diagnostico (no dialeto dele) e tem o mesmo numero de linhas
+function aceitar_saida(str caminho, []u8 texto, []u8 saida, str imports, *ResultadoSintaxe res) {
+    const *Reescrita novo = new(Reescrita, alloc: heap);
+    defer delete(novo);
+    defer reescrita_liberar(novo);
+    novo.sem_marca = common.SEM_MARCA_V1; // a saida sem marca e sempre v1 (a v2 sai marcada)
+    if (!reescrita_abrir(novo, caminho, saida, imports)) {
+        const str motivo = format(f"autoconferencia: o resultado {novo.motivo}", alloc: frame);
+        sintaxe_recusar(res, motivo);
+        return;
+    }
+    if (contar_quebras(saida) != contar_quebras(texto)) {
+        sintaxe_recusar(res, "autoconferencia: o numero de linhas mudou");
+        return;
+    }
+    res.estado = ESTADO_CONVERTIDO;
+    res.mudou = !bytes_iguais(saida, texto);
+    append(&res.novo, items: saida);
+}
+
+// canon1 sobre r; a saida vai em `saida`
+function emitir_canon1(*Reescrita r, *ResultadoSintaxe res, *[dynamic]u8 saida) {
+    canon1(r, &res.sitios);
+    reescrita_emitir(r, saida);
+}
+
+function canonizar_arquivo(*Reescrita r, str caminho, []u8 texto, str imports, *ResultadoSintaxe res) {
+    var saida = make([dynamic]u8, alloc: heap);
+    defer delete(saida);
+    emitir_canon1(r, res, &saida);
+    aceitar_saida(caminho, texto, saida[..], imports, res);
+    res.normalizou = res.mudou;
+}
+
+// as linhas 'import ...' do prefixo na v2: cada uma termina em ';'
+function imports_em_v2(str imports, *[dynamic]u8 saida) {
+    const []u8 s = as_bytes(imports);
+    for (var i = 0; i < len(s); i++) {
+        if (s[i] == 10) {
+            append(saida, item: 59 as u8); // ';'
+        }
+        append(saida, item: s[i]);
+    }
+}
+
+// canon1, ida sobre o resultado (outra reescrita: as edicoes nao se misturam) e autoconferencia
+function converter_para_v2(*Reescrita r, str caminho, []u8 texto, str imports, *ResultadoSintaxe res) {
+    var canon = make([dynamic]u8, alloc: heap);
+    defer delete(canon);
+    emitir_canon1(r, res, &canon);
+    res.normalizou = !bytes_iguais(canon[..], texto);
+    const *Reescrita ida = new(Reescrita, alloc: heap);
+    defer delete(ida);
+    defer reescrita_liberar(ida);
+    ida.sem_marca = common.SEM_MARCA_V1; // o canon1 e v1 sem marca
+    if (!reescrita_abrir(ida, caminho, canon[..], imports)) {
+        sintaxe_recusar(res, ida.motivo);
+        return;
+    }
+    const str motivo = ida_v2(ida);
+    if (len(motivo) > 0) {
+        sintaxe_recusar(res, motivo);
+        return;
+    }
+    var saida = make([dynamic]u8, alloc: heap);
+    defer delete(saida);
+    reescrita_emitir(ida, &saida);
+    var imports2 = make([dynamic]u8, alloc: heap);
+    defer delete(imports2);
+    imports_em_v2(imports, &imports2);
+    const str prefixo = from_bytes(imports2[..], alloc: heap);
+    defer delete(prefixo);
+    if (!volta_fecha(caminho, saida[..], prefixo, canon[..])) {
+        sintaxe_recusar(res, "autoconferencia: a volta (v2 -> v1) nao devolve o canon1");
+        return;
+    }
+    aceitar_saida(caminho, texto, saida[..], prefixo, res);
+}
+
+// volta(ida) == canon1 em memoria. v2 que nao analisa passa: quem relata e o aceitar_saida
+function volta_fecha(str caminho, []u8 v2, str imports, []u8 canon): bool {
+    const *Reescrita r = new(Reescrita, alloc: heap);
+    defer delete(r);
+    defer reescrita_liberar(r);
+    if (!reescrita_abrir(r, caminho, v2, imports)) {
+        return true;
+    }
+    if (len(volta_v1(r)) > 0) {
+        return false;
+    }
+    var saida = make([dynamic]u8, alloc: heap);
+    defer delete(saida);
+    reescrita_emitir(r, &saida);
+    return bytes_iguais(saida[..], canon);
+}
+
+// volta: r ja esta aberto em v2
+function converter_para_v1(*Reescrita r, str caminho, []u8 texto, str imports, *ResultadoSintaxe res) {
+    const str motivo = volta_v1(r);
+    if (len(motivo) > 0) {
+        sintaxe_recusar(res, motivo);
+        return;
+    }
+    var saida = make([dynamic]u8, alloc: heap);
+    defer delete(saida);
+    reescrita_emitir(r, &saida);
+    aceitar_saida(caminho, texto, saida[..], imports, res);
+}
+
+// ---------- texto sem marca: quem le? ----------
+const i32 DIAL_NENHUM = 0;
+const i32 DIAL_SO_V1 = 1;
+const i32 DIAL_SO_V2 = 2;
+const i32 DIAL_IGUAIS = 3;
+const i32 DIAL_AMBIGUO = 4;
+
+// abre o texto num dialeto fixo e poe a arvore (com posicoes) em `dump`; false = nao analisa
+function arvore_no_dialeto(str caminho, []u8 texto, str imports, u8 dialeto, *[dynamic]u8 dump): bool {
+    const *Reescrita r = new(Reescrita, alloc: heap);
+    defer delete(r);
+    defer reescrita_liberar(r);
+    r.sem_marca = dialeto;
+    if (!reescrita_abrir(r, caminho, texto, imports)) {
+        return false;
+    }
+    semantic.AstPedido pedido = semantic.AstPedido{programa: &r.parser.programa, fonte: &r.fonte, nomes: &r.nomes, modulos: &r.modulos, diag: &r.diag, sem_pos: true};
+    str erro = "";
+    if (!semantic.ast_imprimir(&pedido, dump, &erro)) {
+        clear(dump);
+        append(dump, item: dialeto); // sem arvore para comparar: conta como diferente
+    }
+    return true;
+}
+
+function detectar_dialeto(str caminho, []u8 texto, str imports_v1, str imports_v2): i32 {
+    var a = make([dynamic]u8, alloc: heap);
+    defer delete(a);
+    var b = make([dynamic]u8, alloc: heap);
+    defer delete(b);
+    const bool v1 = arvore_no_dialeto(caminho, texto, imports_v1, common.SEM_MARCA_V1, &a);
+    const bool v2 = arvore_no_dialeto(caminho, texto, imports_v2, common.SEM_MARCA_V2, &b);
+    if (v1 && v2) {
+        if (bytes_iguais(a[..], b[..])) {
+            return DIAL_IGUAIS;
+        }
+        return DIAL_AMBIGUO;
+    }
+    if (v1) {
+        return DIAL_SO_V1;
+    }
+    if (v2) {
+        return DIAL_SO_V2;
+    }
+    return DIAL_NENHUM;
+}
+
+// abre, confere a identidade e aplica o que a fase ja sabe fazer (M3-M6 entram aqui)
+function converter_texto(str caminho, []u8 texto, *PedidoSintaxe p, *ResultadoSintaxe res) {
+    const str imports_v1 = imports_do_nucleo(caminho, texto);
+    defer delete(imports_v1);
+    var em_v2 = make([dynamic]u8, alloc: heap);
+    defer delete(em_v2);
+    imports_em_v2(imports_v1, &em_v2);
+    const str imports_v2_texto = from_bytes(em_v2[..], alloc: heap);
+    defer delete(imports_v2_texto);
+    const bool marcado = common.tem_marca(texto);
+    bool origem_v2 = marcado;
+    if (!marcado) {
+        const i32 achado = detectar_dialeto(caminho, texto, imports_v1, imports_v2_texto);
+        if (achado == DIAL_AMBIGUO) {
+            sintaxe_recusar(res, "ambiguo: sem a marca, a v1 e a v2 leem o arquivo com arvores diferentes");
+            return;
+        }
+        if (achado == DIAL_IGUAIS) {
+            res.estado = ESTADO_JA_NA_SINTAXE;
+            return;
+        }
+        origem_v2 = achado == DIAL_SO_V2;
+        if (achado == DIAL_NENHUM && !p.canon) {
+            origem_v2 = !p.alvo_v2; // ninguem le: a conversao pedida relata o motivo
+        }
+    }
+    if (origem_v2 == p.alvo_v2 && !p.canon) {
+        res.estado = ESTADO_JA_NA_SINTAXE;
+        return;
+    }
+    if (p.canon && origem_v2) {
+        res.estado = ESTADO_JA_NA_SINTAXE;
+        return;
+    }
+    const *Reescrita r = new(Reescrita, alloc: heap);
+    defer delete(r);
+    defer reescrita_liberar(r);
+    bool abriu = false;
+    if (origem_v2) { // os imports na forma do arquivo que entra
+        r.sem_marca = common.SEM_MARCA_V2;
+        abriu = reescrita_abrir(r, caminho, texto, imports_v2_texto);
+    } else {
+        r.sem_marca = common.SEM_MARCA_V1;
+        abriu = reescrita_abrir(r, caminho, texto, imports_v1);
+    }
+    if (!abriu) {
+        sintaxe_recusar(res, r.motivo);
+        return;
+    }
+    var igual = make([dynamic]u8, alloc: heap);
+    defer delete(igual);
+    reescrita_emitir(r, &igual);
+    if (!bytes_iguais(igual[..], texto)) {
+        sintaxe_recusar(res, "autoconferencia: a reescrita identidade mudou os bytes");
+    } else if (p.canon) {
+        canonizar_arquivo(r, caminho, texto, imports_v1, res);
+    } else if (p.alvo_v2) {
+        converter_para_v2(r, caminho, texto, imports_v1, res);
+    } else {
+        converter_para_v1(r, caminho, texto, imports_v1, res);
+    }
+}
+
+function emitir_sintaxe(*[dynamic]u8 b, str caminho, *ResultadoSintaxe res) {
+    append(b, item: "  {\"arquivo\": ");
+    nativo.json_caminho(b, caminho);
+    format(f", \"estado\": \"{res.estado}\", \"motivo\": ", into: b);
+    if (len(res.motivo) == 0) {
+        append(b, item: "null");
+    } else {
+        edicoes_json_texto(b, res.motivo, len(res.motivo) as u64);
+    }
+    str normalizado = "false";
+    if (res.normalizou) {
+        normalizado = "true";
+    }
+    format(f", \"normalizado_v1\": {normalizado}, \"parenteses\": {res.sitios.parenteses}, \"deref\": {res.sitios.deref}, \"virgulas\": {res.sitios.virgulas}}}", into: b);
+}
+
+function somar_sintaxe(*TotaisSintaxe t, *ResultadoSintaxe res) {
+    t.arquivos += 1;
+    if (res.estado == ESTADO_CONVERTIDO) {
+        t.convertidos += 1;
+        t.sitios.parenteses += res.sitios.parenteses;
+        t.sitios.deref += res.sitios.deref;
+        t.sitios.virgulas += res.sitios.virgulas;
+    } else if (res.estado == ESTADO_JA_NA_SINTAXE) {
+        t.ja_na_sintaxe += 1;
+    } else {
+        t.nao_convertiveis += 1;
+    }
+}
+
+function gravar_sintaxe(str caminho, []u8 dados): bool {
+    i32 erro = 0;
+    const str texto = from_bytes(dados, alloc: heap);
+    defer delete(texto);
+    if (common.arquivo_gravar_atomico(caminho, texto, len(texto) as u64, &erro)) {
+        return true;
+    }
+    const msg = format(f"forja: migrar: nao consegui gravar '{caminho}' (errno {erro})\n", alloc: heap);
+    defer delete(msg);
+    sintaxe_stderr(msg);
+    return false;
+}
+
+// false = erro de leitura ou de gravacao
+function processar_sintaxe(str caminho, *PedidoSintaxe p, *[dynamic]u8 json_c, *TotaisSintaxe t): bool {
+    var dados = make([dynamic]u8, alloc: heap);
+    defer delete(dados);
+    if (!cache.arquivo_ler_inteiro(caminho, &dados)) {
+        const msg = format(f"forja: migrar: nao consegui ler '{caminho}'\n", alloc: heap);
+        defer delete(msg);
+        sintaxe_stderr(msg);
+        return false;
+    }
+    const int tam = len(dados) - 1;
+    int bom = 0;
+    if (tam >= 3 && dados[0] == BOM_UTF8[0] && dados[1] == BOM_UTF8[1] && dados[2] == BOM_UTF8[2]) {
+        bom = 3;
+    }
+    ResultadoSintaxe res = ResultadoSintaxe{novo: make([dynamic]u8, alloc: heap)};
+    defer delete(res.novo);
+    append(&res.novo, items: dados[0..<bom]);
+    converter_texto(caminho, dados[bom..<tam], p, &res);
+    if (p.aplicar && res.mudou && !gravar_sintaxe(caminho, res.novo[..])) {
+        return false;
+    }
+    if (len(*json_c) > 0) {
+        append(json_c, items: as_bytes(",\n"));
+    }
+    emitir_sintaxe(json_c, caminho, &res);
+    somar_sintaxe(t, &res);
+    return true;
+}
+
+function executar_sintaxe(*PedidoSintaxe p, []str entradas): i32 {
+    common.Arena arena = common.Arena{};
+    defer common.arena_liberar(&arena);
+    var arquivos = make([dynamic]str, alloc: heap);
+    defer delete(arquivos);
+    var json = make([dynamic]u8, alloc: heap);
+    defer delete(json);
+    for (var k = 0; k < len(entradas); k++) {
+        if (!migrar_coletar(entradas[k], &arena, &arquivos)) {
+            const str nome = entradas[k];
+            const msg = format(f"forja: migrar: nao achei '{nome}'\n", alloc: heap);
+            defer delete(msg);
+            sintaxe_stderr(msg);
+            return SAIDA_USO_4;
+        }
+    }
+    TotaisSintaxe t = TotaisSintaxe{};
+    for (var k = 0; k < len(arquivos); k++) {
+        if (!processar_sintaxe(arquivos[k], p, &json, &t)) {
+            return SAIDA_USO_4;
+        }
+    }
+    var doc = make([dynamic]u8, alloc: heap);
+    defer delete(doc);
+    append(&doc, items: as_bytes("{\"arquivos\": [\n"));
+    append(&doc, items: json[..]);
+    format(f"\n], \"total\": {t.arquivos}, \"convertidos\": {t.convertidos}, \"ja_na_sintaxe\": {t.ja_na_sintaxe}, \"nao_convertiveis\": {t.nao_convertiveis}, \"parenteses\": {t.sitios.parenteses}, \"deref\": {t.sitios.deref}, \"virgulas\": {t.sitios.virgulas}}}\n", into: &doc);
+    common.c2f_saida_escrever(common.c2f_saida_stdout(), doc[..]);
+    if (t.nao_convertiveis > 0) {
+        return SAIDA_NAO_ANALISADO;
+    }
+    return SAIDA_OK_4;
+}
+
+// ha --sintaxe: o migrate e o conversor de sintaxe, nao o de nomes antigos
+function pede_sintaxe(i32 argc, []str argv): bool {
+    for (var k = 0; k < (argc as int); k++) {
+        if (argv[k] == "--sintaxe" || argv[k] == "--syntax") {
+            return true;
+        }
+    }
+    return false;
+}
+
+function rodar_migrar_sintaxe(i32 argc, []str argv): i32 {
+    var entradas = make([dynamic]str, alloc: heap);
+    defer delete(entradas);
+    PedidoSintaxe p = PedidoSintaxe{};
+    const ?str erro = ler_pedido_sintaxe(argv[0..<(argc as int)], &p, &entradas);
+    if (erro != none) {
+        return sintaxe_uso_errado(erro or_else "");
+    }
+    return executar_sintaxe(&p, entradas[..]);
+}
+
+test "migrar_sintaxe: argumentos" {
+    var entradas = make([dynamic]str, alloc: heap);
+    defer delete(entradas);
+    PedidoSintaxe p = PedidoSintaxe{};
+    [4]str a = {"--sintaxe", "v2", "a.fj", "--aplicar"};
+    expect((ler_pedido_sintaxe(a[..], &p, &entradas) or_else "") == "");
+    expect(p.alvo_v2 && p.aplicar && len(entradas) == 1);
+    PedidoSintaxe p2 = PedidoSintaxe{};
+    [3]str b = {"--sintaxe", "v3", "a.fj"};
+    expect((ler_pedido_sintaxe(b[..], &p2, &entradas) or_else "") == "--syntax pede v2 ou v1");
+}
+
+test "migrar_sintaxe: juntar_imports pula o que o pedaco ja importa" {
+    var saida = make([dynamic]u8, alloc: heap);
+    defer delete(saida);
+    juntar_imports(as_bytes("// n\nimport \"std:text\" as tx\nimport \"std:os\"\nproc f() {\n}\n"), as_bytes("import \"std:os\"\n"), &saida);
+    const str s = from_bytes(saida[..], alloc: heap);
+    defer delete(s);
+    expect(s == "import \"std:text\" as tx\n");
+}

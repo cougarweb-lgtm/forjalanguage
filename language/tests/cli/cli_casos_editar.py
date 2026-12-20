@@ -12,8 +12,9 @@ Regras:
   - IA1-I5: inserir_decl em dry-run (diff com a declaracao nova, 0 arquivo gravado) e com --aplicar; mover_decl entre modulos ajusta os imports e o check sai 0; remover_decl de
     declaracao ainda usada e recusado (exit 1, desfeito=false, motivo com as referencias, 0 arquivo alterado). A prova ampla (60 operacoes com gabarito a mao) e tests\\editar\\verificar_editar_i5.py.
 
-Versao: 1.1.0
-Changelog: 1.1.0 - IA1-I5: +3 casos (inserir_decl, mover_decl e remover_decl recusado; fixture tests\\editar\\proj2).
+Versao: 1.2.0
+Changelog: 1.2.0 - F6: renomear o contador do for v2 troca os 3 pedacos do cabecalho.
+           1.1.0 - IA1-I5: +3 casos (inserir_decl, mover_decl e remover_decl recusado; fixture tests\\editar\\proj2).
            1.0.0 - IA1-I4: primeira versao (3 casos).
 Verificacao: python verificar_cli.py --forja <forja.exe>
 """
@@ -28,7 +29,7 @@ from verificar_cli import ConferirExecucao, PastaAqui, Rodar
 
 FIXTURE = PastaAqui.parent / "editar" / "proj"
 FIXTURE2 = PastaAqui.parent / "editar" / "proj2"
-INSERIR = [{"op": "inserir_decl", "depois_de": "somar", "texto": "pub proc subtrair(a: i32, b: i32) -> i32 {\n    return a - b\n}"}]
+INSERIR = [{"op": "inserir_decl", "depois_de": "somar", "texto": "pub function subtrair(i32 a, i32 b): i32 {\n    return a - b;\n}"}]
 MOVER = [{"op": "mover_decl", "id": "dobrar", "para": "util/texto"}]
 REMOVER_EM_USO = [{"op": "remover_decl", "id": "somar"}]
 RENOMEAR =[{"op": "renomear", "id": "geo/vetor:somar_vetor", "novo": "juntar_vetores"}]
@@ -134,7 +135,7 @@ def CasoEditarInserirDecl(Forja, PastaSaidas):
         if HashPasta(Pasta) != Antes:
             Problemas.append("o dry-run gravou arquivo")
         Problemas += ConferirExecucao(Rodar(Forja, ["editar", str(Pasta), "--ops", str(Ops), "--aplicar"]), 0)
-        if "pub proc subtrair(" not in (Pasta / "calc" / "aritmetica.fj").read_text(encoding="utf-8"):
+        if "pub function subtrair(" not in (Pasta / "calc" / "aritmetica.fj").read_text(encoding="utf-8"):
             Problemas.append("a declaracao nova nao foi gravada em calc/aritmetica.fj")
         Problemas += [f"check do resultado: {P}" for P in ConferirExecucao(Rodar(Forja, ["check", str(Pasta / "main.fj")]), 0)]
     finally:
@@ -150,7 +151,7 @@ def CasoEditarMoverDecl(Forja, PastaSaidas):
         Problemas += ConferirExecucao(Rodada, 0)
         Aritmetica = (Pasta / "calc" / "aritmetica.fj").read_text(encoding="utf-8")
         Texto = (Pasta / "util" / "texto.fj").read_text(encoding="utf-8")
-        if "proc dobrar(" in Aritmetica or "proc dobrar(" not in Texto or 'import "calc/aritmetica"' not in Texto:
+        if "function dobrar(" in Aritmetica or "function dobrar(" not in Texto or 'import "calc/aritmetica"' not in Texto:
             Problemas.append("a declaracao nao mudou de modulo ou o destino nao ganhou o import da origem")
         if "ar.dobrar(" in (Pasta / "main.fj").read_text(encoding="utf-8") or "tx.dobrar(60)" not in (Pasta / "main.fj").read_text(encoding="utf-8"):
             Problemas.append("a chamada no main nao passou a usar o apelido do destino")
@@ -158,6 +159,40 @@ def CasoEditarMoverDecl(Forja, PastaSaidas):
         Original = Rodar(Forja, ["run", str(FIXTURE2 / "main.fj")])
         if not Original.stdout or Rodar(Forja, ["run", str(Pasta / "main.fj")]).stdout != Original.stdout:
             Problemas.append("o run do projeto movido deu saida diferente da fixture original")
+    finally:
+        shutil.rmtree(Raiz, ignore_errors=True)
+    return Problemas
+
+
+CONTADOR_V2 = """/* forja v2 */
+function main() {
+    var n = 0;
+    for (var i = 0; i < 4; i++) {
+        n += i;
+    }
+    for (int j = 0; j <= n; j++) {
+        print(j);
+    }
+}
+"""
+
+
+def CasoEditarContadorDoFor(Forja, PastaSaidas):
+    Problemas = []
+    Raiz = Path(tempfile.mkdtemp(prefix="cli_editar_"))
+    try:
+        Fonte = Raiz / "a.fj"
+        Fonte.write_text(CONTADOR_V2, encoding="utf-8", newline="\n")
+        Original = Rodar(Forja, ["run", str(Fonte)])
+        Ops = Raiz / "ops.json"
+        Ops.write_text(json.dumps([{"op": "renomear", "id": "main.i", "novo": "linha"}, {"op": "renomear", "id": "main.j", "novo": "coluna"}]), encoding="utf-8")
+        Problemas += ConferirExecucao(Rodar(Forja, ["editar", str(Fonte), "--ops", str(Ops), "--aplicar"]), 0)
+        Texto = Fonte.read_text(encoding="utf-8")
+        for Cabecalho in ("for (var linha = 0; linha < 4; linha++)", "for (int coluna = 0; coluna <= n; coluna++)"):
+            if Cabecalho not in Texto:
+                Problemas.append(f"o renomear nao trocou o contador nos 3 pedacos: falta {Cabecalho!r}")
+        if not Original.stdout or Rodar(Forja, ["run", str(Fonte)]).stdout != Original.stdout:
+            Problemas.append("o run do arquivo renomeado deu saida diferente do original")
     finally:
         shutil.rmtree(Raiz, ignore_errors=True)
     return Problemas

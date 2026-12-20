@@ -12,8 +12,9 @@ Uso:
     python verificar_ast.py --forja <forja.exe> [--caso ma1,ma3] [--jobs N]
     python verificar_ast.py --forja <forja_antigo.exe> --esperar-vermelho     (exit 0 so se algum caso fica vermelho: prova que a regua discrimina)
     python verificar_ast.py --selftest
-Versao: 0.1.0
-Changelog: 0.1.0 - P-IA1-I1: primeira versao.
+Versao: 0.1.1
+Changelog: 0.1.1 - ma4/ma4e: envelope v2 poe ';' depois de expressao/comando que acaba em '}' de literal; recorte ignora o BOM.
+           0.1.0 -P-IA1-I1: primeira versao.
 Verificacao: python verificar_ast.py --selftest
 """
 
@@ -34,6 +35,7 @@ VERSAO_AST = "1.0.0"
 MINIMO_CASOS_M_A2 = 40
 ARQUIVOS_M_A2 = 10
 STMT_TIPOS = {"let", "var", "atribuicao", "if", "while", "for", "return", "chamada", "break", "continue", "defer", "switch", "expect", "let_multiplo"}
+STMT_DE_BLOCO = {"if", "while", "for", "switch", "defer"}
 EXPR_TIPOS = {"int", "real", "bool", "texto", "nome", "campo", "chamada", "literal_struct", "unario", "binario", "conversao", "try", "or_else", "none", "indice",
               "fatia", "literal_array", "tupla", "ftexto"}
 CHAVES_CORPO = ("corpo", "entao", "senao", "comando")  # "comando": o comando adiado do defer
@@ -323,26 +325,36 @@ def DeclEhExterna(No):
     return No.get("externo") is True or No.get("no") == "link"
 
 
-def TrechoDoLote(Tipo, No, Texto, Indice):
-    """(texto do trecho, 0 normal | 1 foreign | 2 proc) que reparsea o recorte no contexto em que ele vale."""
+def TrechoDoLote(Tipo, No, Texto, Indice, V2=False):
+    """(texto do trecho, 0 normal | 1 foreign | 2 proc) que reparsea o recorte no contexto em que ele vale. V2: sintaxe nova (function/const)."""
     if Tipo in ("decl", "ctx"):
         return (b"foreign {\n" + Texto + b"\n}", 1) if DeclEhExterna(No) else (Texto, 0)
-    Cabeca = b"proc zz_r%d() {\n" % Indice
+    Cabeca = (b"function zz_r%d() {\n" if V2 else b"proc zz_r%d() {\n") % Indice
     if Tipo == "stmt":
-        return Cabeca + Texto + b"\n}", 2
-    Prefixo = b"return " if No["no"] == "tupla" else b"let zz_v = "  # a tupla sem parenteses so existe depois de return
-    return Cabeca + Prefixo + Texto + b"\n}", 2
+        return Cabeca + FechaComando(Texto, V2, No["no"] in STMT_DE_BLOCO) + b"\n}", 2
+    Prefixo = b"return " if No["no"] == "tupla" else (b"const zz_v = " if V2 else b"let zz_v = ")  # a tupla sem parenteses so existe depois de return
+    return Cabeca + Prefixo + FechaComando(Texto, V2, False) + b"\n}", 2
 
 
-def MontarLote(Itens, Linhas):
+def FechaComando(Texto, V2, DeBloco):
+    """A sintaxe nova exige ';' no fim de comando simples; a atual nao. So o comando de bloco que acaba em '}' fica como esta:
+    um literal tambem acaba em '}' e, envelopado, continua pedindo o ';'."""
+    Fim = Texto.rstrip()
+    if not V2 or Fim.endswith(b";") or (DeBloco and Fim.endswith(b"}")):
+        return Texto
+    return Texto + b";"
+
+
+def MontarLote(Itens, Linhas, V2=False):
     """(fonte do lote, itens na ordem em que saem do parser): declaracoes normais, foreign, depois um proc por comando/expressao."""
     Grupos = {0: [], 1: [], 2: []}
     for Indice, (Tipo, No) in enumerate(Itens):
         Texto = Recortar(Linhas, No["pos"], No["fim"])
-        Trecho, Grupo = TrechoDoLote(Tipo, No, Texto, Indice)
+        Trecho, Grupo = TrechoDoLote(Tipo, No, Texto, Indice, V2)
         Grupos[Grupo].append((Trecho, Tipo, No))
     Ordem = Grupos[0] + Grupos[1] + Grupos[2]
-    return b"\n".join(T for T, _, _ in Ordem) + b"\n", [(Tipo, No) for _, Tipo, No in Ordem]
+    Marca = b"/* forja v2 */\n" if V2 else b""  # sem a marca o lote v2 seria lido como sintaxe atual
+    return Marca + b"\n".join(T for T, _, _ in Ordem) + b"\n", [(Tipo, No) for _, Tipo, No in Ordem]
 
 
 def AlvoDoReparse(Tipo, Decl):
@@ -395,15 +407,17 @@ def LoteDeUmArquivo(Forja, Reg, Tipos):
         return [], 0
     # os imports vao junto como contexto: sem eles 'mod.f()' reparsea como campo de uma variavel, nao como chamada do modulo
     Contexto = [] if "decl" in Tipos else [("ctx", D) for T, D in Todos if T == "decl" and D["no"] == "import"]
-    Linhas = Reg["dados"].split(b"\n")
+    Dados = Reg["dados"].removeprefix(b"\xef\xbb\xbf")  # as colunas da AST nao contam o BOM, e ele nao esconde a marca
+    Linhas = Dados.split(b"\n")
+    V2 = Dados.startswith(b"/* forja v2 */")
     with tempfile.TemporaryDirectory(prefix="forja_ast_") as Pasta:
-        Fonte, Ordem = MontarLote(Contexto + Itens, Linhas)
+        Fonte, Ordem = MontarLote(Contexto + Itens, Linhas, V2)
         Doc = RodarFonte(Forja, Pasta, Fonte)
         if Doc is not None:
             return JulgarLote(Ordem, Doc)
         Falhas = []
         for Item in Itens:
-            Um, UmOrdem = MontarLote(Contexto + [Item], Linhas)
+            Um, UmOrdem = MontarLote(Contexto + [Item], Linhas, V2)
             Doc = RodarFonte(Forja, Pasta, Um)
             Falhas += [f"{Item[1]['id']}: o recorte nao parseia"] if Doc is None else JulgarLote(UmOrdem, Doc)[0]
         return Falhas, len(Itens)
@@ -471,6 +485,13 @@ def ProvarEdicao(Forja, Reg, Tipo, Onde):
     Linha, Eol = Alvo["pos"][0], (b"\r" if b"\r\n" in Reg["dados"] else b"")
     Nova = [T + Eol for T in EDICOES[Tipo]]
     Linhas = Reg["dados"].split(b"\n")
+    Marca = b"/* forja v2 */"
+    V2 = Reg["dados"].startswith(Marca)
+    if V2 and Tipo == "proc_novo":
+        Nova[0] = b"function zz_ia1_novo() {" + Eol
+    if V2 and Linha == 1:  # nunca antes da marca: ela vai para a 1a linha inserida
+        Linhas[0] = Linhas[0][len(Marca):].lstrip()
+        Nova[0] = Marca + b" " + Nova[0]
     Linhas[Linha - 1:Linha - 1] = Nova
     with tempfile.TemporaryDirectory(prefix="forja_ast_") as Pasta:
         Caminho = Path(Pasta) / Reg["arq"].name

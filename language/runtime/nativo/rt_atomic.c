@@ -10,7 +10,7 @@
  *           Operacoes read-modify-write (add, sub, exchange, cas) sao sempre seq_cst (lock): mais forte que qualquer ordem pedida, mesmo custo em x86.
  *
  * Os prototipos sao a mao, sem stdatomic.h nem windows.h (como rt_sync_win.c). Objeto so entra na ligacao quando o programa referencia forja_atomic_*.
- * Verificacao: construir.bat e tests\nativo\m5c\atomic (verificar_atomic_p50.py).
+ * Verificacao: runtime\nativo\construir_rt.py e tests\nativo\m5c\atomic (verificar_atomic_p50.py).
  */
 #include <stdint.h>
 #include <stddef.h>

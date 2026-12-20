@@ -1,0 +1,322 @@
+/* forja v2 */ // driver/migrar_canon.fj - canon1 (F2): normaliza a v1 sem mudar a arvore: parenteses do D4, `(X^)[..]` -> `X^[..]`, virgulas em enum/union
+// e os espacos que a volta nao teria como saber (':', '->', 'not', '=' nomeado, '..<', ',' do for, 'var', '/p^').
+// Versao: 0.2.0
+// Changelog: 0.2.0 - M6: `(X^).campo` e `(X^)(..)` tambem perdem os parenteses; espacos normalizados.
+
+import "frontend";
+
+struct CanonSitios {
+    u32 parenteses;
+    u32 deref;
+    u32 virgulas;
+}
+
+// operando binario que a v2 so aceita entre parenteses (sob o operador op_pai)
+function canon_pede_parenteses(*Reescrita r, u8 op_pai, ?*frontend.Expr filho, *CanonSitios s) {
+    if (filho == none) {
+        return;
+    }
+    if (!frontend.mistura_de_bits(op_pai, filho, false)) {
+        return;
+    }
+    const TokVao v = vao_expr(r, filho as *frontend.Expr);
+    if (vao_envolto(r, v)) {
+        return;
+    }
+    reescrita_envolver(r, v, "(", ")");
+    s.parenteses += 1;
+}
+
+function eh_parte_de_palavra(*Reescrita r, u32 off): bool {
+    const u8 c = r.fonte.texto[off];
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+}
+
+// apaga '(' ou ')'; vira espaco se as palavras vizinhas fossem grudar (return(p^)[0])
+function canon_apagar_parentese(*Reescrita r, i32 i) {
+    const u32 ini = r.toks[i].ini;
+    if (ini > 0 && eh_parte_de_palavra(r, ini - 1) && eh_parte_de_palavra(r, ini + 1)) {
+        reescrita_trocar(r, i, " ");
+        return;
+    }
+    reescrita_apagar(r, i, VAO_NENHUM);
+}
+
+// ---------- espacos que a ida apaga e a volta nao tem como saber ----------
+
+function primeiro_da_linha(*Reescrita r, i32 i): bool {
+    u32 a = r.toks[i].ini;
+    while (a > 0 && eh_espaco_de_linha(r.fonte.texto[a - 1])) {
+        a -= 1;
+    }
+    return a == 0 || r.fonte.texto[a - 1] == BYTE_LF;
+}
+
+function canon_fim_de_linha_depois(*Reescrita r, i32 i): bool {
+    u32 a = r.toks[i].fim;
+    while (eh_espaco_de_linha(r.fonte.texto[a])) {
+        a += 1;
+    }
+    return r.fonte.texto[a] == BYTE_LF || r.fonte.texto[a] == BYTE_CR;
+}
+
+// exatamente um espaco antes do token (no comeco da linha fica o recuo)
+function canon_um_espaco_antes(*Reescrita r, i32 i) {
+    if (primeiro_da_linha(r, i)) {
+        return;
+    }
+    r.toks[i].come_antes = true;
+    reescrita_inserir_antes(r, i, " ");
+}
+
+// "nome:T" e "nome : T" -> "nome: T" (o alinhamento depois do ':' fica)
+function canon_dois_pontos(*Reescrita r, i32 i_nome) {
+    const i32 c = i_nome + 1;
+    if (r.toks[c].tipo != frontend.TK_COLON) {
+        return;
+    }
+    r.toks[c].come_antes = true;
+    const u8 depois = r.fonte.texto[r.toks[c].fim];
+    if (!eh_espaco_de_linha(depois) && depois != BYTE_LF && depois != BYTE_CR) {
+        reescrita_inserir_depois(r, c, " ");
+    }
+}
+
+// o token (um '(' tirado pelo canon_deref) ja deixou um espaco no lugar
+function canon_virou_espaco(*Reescrita r, i32 i): bool {
+    const str novo = r.toks[i].novo;
+    return r.toks[i].trocado && len(novo) == 1;
+}
+
+// `not` e `->`: a ida troca o token e come o espaco vizinho
+function canon_tokens(*Reescrita r) {
+    for (var k = 0; k < len(r.toks); k++) {
+        const i32 i = k as i32;
+        if (r.toks[i].tipo == frontend.KW_NOT && !canon_fim_de_linha_depois(r, i) && !canon_virou_espaco(r, i + 1)) {
+            r.toks[i].come_depois = true;
+            reescrita_inserir_depois(r, i, " ");
+        } else if (r.toks[i].tipo == frontend.TK_ARROW) {
+            canon_um_espaco_antes(r, i);
+        }
+    }
+}
+
+// X^ logo depois de '/' viraria '/*' na ida
+function canon_barra(*Reescrita r, *frontend.Expr e) {
+    const TokVao v = vao_expr(r, e.a as *frontend.Expr);
+    const u32 ini = r.toks[v.ini].ini;
+    const str antes = r.toks[v.ini].antes;
+    if (ini > 0 && r.fonte.texto[ini - 1] == BYTE_BARRA && len(antes) == 0 && !canon_virou_espaco(r, v.ini)) {
+        reescrita_inserir_antes(r, v.ini, " ");
+    }
+}
+
+// nome = valor com um espaco antes do '='
+function canon_args_nomeados(*Reescrita r, *frontend.Expr e) {
+    const []frontend.Arg args = e.args or_else {};
+    const i32 n = len(r.toks) as i32;
+    for (var k = 0; k < len(args); k++) {
+        if (args[k].nome < 0 || args[k].pos_nome == 0) {
+            continue;
+        }
+        const i32 igual = reescrita_tok_em(r, args[k].pos_nome) + 1;
+        if (igual < n && r.toks[igual].tipo == frontend.TK_ASSIGN) {
+            canon_um_espaco_antes(r, igual);
+        }
+    }
+}
+
+// "a..<b" sem espacos e "i, x" sem espaco antes da virgula
+function canon_for(*Reescrita r, *frontend.Stmt s) {
+    if (s.expr2 != none) {
+        const i32 pontos = vao_expr(r, s.expr as *frontend.Expr).fim + 1;
+        r.toks[pontos].come_antes = true;
+        r.toks[pontos].come_depois = true;
+        return;
+    }
+    i32 k = reescrita_tok_em(r, s.pos) + 1;
+    while (r.toks[k].tipo != frontend.KW_IN) {
+        if (r.toks[k].tipo == frontend.TK_COMMA) {
+            r.toks[k].come_antes = true;
+        }
+        k += 1;
+    }
+}
+
+function canon_espacos_do_comando(*Reescrita r, *frontend.Stmt s) {
+    const i32 tipo = s.tipo_no as i32;
+    if (tipo == frontend.ST_FOR) {
+        canon_for(r, s);
+    } else if (s.tem_tipo && (tipo == frontend.ST_LET || tipo == frontend.ST_VAR)) {
+        const i32 palavra = reescrita_tok_em(r, s.pos);
+        canon_dois_pontos(r, palavra + 1);
+        if (tipo == frontend.ST_VAR) {
+            r.toks[palavra].come_depois = true;
+            reescrita_inserir_depois(r, palavra, " ");
+        }
+    }
+}
+
+function canon_dois_pontos_dos_params(*Reescrita r, []frontend.Param params) {
+    for (var i = 0; i < len(params); i++) {
+        canon_dois_pontos(r, reescrita_tok_em(r, params[i].pos));
+    }
+}
+
+function canon_dois_pontos_da_decl(*Reescrita r, *frontend.Decl d) {
+    const i32 tipo = d.tipo_no as i32;
+    if (tipo == frontend.D_CONST || tipo == frontend.D_UNIDADE_BASE) {
+        canon_dois_pontos(r, reescrita_tok_em(r, d.pos));
+    } else if (tipo == frontend.D_STRUCT && !d.externo) {
+        const []frontend.Campo campos = d.campos or_else {};
+        for (var i = 0; i < len(campos); i++) {
+            canon_dois_pontos(r, reescrita_tok_em(r, campos[i].pos));
+        }
+    } else if (tipo == frontend.D_PROC) {
+        canon_dois_pontos_dos_params(r, d.params or_else {});
+        canon_dois_pontos_dos_params(r, d.retornos or_else {});
+    }
+}
+
+// proc(a: T): os nomes ficam em alvo[n+1..]
+function canon_dois_pontos_do_tipo(*Reescrita r, *frontend.TipoRef t) {
+    if ((t.forma as i32) != frontend.TR_PROC) {
+        return;
+    }
+    const []frontend.TipoRef filhos = t.alvo or_else {};
+    const int n = t.nome as int;
+    for (var i = 0; i < n; i++) {
+        canon_dois_pontos(r, reescrita_tok_em(r, filhos[n + 1 + i].pos));
+    }
+}
+
+// (X^)[..] -> X^[..]: a base de um posfixo que e um '^' entre parenteses
+function canon_deref(*Reescrita r, *frontend.Expr e, *CanonSitios s) {
+    if (e.a == none) {
+        return;
+    }
+    const base = e.a as *frontend.Expr;
+    if ((base.tipo_no as i32) != frontend.EX_UNARIO || (base.op as i32) != frontend.OP_DEREF) {
+        return;
+    }
+    TokVao v = vao_expr(r, base);
+    if (!vao_envolto(r, v)) {
+        return;
+    }
+    while (vao_envolto(r, v)) {
+        const u32 ini = r.toks[v.ini].ini;
+        if (ini > 0 && r.fonte.texto[ini - 1] == BYTE_BARRA) {
+            reescrita_trocar(r, v.ini, " "); // 'a/(p^).x': sem o espaco a ida abriria '/*'
+        } else {
+            canon_apagar_parentese(r, v.ini);
+        }
+        canon_apagar_parentese(r, v.fim);
+        v.ini += 1;
+        v.fim -= 1;
+    }
+    s.deref += 1;
+}
+
+function canon_expr(*Reescrita r, *frontend.Expr e, *CanonSitios s) {
+    const i32 tipo = e.tipo_no as i32;
+    if (tipo == frontend.EX_BINARIO) {
+        canon_pede_parenteses(r, e.op, e.a, s);
+        canon_pede_parenteses(r, e.op, e.b, s);
+    } else if (tipo == frontend.EX_INDICE || tipo == frontend.EX_FATIA || tipo == frontend.EX_CAMPO || tipo == frontend.EX_CHAMADA_IND) {
+        canon_deref(r, e, s);
+    } else if (tipo == frontend.EX_UNARIO && (e.op as i32) == frontend.OP_DEREF) {
+        canon_barra(r, e);
+    }
+    if (tipo != frontend.EX_FTEXTO) {
+        canon_args_nomeados(r, e);
+    }
+}
+
+// o limite do for vira 'i < limite' na v2: bits soltos sob comparacao
+function canon_limites_de_for(*Reescrita r, *Nos nos, *CanonSitios s) {
+    for (var i = 0; i < len(nos.stmts); i++) {
+        const *frontend.Stmt st = nos.stmts[i];
+        if ((st.tipo_no as i32) == frontend.ST_FOR) {
+            canon_pede_parenteses(r, frontend.OP_MENOR as u8, st.expr2, s);
+        }
+    }
+}
+
+// virgula depois do membro anterior quando so a quebra de linha o separa do proximo
+function canon_virgula_antes(*Reescrita r, u32 pos, *CanonSitios s) {
+    const i32 i = reescrita_tok_em(r, pos);
+    if (i > 0 && r.toks[i - 1].tipo != frontend.TK_COMMA) {
+        reescrita_inserir_depois(r, i - 1, ",");
+        s.virgulas += 1;
+    }
+}
+
+function canon_virgulas(*Reescrita r, *frontend.Decl d, *CanonSitios s) {
+    const i32 tipo = d.tipo_no as i32;
+    if (tipo == frontend.D_ENUM) {
+        const []frontend.Membro membros = d.membros or_else {};
+        for (var k = 1; k < len(membros); k++) {
+            canon_virgula_antes(r, membros[k].pos, s);
+        }
+    } else if (tipo == frontend.D_UNIAO) {
+        const []frontend.Campo variantes = d.campos or_else {};
+        for (var k = 1; k < len(variantes); k++) {
+            canon_virgula_antes(r, variantes[k].pos, s);
+        }
+    }
+}
+
+// registra as edicoes no motor (nao emite); r tem de estar aberto em v1
+function canon1(*Reescrita r, *CanonSitios s) {
+    Nos nos = Nos{};
+    nos_iniciar(&nos);
+    defer nos_liberar(&nos);
+    reescrita_coletar(r, &nos);
+    // filhos antes dos pais: o parentese de fora entra por fora
+    for (var i = 0; i < len(nos.exprs); i++) {
+        canon_expr(r, nos.exprs[i], s);
+    }
+    canon_limites_de_for(r, &nos, s);
+    canon_tokens(r);
+    for (var i = 0; i < len(nos.stmts); i++) {
+        canon_espacos_do_comando(r, nos.stmts[i]);
+    }
+    for (var i = 0; i < len(nos.tipos); i++) {
+        canon_dois_pontos_do_tipo(r, nos.tipos[i]);
+    }
+    ?*frontend.Decl atual = r.parser.programa.primeira;
+    while (atual != none) {
+        const d = atual as *frontend.Decl;
+        if (!reescrita_eh_do_prefixo(r, d.pos)) {
+            canon_virgulas(r, d, s);
+            canon_dois_pontos_da_decl(r, d);
+        }
+        atual = d.prox;
+    }
+}
+
+function editar_canon1(*Reescrita r) {
+    CanonSitios s = CanonSitios{};
+    canon1(r, &s);
+}
+
+test "canon1: parenteses do D4, inclusive aninhados, no for e sem duplicar" {
+    const str saida = reescrever_de_teste("proc f(x: u32, n: u32) {\n    let a = x & 1 << n == 0\n    let b = (x & 1) | x << n - 1\n    for i in 0..<1 << n {\n        print(i + a as u32 + b)\n    }\n}\n", "", editar_canon1);
+    defer delete(saida);
+    expect(saida == "proc f(x: u32, n: u32) {\n    let a = ((x & 1) << n) == 0\n    let b = ((x & 1) | (x << n)) - 1\n    for i in 0..<(1 << n) {\n        print(i + a as u32 + b)\n    }\n}\n");
+}
+
+test "canon1: (X^)[..] perde os parenteses e o nome nao gruda" {
+    const str saida = reescrever_de_teste("proc f(p: ^[4]int) -> int {\n    print(((p^))[1])\n    (p^)[0] == 1\n    return(p^)[0]\n}\n", "", editar_canon1);
+    defer delete(saida);
+    expect(saida == ""); // '(' nao abre comando na v1
+    const str outra = reescrever_de_teste("proc f(p: ^[4]int) -> int {\n    print(((p^))[1])\n    return(p^)[0]\n}\n", "", editar_canon1);
+    defer delete(outra);
+    expect(outra == "proc f(p: ^[4]int) -> int {\n    print(p^[1])\n    return p^[0]\n}\n");
+}
+
+test "canon1: virgulas em enum e union, mantendo comentario" {
+    const str saida = reescrever_de_teste("enum Cor {\n    verde // a\n    azul = 5,\n    roxo\n}\nunion U {\n    i32\n    ^Cor\n}\n", "", editar_canon1);
+    defer delete(saida);
+    expect(saida == "enum Cor {\n    verde, // a\n    azul = 5,\n    roxo\n}\nunion U {\n    i32,\n    ^Cor\n}\n");
+}

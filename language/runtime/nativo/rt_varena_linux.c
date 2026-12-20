@@ -9,7 +9,7 @@
  *           devolvida, e liberar le dali. A pagina de cabecalho fica RW; a regiao comeca PROT_NONE, como no Windows.
  *
  * Exige RT_ALVO_LINUX (rt_syscall_linux.h). Sem libc: o ELF continua cru. Objeto so entra na ligacao quando o programa referencia forja_varena_* (LerVarena, nativo.c).
- * Verificacao: construir.bat e python -I tests\nativo\m5c\varena\verificar_varena_p52.py <forja.exe> (o mesmo verificador roda no WSL com --target x86_64-linux pelo verificar_m5c_linux.py).
+ * Verificacao: runtime\nativo\construir_rt.py e python -I tests\nativo\m5c\varena\verificar_varena_p52.py <forja.exe> (o mesmo verificador roda no WSL com --target x86_64-linux pelo verificar_m5c_linux.py).
  */
 #include <stdint.h>
 

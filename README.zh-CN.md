@@ -40,14 +40,21 @@ where.exe forja
 
 ## 语法速览
 
-- 每行一条语句，代码块始终使用花括号，不用分号，`if` / `while` / `for` 的条件不加圆括号。
-- `let` 不可变，`var` 可变，`const` 必须带类型。
-- 逻辑运算符为 `and`、`or`、`not`。没有 `&&`、`||` 和 `!`。
-- 错误即值：`T ! E` 表示“一个值或一个错误”。用 `try` 向上传递，用 `or_else` 提供默认值，用 `switch` 同时处理两种情况。
+自 0.54.0 起，语法为 v2.0（Linguagem v2.0），即默认语法：它类似 C 和 PHP，但两者都不是。第 1 行没有 `/* forja v2 */` 标记的文件即为 v2；该标记可省略。
+
+- 语句以 `;` 结束。代码块始终使用花括号；`if`、`while`、`for`、`switch` 的条件放在圆括号中：`if (c) { }`。
+- 类型写在前面：`int n = 1;`、`str s = "a";`。指针为 `*T`：`&x` 取地址，`*p` 读取其值。
+- `const` 永不改变（顶层必须带类型）；`var a = 1;` 是类型推断的可变变量；`i32 n = 0;` 是带类型的可变变量。
+- 逻辑运算符为 `&&`、`||`、`!`。位运算符为 `&`、`|`、`^`、`~`、`<<`、`>>`。没有 `and`、`or`、`not`。
+- 错误即值：`T ! E` 表示“一个值或一个错误”。用 `try` 向上传递，用 `or_else` 提供默认值，用 `switch (var r = f())` 同时处理两种情况。
 - 可选值为 `?T`；空值为 `none`。
 - 没有隐式转换：使用 `as`。
-- 内存是显式的：用 `alloc = heap` 分配，用 `delete` 释放，通常配合 `defer` 使用。
-- 命名由编译器强制执行：类型和单位使用 `PascalCase`，常量使用 `UPPER_CASE`，其余使用 `snake_case`。注释只使用 `//`。
+- 内存是显式的：用 `alloc: heap` 分配，用 `delete` 释放，通常配合 `defer` 使用。
+- 命名由编译器强制执行：类型和单位使用 `PascalCase`，常量使用 `UPPER_CASE`，其余使用 `snake_case`。注释为 `//` 或 `/* */`。
+
+### 从旧语法迁移
+
+旧语法（v1，用到 0.53.0）使用 `proc`、`let`、`x: T`、`^T`、`for x in`、`and` / `or` / `not`，且没有分号；它不再是默认语法。用 `forja migrate --syntax v2 <file|folder> --apply` 转换一个文件或整个文件夹（不加 `--apply` 只显示将要改动的内容）。如果编译器提示 "sintaxe antiga"，请运行该命令。
 
 ## 示例
 
@@ -56,14 +63,14 @@ where.exe forja
 ### 问候、默认参数与具名参数
 
 ```forja
-proc double(n: int, times: int = 2) -> int {
-    return n * times
+function double(int n, int times = 2): int {
+    return n * times;
 }
 
-proc main() {
-    print("Hello, Forja!")
-    print(double(21))
-    print(double(7, times = 3))
+function main() {
+    print("Hello, Forja!");
+    print(double(21));
+    print(double(7, times: 3));
 }
 ```
 
@@ -72,30 +79,32 @@ proc main() {
 ```forja
 enum SearchError { not_found }
 
-proc find(id: i32) -> i32 ! SearchError {
-    if id == 0 {
-        return SearchError.not_found
+function find(i32 id): i32 ! SearchError {
+    if (id == 0) {
+        return SearchError.not_found;
     }
-    return id * 10
+    return id * 10;
 }
 
 // "try" passes the error to the caller, which must return the same error type
-proc double_of_found(id: i32) -> i32 ! SearchError {
-    let value = try find(id)
-    return value * 2
+function double_of_found(i32 id): i32 ! SearchError {
+    const value = try find(id);
+    return value * 2;
 }
 
-proc main() {
+function main() {
     // "or_else" gives a default value only when there is an error
-    print(find(3) or_else -1)
-    print(find(0) or_else -1)
+    print(find(3) or_else -1);
+    print(find(0) or_else -1);
 
     // "switch" on a result must handle both the value and the error
-    switch r in double_of_found(4) {
+    switch (var r = double_of_found(4)) {
     case i32:
-        print(r)
+        print(r);
+        break;
     case SearchError:
-        print("not found")
+        print("not found");
+        break;
     }
 }
 ```
@@ -103,24 +112,24 @@ proc main() {
 ### 度量单位与取值范围
 
 ```forja
-unit Meters: f32
-unit Seconds: f32
-unit MetersPerSecond = Meters / Seconds
+unit f32 Meters;
+unit f32 Seconds;
+unit MetersPerSecond = Meters / Seconds;
 
 struct Target {
-    health: i32 in 0..=100 = 100
-    level: int in 1..<10 = 1
+    i32 health in 0..=100 = 100;
+    int level in 1..<10 = 1;
 }
 
-proc main() {
-    let distance: Meters = 10.0
-    let elapsed: Seconds = 2.0
-    let speed: MetersPerSecond = distance / elapsed
-    print(speed as int)
+function main() {
+    const Meters distance = 10.0;
+    const Seconds elapsed = 2.0;
+    const MetersPerSecond speed = distance / elapsed;
+    print(speed as int);
 
-    let target = Target{health = 55, level = 9}
-    print(target.health)
-    print(target.level)
+    const target = Target{health: 55, level: 9};
+    print(target.health);
+    print(target.level);
     // distance + elapsed is a compile error (mixed units)
     // a value outside 0..=100 stops a dev build with a runtime error
 }
@@ -129,28 +138,28 @@ proc main() {
 ### 循环、`defer` 与内置测试
 
 ```forja
-proc sum_up_to(n: int) -> int {
-    var total = 0
-    for i in 1..=n {
-        total += i
+function sum_up_to(int n): int {
+    var total = 0;
+    for (var i = 1; i <= n; i++) {
+        total += i;
     }
-    return total
+    return total;
 }
 
-proc main() {
+function main() {
     // deferred calls run when the block ends, in reverse order
-    defer print("end")
-    defer print("almost done")
-    print(sum_up_to(10))
+    defer print("end");
+    defer print("almost done");
+    print(sum_up_to(10));
 }
 
 // run with: forja test file.fj
 test "sum from 1 to 10" {
-    expect(sum_up_to(10) == 55)
+    expect(sum_up_to(10) == 55);
 }
 
 test "sum of zero terms" {
-    expect(sum_up_to(0) == 0)
+    expect(sum_up_to(0) == 0);
 }
 ```
 
@@ -158,61 +167,61 @@ test "sum of zero terms" {
 
 ```forja
 foreign {
-    link "msvcrt"
-    proc c_calloc = "calloc"(n: u64, size: u64) -> ?^i32
-    proc c_free = "free"(p: rawptr)
+    link "msvcrt";
+    function c_calloc = "calloc"(u64 n, u64 size): ?*i32;
+    function c_free = "free"(rawptr p);
 }
 
 // the slice is borrowed: whoever allocated the memory releases it
-proc add_all(values: []i32) -> int {
-    var total: int = 0
-    for x in values {
-        total = total + x as int
+function add_all([]i32 values): int {
+    int total = 0;
+    foreach (values as x) {
+        total = total + x as int;
     }
-    return total
+    return total;
 }
 
-proc main() {
-    let n: i32 = 5
-    let p = c_calloc(5, size = 4)
-    var v = slice_from(p, len = n)
-    for i in 0..<len(v) {
-        v[i] = (i * i) as i32
+function main() {
+    const i32 n = 5;
+    const p = c_calloc(5, size: 4);
+    var v = slice_from(p, len: n);
+    for (var i = 0; i < len(v); i++) {
+        v[i] = (i * i) as i32;
     }
-    print(len(v))
-    print(add_all(v[..]))
-    c_free(p as rawptr)
+    print(len(v));
+    print(add_all(v[..]));
+    c_free(p as rawptr);
 }
 ```
 
 ### 用映射统计单词
 
 ```forja
-proc count_words(words: []str, total: ^map[str]int) {
-    for w in words {
-        insert(total, key = w, value = (get(total^, key = w) or_else 0) + 1)
+function count_words([]str words, *map[str]int total) {
+    foreach (words as w) {
+        insert(total, key: w, value: (get(*total, key: w) or_else 0) + 1);
     }
 }
 
-proc main() {
-    var words: [6]str = {"sun", "moon", "sun", "sea", "sun", "moon"}
-    var total = make(map[str]int, alloc = heap)
-    defer delete(total)
-    count_words(words[..], &total)
-    let order: [3]str = {"sun", "moon", "sea"}
-    for name in order {
-        print(f"{name}={get(total, key = name) or_else 0}")
+function main() {
+    [6]str words = {"sun", "moon", "sun", "sea", "sun", "moon"};
+    var total = make(map[str]int, alloc: heap);
+    defer delete(total);
+    count_words(words[..], &total);
+    const [3]str order = {"sun", "moon", "sea"};
+    foreach (order as name) {
+        print(f"{name}={get(total, key: name) or_else 0}");
     }
 }
 
 // run with: forja test file.fj
 test "count_words adds repeated words" {
-    var words: [3]str = {"sun", "sea", "sun"}
-    var total = make(map[str]int, alloc = heap)
-    defer delete(total)
-    count_words(words[..], &total)
-    expect((get(total, key = "sun") or_else 0) == 2)
-    expect(get(total, key = "moon") == none)
+    [3]str words = {"sun", "sea", "sun"};
+    var total = make(map[str]int, alloc: heap);
+    defer delete(total);
+    count_words(words[..], &total);
+    expect((get(total, key: "sun") or_else 0) == 2);
+    expect(get(total, key: "moon") == none);
 }
 ```
 
@@ -221,17 +230,17 @@ test "count_words adds repeated words" {
 不带 `--release` 的构建会保留调试信息。完整程序见 [`examples/07_debug_with_gdb.fj`](examples/07_debug_with_gdb.fj)：
 
 ```forja
-proc square(n: int) -> int {
-    let result = n * n
-    return result
+function square(int n): int {
+    const result = n * n;
+    return result;
 }
 
-proc main() {
-    var total = 0
-    for i in 1..=4 {
-        total += square(i)
+function main() {
+    var total = 0;
+    for (var i = 1; i <= 4; i++) {
+        total += square(i);
     }
-    print(total)
+    print(total);
 }
 ```
 
@@ -329,4 +338,4 @@ wsl ./json_basico.elf
 
 ## 状态
 
-编译器 **0.50.2**，语言 **v1.14**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。 图标：`forja build --icon app.ico` 为 Windows 上的 `.exe` 和 `.dll` 设置图标（`forja.proj` 中的 `icon` 键）。
+编译器 **0.54.0**，语言 **v2.0**。在 Windows 上：`run`、`test`、`build`。ARM64/Android 和 iOS 目标已在模拟器、仿真器和 CI 中验证，**尚未在真实设备上验证**。`forja.exe` 没有数字签名：Windows 可能会发出警告，请核对 SHA256。 图标：`forja build --icon app.ico` 为 Windows 上的 `.exe` 和 `.dll` 设置图标（`forja.proj` 中的 `icon` 键）。

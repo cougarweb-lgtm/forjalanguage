@@ -9,8 +9,9 @@ Regras:
   - --projeto (ou uma pasta com main.fj) imprime um item por modulo na ordem dos imports, a raiz por ultimo; as ligacoes apontam para ids que existem no documento;
   - editar outro ponto do arquivo (linha em branco, comentario, proc novo) nao muda id nem conteudo das declaracoes que ja existiam.
 
-Versao: 1.1.0
-Changelog: 1.1.0 - 0.25.1: CasoAstLoadAusente (forja ast de #load ausente/absoluto: AST sintatica sem ref*, exit 0; antes R0005 em ast_json_ref.fj:328). 1.0.0 - IA1-I1: primeira versao (5 casos; fixtures import_ast.fj, v17.fj, ast_v19.fj e a pasta ast_pasta).
+Versao: 1.2.0
+Changelog: 1.2.0 - F6: CasoAstImportComNomeDoArquivo (arquivo com o mesmo nome do apelido do import).
+           1.1.0 - 0.25.1: CasoAstLoadAusente (forja ast de #load ausente/absoluto: AST sintatica sem ref*, exit 0; antes R0005 em ast_json_ref.fj:328). 1.0.0 - IA1-I1: primeira versao (5 casos; fixtures import_ast.fj, v17.fj, ast_v19.fj e a pasta ast_pasta).
 Verificacao: python verificar_cli.py --forja <forja.exe>
 """
 
@@ -21,7 +22,8 @@ from pathlib import Path
 from verificar_cli import ConferirExecucao, PastaAqui, Rodar
 
 CHAVES_POSICAO = {"pos", "fim", "op_pos", "pos_nome"}
-EDICOES = {"linha em branco": [""], "comentario": ["// linha inserida pelo teste"], "proc novo": ["proc zz_ia1_novo() {", "}"]}
+EDICOES = {"linha em branco": [""], "comentario": ["// linha inserida pelo teste"], "proc novo": ["function zz_ia1_novo() {", "}"]}
+MARCA_V2 = "/* forja v2 */ "
 
 
 def AstDe(Forja, Argumentos, Problemas):
@@ -168,7 +170,12 @@ def ProvarEdicao(Forja, PastaSaidas, Fixture, Nome, Linhas):
         return Problemas
     Primeira = Antes["declaracoes"][0]["pos"][0]
     Fonte = (PastaAqui / Fixture).read_text(encoding="utf-8").split("\n")
+    Marcado = Fonte[0].startswith(MARCA_V2)
+    if Marcado:  # a marca so vale no byte 0: sai antes de inserir e volta na frente da nova 1a linha
+        Fonte[0] = Fonte[0][len(MARCA_V2):]
     Fonte[Primeira - 1:Primeira - 1] = Linhas
+    if Marcado:
+        Fonte[0] = MARCA_V2 + Fonte[0]
     Destino = PastaSaidas / Fixture
     Destino.write_text("\n".join(Fonte), encoding="utf-8", newline="")
     Depois = AstDe(Forja, [str(Destino)], Problemas)
@@ -233,9 +240,42 @@ def ConferirAstDoLoadAusente(Forja, Fixture, Problemas):
             Problemas.append(f"{Fixture.name}: forja {' '.join(Argumentos)} nao devolveu o E1007 em JSON")
             continue
         Obtido = (Erro.get("codigo"), Erro.get("linha"), Erro.get("coluna"))
-        if Obtido != ("E1007", 3, 17):
-            Problemas.append(f"{Fixture.name}: forja {' '.join(Argumentos)} deu {Obtido}, esperado ('E1007', 3, 17)")
+        if Obtido != ("E1007", 3, 19):
+            Problemas.append(f"{Fixture.name}: forja {' '.join(Argumentos)} deu {Obtido}, esperado ('E1007', 3, 19)")
     return Doc
+
+
+APELIDO_V2 = """/* forja v2 */ import "google";
+
+function main() {
+    const c = google.Cfg{a: 3};
+    print(c.a);
+}
+"""
+APELIDO_IGUAL_AO_ARQUIVO = """import "google"
+
+proc main() {
+    let c = google.Cfg{a = 3}
+    print(c.a)
+}
+"""
+
+
+def CasoAstImportComNomeDoArquivo(Forja, PastaSaidas):
+    """Um arquivo so (sem carregar modulos) chamado como o apelido do import: `google.Cfg{` e literal de struct, nao E0101."""
+    Problemas = []
+    Pasta = PastaSaidas / "ast_apelido"
+    Pasta.mkdir(parents=True, exist_ok=True)
+    Fonte = Pasta / "google.fj"
+    Fonte.write_text(APELIDO_V2, encoding="utf-8", newline="\n")
+    Problemas += ConferirExecucao(Rodar(Forja, ["ast", str(Fonte)]), 0)
+    Fonte.write_text(APELIDO_IGUAL_AO_ARQUIVO, encoding="utf-8", newline="\n")  # v1 de proposito: o migrate le a v1
+    Rodada = Rodar(Forja, ["migrate", "--syntax", "v2", str(Fonte)])
+    Problemas += ConferirExecucao(Rodada, 0)
+    if '"estado": "convertido"' not in Rodada.stdout:
+        Problemas.append(f"migrate nao converteu: {Rodada.stdout[:200]!r}")
+    shutil.rmtree(Pasta, ignore_errors=True)
+    return Problemas
 
 
 def CasoAstLoadAusente(Forja, PastaSaidas):
@@ -244,10 +284,9 @@ def CasoAstLoadAusente(Forja, PastaSaidas):
     Semantica = PastaAqui.parent / "semantica"
     Doc = ConferirAstDoLoadAusente(Forja, Semantica / "err_E1007_load_inexistente.fj", Problemas)
     ConferirAstDoLoadAusente(Forja, Semantica / "err_E1007_load_absoluto.fj", Problemas)
-    Oraculo = Path(Forja).with_name("forja_c.exe")
-    if Doc is None or not Oraculo.exists():
+    if Doc is None:
         return Problemas
-    # Metamorfico: o C com o .bin PRESENTE imprime a mesma AST; tirando as ligacoes (ref*) tem de ser igual a deste forja com o arquivo ausente.
+    # Metamorfico: com o .bin PRESENTE a AST e a mesma; tirando as ligacoes (ref*) tem de ser igual a do arquivo ausente. (O C congelado nao le a sintaxe v2 do fixture: compara o proprio forja.)
     for Nome in ("ausente", "presente"):
         Pasta = PastaSaidas / f"load_{Nome}"
         shutil.rmtree(Pasta, ignore_errors=True)
@@ -255,10 +294,10 @@ def CasoAstLoadAusente(Forja, PastaSaidas):
         shutil.copy(Semantica / "err_E1007_load_inexistente.fj", Pasta / "load.fj")
     (PastaSaidas / "load_presente" / "nao_existe_b12.bin").write_bytes(b"abc")
     Novo = Rodar(Forja, ["ast", "--sem-pos", str(PastaSaidas / "load_ausente" / "load.fj")])
-    Antigo = Rodar(str(Oraculo), ["ast", "--sem-pos", str(PastaSaidas / "load_presente" / "load.fj")])
+    Presente = Rodar(Forja, ["ast", "--sem-pos", str(PastaSaidas / "load_presente" / "load.fj")])
     try:
-        if SemRef(json.loads(Novo.stdout)) != SemRef(json.loads(Antigo.stdout)):
-            Problemas.append("a AST do #load ausente difere (sem ref*) da AST do C com o .bin presente")
+        if SemRef(json.loads(Novo.stdout)) != SemRef(json.loads(Presente.stdout)):
+            Problemas.append("a AST do #load ausente difere (sem ref*) da AST com o .bin presente")
     except json.JSONDecodeError:
-        Problemas.append("metamorfico do #load: saida sem JSON (forja novo ou forja_c.exe)")
+        Problemas.append("metamorfico do #load: saida sem JSON")
     return Problemas

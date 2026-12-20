@@ -1,6 +1,7 @@
 # gerar_win32: gera vendor/win32/win32.fj (import "vendor:win32/win32") a partir de windows.h pelo `forja ligar`.
 # Objetivo: um modulo Win32 curado (procs, structs, handles ?^T, constantes) sem declarar nada a mao em cada app.
-# Versao 0.1.0. Changelog: 0.1.0 - lista por DLL em simbolos.txt, 1 bloco foreign por DLL, constantes por prefixo.
+# Versao 0.2.0. Changelog: 0.2.0 - o arquivo final sai na sintaxe v2 (`forja migrate --syntax v2`).
+#                          0.1.0 - lista por DLL em simbolos.txt, 1 bloco foreign por DLL, constantes por prefixo.
 # Depende de: libclang (usada pelo forja_ligar.py) e do gcc (mingw) no PATH.
 # Verificar: python gerar_win32.py --selftest   (gera em %TEMP% e confere a contagem de procs e a divisao por DLL)
 # Uso: python gerar_win32.py [--forja <forja.exe>]   (grava win32.fj ao lado deste script; reversao = refazer com o simbolos.txt anterior)
@@ -12,6 +13,7 @@ import tempfile
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
 LIGAR = os.path.join(PASTA, "..", "..", "tools", "forja_ligar", "forja_ligar.py")
+FORJA_PADRAO = os.path.join(PASTA, "..", "..", "compiler", "forja.exe")
 HEADERS_EXTRAS = ["commctrl.h", "shellapi.h", "shlobj.h", "commdlg.h", "objbase.h", "wtsapi32.h", "tlhelp32.h"]
 RE_PROC = re.compile(r"^    proc (\w+)\(")
 # O ligar entrega ponteiro de funcao em campo de struct como rawptr (campo pode ser nulo em C; a Forja v1.13 nao tem ?proc).
@@ -99,6 +101,24 @@ def DividirPorDll(Bruto, PorDll):
     return "\n".join(Antes + Blocos + Depois), sum(len(L) for L in Procs.values())
 
 
+def ForjaPedida():
+    """O valor de --forja, ou o compilador da arvore."""
+    if "--forja" not in sys.argv:
+        return FORJA_PADRAO
+    Indice = sys.argv.index("--forja") + 1
+    if Indice >= len(sys.argv):
+        raise SystemExit("--forja pede o caminho do forja.exe")
+    return sys.argv[Indice]
+
+
+def MigrarParaV2(Destino):
+    Comando = [ForjaPedida(), "migrate", "--syntax", "v2", Destino, "--apply"]
+    Resultado = subprocess.run(Comando, capture_output=True, stdin=subprocess.DEVNULL)
+    if Resultado.returncode != 0:
+        Saida = (Resultado.stdout + Resultado.stderr).decode("utf-8", "replace")
+        raise RuntimeError("forja migrate falhou em %s: %s" % (Destino, Saida[-600:]))
+
+
 def Gerar(Destino):
     PorDll, Prefixos = LerSimbolos(os.path.join(PASTA, "simbolos.txt"))
     with tempfile.TemporaryDirectory() as Tmp:
@@ -113,6 +133,7 @@ def Gerar(Destino):
         Texto = Texto.replace(Antigo + "\n", Novo + "\n")
     with open(Destino, "w", encoding="utf-8", newline="\n") as Saida:
         Saida.write(Texto)
+    MigrarParaV2(Destino)
     return QtdProcs, len(PorDll)
 
 
@@ -121,6 +142,7 @@ def Selftest():
     QtdProcs, QtdDlls = Gerar(Destino)
     Texto = open(Destino, encoding="utf-8").read()
     Blocos = Texto.count("pub foreign {")
+    assert Texto.startswith("/* forja v2 */"), Texto[:60]
     assert QtdProcs >= 200, QtdProcs
     assert Blocos >= 8, Blocos
     assert 'link "gdi32"' in Texto and 'link "kernel32"' in Texto

@@ -11,8 +11,9 @@ Uso:
     python verificar_consultar.py --forja <forja.exe> [--caso mi1,mu4] [--jobs N]
     python verificar_consultar.py --forja <forja_antigo.exe> --esperar-vermelho     (exit 0 so se algum caso fica vermelho: prova que a regua discrimina)
     python verificar_consultar.py --selftest
-Versao: 0.1.1
-Changelog: 0.1.1 - IA1-S2b2a: mu4 junta std\\<m>.fj com os pedacos std\\<m>\\*.fj e confere que cada pedaco esta em modulos_std.c.
+Versao: 0.1.2
+Changelog: 0.1.2 - mu4 le `const`/`unit` da sintaxe v2 (tipo antes do nome).
+           0.1.1 -IA1-S2b2a: mu4 junta std\\<m>.fj com os pedacos std\\<m>\\*.fj e confere que cada pedaco esta em modulos_std.c.
            0.1.0 - P-IA1-I2: primeira versao.
 Verificacao: python verificar_consultar.py --selftest
 """
@@ -294,13 +295,18 @@ def CasoMI1(Forja, Jobs):
 
 # ---------- M-U4 ----------
 
-DECL_TOPO = re.compile(r"^(?:pub\s+)?(?:export\s+)?(proc|struct|enum|union|const|unit)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
-DECL_FOREIGN = re.compile(r"^[ \t]+proc\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
+DECL_TOPO = re.compile(r"^(?:pub\s+)?(?:export\s+)?(proc|function|struct|enum|union|const|unit)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
+DECL_FOREIGN = re.compile(r"^[ \t]+(?:proc|function)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
+
+
+TIPO_ANTES_V2 = re.compile(r"^((?:pub\s+)?(?:export\s+)?(?:const|unit))\s+[^=;\n]*?\b([A-Za-z_][A-Za-z0-9_]*)\s*(?=[=;])", re.M)
 
 
 def SimbolosDoFonte(Texto_):
     """Nomes declarados no fonte (topo e dentro de foreign), sem comentarios de linha."""
     Limpo = "\n".join(L.split("//")[0] if not L.lstrip().startswith("//") else "" for L in Texto_.splitlines())
+    if Texto_.lstrip("\ufeff").startswith("/* forja v2 */"):  # na v2 o tipo vem antes do nome: `const int X = 1;` vira `const X = 1;`
+        Limpo = TIPO_ANTES_V2.sub(r"\1 \2", Limpo)
     Nomes = [M.group(2) for M in DECL_TOPO.finditer(Limpo)]
     EmForeign = [M.group(1) for M in DECL_FOREIGN.finditer(Limpo) if "foreign" in Limpo]
     return sorted(Nomes + EmForeign)

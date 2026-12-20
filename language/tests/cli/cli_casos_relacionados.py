@@ -37,7 +37,7 @@ def CasoRelacionadosCampoParecido(Forja, PastaSaidas):
         return Problemas + [f"sem relacionados no E0201: {Rodada.stdout.strip()[:200]!r}"]
     Problemas += [f"relacionado sem as chaves {CHAVES}: {R}" for R in Lista if any(C not in R for C in CHAVES)]
     Achados = {(R.get("papel"), R.get("linha"), R.get("texto")) for R in Lista}
-    for Esperado in (("parecido", 3, "vida: i32 = 3"), ("tipo", 2, "struct Nave")):
+    for Esperado in (("parecido", 3, "i32 vida = 3;"), ("tipo", 2, "struct Nave")):
         if Esperado not in Achados:
             Problemas.append(f"falta o relacionado {Esperado}; veio {sorted(Achados)}")
     if len(Lista) > 5:

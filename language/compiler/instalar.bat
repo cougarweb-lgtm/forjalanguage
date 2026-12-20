@@ -22,7 +22,7 @@ goto :LerArgs
 :ArgsLidos
 
 if not exist "%ORIGEM%forja.exe" (
-    echo ERRO: forja.exe nao encontrado em %ORIGEM% - rode construir.bat antes.
+    echo ERRO: forja.exe nao encontrado em %ORIGEM% - veja semente\LEIAME.txt.
     exit /b 1
 )
 if not exist "%DESTINO%" mkdir "%DESTINO%"

@@ -295,17 +295,17 @@ def CasoModulosTeste(Forja, PastaSaidas):
 
 
 def CasoModulosErros(Forja, PastaSaidas):
-    """check: import de si mesmo = E1002 1:8; erro de tipo dentro do modulo = E0301 em mods/com_erro.fj 2:18."""
+    """check: import de si mesmo = E1002 1:23; erro de tipo dentro do modulo = E0301 em mods/com_erro.fj 2:13."""
     Rodada = Rodar(Forja, ["check", "importa_a_si.fj"])
     Problemas = ConferirExecucao(Rodada, 1) + ConferirJsonCodigo(Rodada.stdout, "E1002")
     Dados = LinhaJson(Rodada.stdout) or {}
-    if (Dados.get("linha"), Dados.get("coluna")) != (1, 8):
-        Problemas.append(f"E1002 em {Dados.get('linha')}:{Dados.get('coluna')}, esperado 1:8")
+    if (Dados.get("linha"), Dados.get("coluna")) != (1, 23):
+        Problemas.append(f"E1002 em {Dados.get('linha')}:{Dados.get('coluna')}, esperado 1:23")
     Rodada = Rodar(Forja, ["check", "modulo_com_erro.fj"])
     Problemas += ConferirExecucao(Rodada, 1) + ConferirJsonCodigo(Rodada.stdout, "E0301")
     Dados = LinhaJson(Rodada.stdout) or {}
-    if (Dados.get("linha"), Dados.get("coluna")) != (2, 18):
-        Problemas.append(f"E0301 em {Dados.get('linha')}:{Dados.get('coluna')}, esperado 2:18")
+    if (Dados.get("linha"), Dados.get("coluna")) != (2, 13):
+        Problemas.append(f"E0301 em {Dados.get('linha')}:{Dados.get('coluna')}, esperado 2:13")
     if not str(Dados.get("arquivo", "")).replace("\\", "/").endswith("mods/com_erro.fj"):
         Problemas.append(f"E0301 em arquivo {Dados.get('arquivo')!r}, esperado terminando em mods/com_erro.fj")
     return Problemas
@@ -361,13 +361,13 @@ def CasoExplicarV18(Forja, PastaSaidas):
 
 
 def CasoEngineSemVariavel(Forja, PastaSaidas):
-    """import "engine:render" sem FORJA_ENGINE: E1001 em 1:8 com FORJA_ENGINE na causa."""
+    """import "engine:render" sem FORJA_ENGINE: E1001 em 1:23 com FORJA_ENGINE na causa."""
     Ambiente = {Chave: Valor for Chave, Valor in os.environ.items() if Chave != "FORJA_ENGINE"}
     Rodada = Rodar(Forja, ["check", "usa_engine.fj"], Ambiente)
     Problemas = ConferirExecucao(Rodada, 1)
     Dados = LinhaJson(Rodada.stdout)
-    if Dados is None or Dados.get("codigo") != "E1001" or Dados.get("linha") != 1 or Dados.get("coluna") != 8:
-        return Problemas + [f"stdout sem E1001 em 1:8: {Rodada.stdout.strip()[:160]!r}"]
+    if Dados is None or Dados.get("codigo") != "E1001" or Dados.get("linha") != 1 or Dados.get("coluna") != 23:
+        return Problemas + [f"stdout sem E1001 em 1:23:{Rodada.stdout.strip()[:160]!r}"]
     if "FORJA_ENGINE" not in Dados.get("causa", ""):
         Problemas.append(f"causa sem FORJA_ENGINE: {Dados.get('causa')!r}")
     return Problemas
@@ -458,13 +458,13 @@ def CasoExplicarE0330(Forja, PastaSaidas):
 
 
 def CasoExplicarR0011(Forja, PastaSaidas):
-    """v1.11 L16b: explicar R0011 devolve JSON com o codigo, tipo "runtime", explicacao (excecao do processador dentro de test) e forma_certa (cita 'as ^T')."""
+    """v1.11 L16b: explicar R0011 devolve JSON com o codigo, tipo "runtime", explicacao (excecao do processador dentro de test) e forma_certa (cita 'as *T', sintaxe v2)."""
     Rodada = Rodar(Forja, ["explicar", "R0011"])
     Problemas = ConferirExecucao(Rodada, 0)
     Dados = LinhaJson(Rodada.stdout)
     if Dados is None or Dados.get("codigo") != "R0011" or Dados.get("tipo") != "runtime":
         return Problemas + [f"explicar R0011 sem JSON com codigo e tipo runtime: {Rodada.stdout.strip()[:120]!r}"]
-    if "excecao do processador" not in Dados.get("explicacao", "") or "as ^T" not in Dados.get("forma_certa", ""):
+    if "excecao do processador" not in Dados.get("explicacao", "") or "as *T" not in Dados.get("forma_certa", ""):
         Problemas.append(f"explicar R0011 sem explicacao e forma_certa do contrato: {Rodada.stdout.strip()[:160]!r}")
     return Problemas
 
@@ -490,8 +490,8 @@ def CasoCadeiaE0706(Forja, PastaSaidas):
     Dados = LinhaJson(Rodada.stdout)
     if Dados is None or Dados.get("codigo") != "E0706":
         return Problemas + [f"check nao devolveu 1 linha JSON E0706: {Rodada.stdout.strip()[:120]!r}"]
-    if Dados.get("cadeia") != ["x (local, 2:9)", "p (3:9)", "return (4:5)"]:
-        Problemas.append(f"cadeia {Dados.get('cadeia')!r}, esperado ['x (local, 2:9)', 'p (3:9)', 'return (4:5)']")
+    if Dados.get("cadeia") != ["x (local, 2:9)", "p (3:11)", "return (4:5)"]:
+        Problemas.append(f"cadeia {Dados.get('cadeia')!r}, esperado ['x (local, 2:9)', 'p (3:11)', 'return (4:5)']")
     if not Dados.get("causa", "").endswith("x -> p -> return"):
         Problemas.append(f"causa sem a cadeia 'x -> p -> return': {Dados.get('causa')!r}")
     if [K for K in Dados if K not in ("spec", "spec_ref", "relacionados", "correcao", "confianca", "id")][-2:] != ["forma_certa", "cadeia"]:  # IA1-b09: o spec fecha a linha; Z z5: o pacote sai em todo diagnostico
@@ -552,28 +552,28 @@ def CasoStdinErro(Forja, PastaSaidas):
 
 
 def CasoStdinImport(Forja, PastaSaidas):
-    """v1.11 L6: check --stdin de modulo_com_erro.fj: o import mods/com_erro le do disco, relativo ao <caminho>; E0301 em mods/com_erro.fj 2:18."""
+    """v1.11 L6: check --stdin de modulo_com_erro.fj: o import mods/com_erro le do disco, relativo ao <caminho>; E0301 em mods/com_erro.fj 2:13."""
     Caminho = PastaAqui / "modulo_com_erro.fj"
     Rodada = Rodar(Forja, ["check", "--stdin", str(Caminho)], Entrada=Caminho.read_text(encoding="utf-8"))
     Problemas = ConferirExecucao(Rodada, 1) + ConferirJsonCodigo(Rodada.stdout, "E0301")
     Dados = LinhaJson(Rodada.stdout) or {}
-    if (Dados.get("linha"), Dados.get("coluna")) != (2, 18):
-        Problemas.append(f"E0301 em {Dados.get('linha')}:{Dados.get('coluna')}, esperado 2:18")
+    if (Dados.get("linha"), Dados.get("coluna")) != (2, 13):
+        Problemas.append(f"E0301 em {Dados.get('linha')}:{Dados.get('coluna')}, esperado 2:13")
     if not str(Dados.get("arquivo", "")).replace("\\", "/").endswith("mods/com_erro.fj"):
         Problemas.append(f"E0301 em arquivo {Dados.get('arquivo')!r}, esperado terminando em mods/com_erro.fj")
     return Problemas
 
 
 def CasoMaxErrosUm(Forja, PastaSaidas):
-    """v1.11 L7: check --max-erros 1 de multi_erros.fj (3 erros em 3 procs) devolve 1 linha JSON, o 1o erro (E0301 em 3:18), exit 1."""
+    """v1.11 L7: check --max-erros 1 de multi_erros.fj (3 erros em 3 procs) devolve 1 linha JSON, o 1o erro (E0301 em 3:19), exit 1."""
     Rodada = Rodar(Forja, ["check", "--max-erros", "1", "multi_erros.fj"])
     Problemas = ConferirExecucao(Rodada, 1)
     Linhas = [L for L in Rodada.stdout.splitlines() if L.strip()]
     if len(Linhas) != 1:
         return Problemas + [f"--max-erros 1: {len(Linhas)} linhas no stdout, esperado 1"]
     Dados = LinhaJson(Rodada.stdout) or {}
-    if (Dados.get("codigo"), Dados.get("linha"), Dados.get("coluna")) != ("E0301", 3, 18):
-        Problemas.append(f"--max-erros 1 sem o E0301 de 3:18: {Linhas[0][:160]!r}")
+    if (Dados.get("codigo"), Dados.get("linha"), Dados.get("coluna")) != ("E0301", 3, 19):
+        Problemas.append(f"--max-erros 1 sem o E0301 de 3:19:{Linhas[0][:160]!r}")
     return Problemas
 
 

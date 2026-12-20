@@ -13,7 +13,7 @@
  *           (sys_trava_pegar). Enderecos vao num u64: ip (32 bits) << 16 | porta; erros, nos codigos NET_ERRO_* (iguais aos ERRO_* de std\net.fj).
  *
  * Os prototipos sao a mao, sem winsock2.h (como rt_sync_win.c). Objeto so entra na ligacao quando o programa referencia forja_net_* (RuntimeUsaRyu).
- * Verificacao: construir.bat e python -I tests\nativo\m5c\net\verificar_net_p53.py <forja.exe>.
+ * Verificacao: runtime\nativo\construir_rt.py e python -I tests\nativo\m5c\net\verificar_net_p53.py <forja.exe>.
  */
 #include <stdbool.h>
 #include <stdint.h>

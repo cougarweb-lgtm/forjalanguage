@@ -10,8 +10,8 @@ Regras:
   - uso errado (sem entrada, --prova, que nao existe, --dry-run com --aplicar, entrada inexistente) = exit 2;
   - --comentarios (L3d2): codigo Forja em `//` migra junto do codigo, prosa vai para revisao_comentario sem edicao.
 
-Versao: 1.1.3
-Changelog: 1.1.3 - D-G3-L2a: CasoMigrarAplica espera 19 trocas (a fixture modulo_file ganhou o case FileError.locked do switch exaustivo). 1.1.2 - B01e2: CasoMigrarAplica espera 12 trocas (a fixture modulo_file ganhou o alloc = heap do read_all).
+Versao: 1.3.0
+Changelog: 1.3.0 - F6 (sintaxe v2 padrao): a prosa de comentario_prosa.fj e comparada com a conversao v2 pura dela (ProsaConvertidaV2); o `proc` do arquivo vira `function` e o resto segue. 1.2.0 - F2: CasoMigrarSintaxe (forja migrar --sintaxe v2|v1: dry-run, --aplicar e volta, ja na sintaxe, nao convertivel, valor invalido). 1.1.3 -D-G3-L2a: CasoMigrarAplica espera 19 trocas (a fixture modulo_file ganhou o case FileError.locked do switch exaustivo). 1.1.2 - B01e2: CasoMigrarAplica espera 12 trocas (a fixture modulo_file ganhou o alloc = heap do read_all).
   1.1.1 - E4: FIXTURES aponta para benchmark\\ia_first (pasta movida).
   1.1.0 - IA1-L3d2: CasoMigrarComentarios; --comentarios sai da lista de usos errados.
   1.0.0 - IA1-L3d1: primeira versao (3 casos).
@@ -105,6 +105,18 @@ def CasoMigrarNaoAnalisadoEUsoErrado(Forja, PastaSaidas):
     return Problemas
 
 
+def ProsaConvertidaV2(Forja, Prosa, Problemas):
+    """Esperado da prosa (F6, v2 padrao): a conversao v2 pura (migrar --sintaxe v2 --aplicar) numa copia; o `proc` do arquivo vira `function`, o resto segue."""
+    Pasta = Path(tempfile.mkdtemp(prefix="cli_migrar_prosa_"))
+    try:
+        Arquivo = Pasta / "comentario_prosa.fj"
+        Arquivo.write_bytes(Prosa)
+        Problemas.extend(f"migrar --sintaxe v2 da prosa: {P}" for P in ConferirExecucao(Rodar(Forja, ["migrar", "--sintaxe", "v2", "--aplicar", str(Arquivo)]), 0))
+        return Arquivo.read_bytes()
+    finally:
+        shutil.rmtree(Pasta, ignore_errors=True)
+
+
 def CasoMigrarComentarios(Forja, PastaSaidas):
     """IA1-L3d2: --comentarios reescreve o codigo Forja dentro de `//` (igual ao .novo.fj, 17 trocas, check 0, 2a passada 0) e a prosa vai para revisao_comentario sem edicao."""
     Problemas = []
@@ -121,12 +133,63 @@ def CasoMigrarComentarios(Forja, PastaSaidas):
             Problemas.append(f"--comentarios: {Doc['total_trocas']} trocas, {Doc['comentarios_reescritos']} reescritos, {Doc['comentarios_revisao']} revisoes (esperado 17, 14 e 7)")
         if (Pasta / "comentario_codigo.fj").read_bytes() != (FIXTURES / "comentario_codigo.novo.fj").read_bytes():
             Problemas.append("comentario_codigo.fj migrado difere do .novo.fj")
-        if (Pasta / "comentario_prosa.fj").read_bytes() != Prosa:
-            Problemas.append("a prosa foi editada")
+        if (Pasta / "comentario_prosa.fj").read_bytes() != ProsaConvertidaV2(Forja, Prosa, Problemas):
+            Problemas.append("a prosa foi editada fora da conversao v2 do codigo")
         Problemas += [f"check: {P}" for P in ConferirExecucao(Rodar(Forja, ["check", str(Pasta / "comentario_codigo.fj")]), 0)]
         Segunda = DocumentoDe(Rodar(Forja, ["migrar", "--comentarios", str(Pasta / "comentario_codigo.fj")]), Problemas)
         if Segunda is not None and Segunda["total_trocas"] != 0:
             Problemas.append("a 2a passada achou trocas (nao e idempotente)")
+    finally:
+        shutil.rmtree(Pasta, ignore_errors=True)
+    return Problemas
+
+
+V1_SINTAXE = "proc main() {\n    let a = 3\n    if a > 1 {\n        print(a)\n    }\n}\n"
+V1_NAO_CONVERTIVEL = "proc main() {\n    let = = 1\n}\n"
+
+
+def CasoMigrarSintaxe(Forja, PastaSaidas):
+    """F2 (--syntax): dry-run nao grava; --aplicar grava com a marca v2 e a volta devolve os bytes; v2 de novo = ja_na_sintaxe (exit 0); nao convertivel = exit 1 e intacto; valor invalido = exit 2; forma em ingles e em portugues dao o mesmo documento."""
+    Problemas = []
+    Pasta = Path(tempfile.mkdtemp(prefix="cli_migrar_sintaxe_"))
+    try:
+        Arquivo = Pasta / "a.fj"
+        Arquivo.write_text(V1_SINTAXE, encoding="utf-8", newline="\n")
+        Antes = Arquivo.read_bytes()
+        Seco = Rodar(Forja, ["migrar", "--sintaxe", "v2", str(Arquivo)])
+        Problemas += ConferirExecucao(Seco, 0)
+        if Arquivo.read_bytes() != Antes:
+            Problemas.append("--sintaxe sem --aplicar gravou o arquivo (dry-run)")
+        Doc = DocumentoDe(Seco, Problemas)
+        if Doc is not None and Doc["arquivos"][0]["estado"] != "convertido":
+            Problemas.append(f"dry-run deveria dar convertido, deu {Doc['arquivos'][0]['estado']}")
+        Ingles = Rodar(Forja, ["migrate", "--syntax", "v2", str(Arquivo)])
+        if Ingles.stdout != Seco.stdout:
+            Problemas.append("migrate --syntax v2 deu documento diferente de migrar --sintaxe v2")
+        Aplicado = Rodar(Forja, ["migrar", "--sintaxe", "v2", "--aplicar", str(Arquivo)])
+        Problemas += ConferirExecucao(Aplicado, 0)
+        if not Arquivo.read_bytes().startswith(b"/* forja v2 */"):
+            Problemas.append("--aplicar nao pos a marca /* forja v2 */ no byte 0")
+        Ja = Rodar(Forja, ["migrar", "--sintaxe", "v2", "--json", str(Arquivo)])
+        Problemas += ConferirExecucao(Ja, 0)
+        Doc = DocumentoDe(Ja, Problemas)
+        if Doc is not None and Doc["arquivos"][0]["estado"] != "ja_na_sintaxe":
+            Problemas.append(f"arquivo ja na sintaxe deveria dar ja_na_sintaxe, deu {Doc['arquivos'][0]['estado']}")
+        Volta = Rodar(Forja, ["migrar", "--sintaxe", "v1", "--aplicar", str(Arquivo)])
+        Problemas += ConferirExecucao(Volta, 0)
+        if Arquivo.read_bytes() != Antes:
+            Problemas.append("a volta (--syntax v1) nao devolveu os bytes originais")
+        Quebrado = Pasta / "quebrado.fj"
+        Quebrado.write_text(V1_NAO_CONVERTIVEL, encoding="utf-8", newline="\n")
+        Ruim = Rodar(Forja, ["migrar", "--sintaxe", "v2", "--aplicar", str(Quebrado)])
+        Problemas += ConferirExecucao(Ruim, 1)
+        Doc = DocumentoDe(Ruim, Problemas)
+        if Doc is not None and Doc["arquivos"][0]["estado"] != "nao_convertivel":
+            Problemas.append(f"arquivo nao convertivel deveria dar nao_convertivel, deu {Doc['arquivos'][0]['estado']}")
+        if Quebrado.read_text(encoding="utf-8") != V1_NAO_CONVERTIVEL:
+            Problemas.append("o arquivo nao convertivel foi editado")
+        for Argumentos in (["--sintaxe", "v3", str(Arquivo)], ["--sintaxe", str(Arquivo)]):
+            Problemas += [f"migrar {' '.join(Argumentos)}: {P}" for P in ConferirExecucao(Rodar(Forja, ["migrar"] + Argumentos), 2)]
     finally:
         shutil.rmtree(Pasta, ignore_errors=True)
     return Problemas

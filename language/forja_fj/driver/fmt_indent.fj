@@ -1,90 +1,150 @@
-// driver/fmt_indent.fj - porte de compiler/driver/fmt_indent.c
+/* forja v2 */ // driver/fmt_indent.fj - porte de compiler/driver/fmt_indent.c
 // sha256 de driver/fmt_indent.c: cabe28333fd42db0e1fe7ff892f2038936396612bafa69d62428a8687b98105e
 // gerado por c2forja esqueleto 0.3.2
 // Versao: 0.1.0
 
-import "frontend"
+import "frontend";
 
 // As aberturas ainda sem fechar (abertas[0..topo)) e se um 'switch' espera a sua '{'.
 // C2F-11: abertas era `uint8_t *` (calloc n + 1); aqui e a lista dona, do tamanho n + 1 zerada.
 struct Pilha {
-    abertas: [dynamic]u8
-    topo: u64
-    switch_pendente: bool
+    [dynamic]u8 abertas;
+    u64 topo;
+    bool switch_pendente;
+    bool lista_pendente; // 'enum' ou 'union' espera a sua '{'
+    bool rotulo_pendente; // 'case' ou 'default' do switch espera o seu ':'
+    u64 fim_rotulo; // indice do ':' do ultimo rotulo
 }
 
-const ABERTA_COMUM: i32 = 0
-const ABERTA_SWITCH: i32 = 1
+const i32 ABERTA_COMUM = 0; // '{' de bloco
+const i32 ABERTA_SWITCH = 1;
+const i32 ABERTA_LISTA = 2; // '{' de literal, enum ou union: a ',' separa itens
+const i32 ABERTA_GRUPO = 3; // '(' ou '['
 
 // C: driver/fmt_indent.c:20
-proc eh_abertura(tipo: u8) -> bool {
-    return ((tipo == (frontend.TK_LPAREN as u8)) or (tipo == (frontend.TK_LCOLCHETE as u8))) or (tipo == (frontend.TK_LBRACE as u8))
+function eh_abertura(u8 tipo): bool {
+    return ((tipo == (frontend.TK_LPAREN as u8)) || (tipo == (frontend.TK_LCOLCHETE as u8))) || (tipo == (frontend.TK_LBRACE as u8));
 }
 
 // C: driver/fmt_indent.c:26
 // O nivel do token se ele abrir a linha: aberturas pendentes, menos 1 se ele fecha, ou se e 'case'/'default' direto no switch.
-proc nivel_do_token(t: ^FmtToken, p: ^Pilha) -> u32 {
-    var nivel: u32 = p.topo as u32
-    let eh_rotulo: bool = (t.tipo == (frontend.KW_CASE as u8)) or (t.tipo == (frontend.KW_DEFAULT as u8))
-    let rotulo: bool = eh_rotulo and (p.topo > 0) and (p.abertas[p.topo - 1] == (ABERTA_SWITCH as u8))
-    if (nivel > 0) and (fmt_papel_fecha(t.papel as i32) or rotulo) {
-        nivel -= 1
+function nivel_do_token(*FmtToken t, *Pilha p): u32 {
+    u32 nivel = p.topo as u32;
+    const bool eh_rotulo = (t.tipo == (frontend.KW_CASE as u8)) || (t.tipo == (frontend.KW_DEFAULT as u8));
+    const bool rotulo = eh_rotulo && (p.topo > 0) && (p.abertas[p.topo - 1] == (ABERTA_SWITCH as u8));
+    if ((nivel > 0) && (fmt_papel_fecha(t.papel as i32) || rotulo)) {
+        nivel -= 1;
     }
-    return nivel
+    return nivel;
+}
+
+function tipo_de_abertura(*FmtToken t, *Pilha p): i32 {
+    if (t.tipo != (frontend.TK_LBRACE as u8)) {
+        return ABERTA_GRUPO;
+    }
+    if (t.papel == (PAPEL_LL as u8)) {
+        return ABERTA_LISTA;
+    }
+    if (p.switch_pendente) {
+        return ABERTA_SWITCH;
+    }
+    if (p.lista_pendente) {
+        return ABERTA_LISTA;
+    }
+    return ABERTA_COMUM;
+}
+
+// v2 (o ';' separa os comandos): o token que abre a linha continua o comando de antes, fora de ( ) e [ ]?
+function eh_continuacao([]FmtToken t, u64 i, *Pilha p): bool {
+    if ((i == 0) || (!t[i].primeiro) || fmt_papel_fecha(t[i].papel as i32) || (t[i].papel == (PAPEL_LK as u8))) {
+        return false;
+    }
+    i32 topo = ABERTA_COMUM;
+    if (p.topo > 0) {
+        topo = p.abertas[p.topo - 1] as i32;
+    }
+    if (topo == ABERTA_GRUPO) {
+        return false;
+    }
+    const u64 antes = i - 1;
+    const i32 tipo = t[antes].tipo as i32;
+    if ((tipo == frontend.TK_SEMI) || (tipo == frontend.TK_LBRACE) || (t[antes].papel == (PAPEL_RK as u8))) {
+        return false;
+    }
+    if ((tipo == frontend.TK_COMMA) && (topo == ABERTA_LISTA)) {
+        return false;
+    }
+    return !((tipo == frontend.TK_COLON) && (antes == p.fim_rotulo));
+}
+
+// O ':' que fecha um 'case'/'default' do switch.
+function marcar_rotulo([]FmtToken t, u64 i, *Pilha p) {
+    const i32 tipo = t[i].tipo as i32;
+    const bool no_switch = (p.topo > 0) && (p.abertas[p.topo - 1] == (ABERTA_SWITCH as u8));
+    if (no_switch && ((tipo == frontend.KW_CASE) || (tipo == frontend.KW_DEFAULT))) {
+        p.rotulo_pendente = true;
+    } else if (no_switch && p.rotulo_pendente && (tipo == frontend.TK_COLON)) {
+        p.rotulo_pendente = false;
+        p.fim_rotulo = i;
+    }
 }
 
 // C: driver/fmt_indent.c:36
 // Depois do token: abre (a '{' de bloco logo depois de um 'switch' e a do switch) ou fecha.
-proc atualizar_pilha(t: ^FmtToken, p: ^Pilha) {
-    if t.tipo == (frontend.KW_SWITCH as u8) {
-        p.switch_pendente = true
+function atualizar_pilha(*FmtToken t, *Pilha p) {
+    if (t.tipo == (frontend.KW_SWITCH as u8)) {
+        p.switch_pendente = true;
     }
-    if eh_abertura(t.tipo) {
-        var aberta: i32 = ABERTA_COMUM
-        if (t.papel == (PAPEL_LK as u8)) and p.switch_pendente {
-            aberta = ABERTA_SWITCH
+    if ((t.tipo == (frontend.KW_ENUM as u8)) || (t.tipo == (frontend.KW_UNION as u8))) {
+        p.lista_pendente = true;
+    }
+    if (eh_abertura(t.tipo)) {
+        p.abertas[p.topo] = tipo_de_abertura(t, p) as u8;
+        p.topo += 1;
+        if (t.papel == (PAPEL_LK as u8)) {
+            p.switch_pendente = false;
+            p.lista_pendente = false;
         }
-        p.abertas[p.topo] = aberta as u8
-        p.topo += 1
-        if t.papel == (PAPEL_LK as u8) {
-            p.switch_pendente = false
-        }
-    } else if fmt_papel_fecha(t.papel as i32) and (p.topo > 0) {
-        p.topo -= 1
+    } else if (fmt_papel_fecha(t.papel as i32) && (p.topo > 0)) {
+        p.topo -= 1;
     }
 }
 
 // C: driver/fmt_indent.c:47
 // C2F-13: t fundido em n (len)
-proc fmt_calcular_niveis(t: []FmtToken) {
-    var p: Pilha = Pilha{}
-    p.abertas = make([dynamic]u8, alloc = heap)
-    resize(&p.abertas, len(t) + 1)
-    for i in 0..<len(t) {
-        t[i].nivel = nivel_do_token(&t[i], &p)
-        atualizar_pilha(&t[i], &p)
+function fmt_calcular_niveis([]FmtToken t, bool v2 = false) {
+    Pilha p = Pilha{};
+    p.abertas = make([dynamic]u8, alloc: heap);
+    resize(&p.abertas, len(t) + 1);
+    for (var i = 0; i < len(t); i++) {
+        t[i].nivel = nivel_do_token(&t[i], &p);
+        if (v2 && eh_continuacao(t, i as u64, &p)) {
+            t[i].nivel += 1;
+        }
+        marcar_rotulo(t, i as u64, &p);
+        atualizar_pilha(&t[i], &p);
     }
-    delete(p.abertas)
+    delete(p.abertas);
 }
 
 // '{' abre o nivel 1; o token dentro dele fica no nivel 1; '}' volta ao nivel 0; a '}' seguinte (pilha vazia) nao desce abaixo de 0.
 test "fmt_calcular_niveis: abertura, conteudo e fechamento" {
-    var t: [5]FmtToken = {FmtToken{}, FmtToken{}, FmtToken{}, FmtToken{}, FmtToken{}}
-    t[0].tipo = frontend.TK_LBRACE as u8
-    t[1].tipo = frontend.TK_IDENT as u8
-    t[2].tipo = frontend.TK_LBRACE as u8
-    t[3].tipo = frontend.TK_RBRACE as u8
-    t[4].tipo = frontend.TK_RBRACE as u8
-    for k in 0..<5 {
-        t[k].ini = (k as u32) * 2
-        t[k].fim = ((k as u32) * 2) + 1
-        t[k].primeiro = true
+    [5]FmtToken t = {FmtToken{}, FmtToken{}, FmtToken{}, FmtToken{}, FmtToken{}};
+    t[0].tipo = frontend.TK_LBRACE as u8;
+    t[1].tipo = frontend.TK_IDENT as u8;
+    t[2].tipo = frontend.TK_LBRACE as u8;
+    t[3].tipo = frontend.TK_RBRACE as u8;
+    t[4].tipo = frontend.TK_RBRACE as u8;
+    for (var k = 0; k < 5; k++) {
+        t[k].ini = (k as u32) * 2;
+        t[k].fim = ((k as u32) * 2) + 1;
+        t[k].primeiro = true;
     }
-    fmt_atribuir_papeis(t[..], none)
-    fmt_calcular_niveis(t[..])
-    expect(t[0].nivel == 0)
-    expect(t[1].nivel == 1)
-    expect(t[2].nivel == 1)
-    expect(t[3].nivel == 1)
-    expect(t[4].nivel == 0)
+    fmt_atribuir_papeis(t[..], none);
+    fmt_calcular_niveis(t[..]);
+    expect(t[0].nivel == 0);
+    expect(t[1].nivel == 1);
+    expect(t[2].nivel == 1);
+    expect(t[3].nivel == 1);
+    expect(t[4].nivel == 0);
 }

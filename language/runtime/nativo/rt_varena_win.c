@@ -8,7 +8,7 @@
  *           inteiro para rawptr). So as primitivas: o bump pointer e o controle de commit moram em std\mem.fj (Forja pura, como o P51).
  *
  * Os prototipos sao a mao, sem windows.h (como rt_sync_win.c). Objeto so entra na ligacao quando o programa referencia forja_varena_* (RuntimeUsaRyu).
- * Verificacao: construir.bat e python -I tests\nativo\m5c\varena\verificar_varena_p52.py <forja.exe>.
+ * Verificacao: runtime\nativo\construir_rt.py e python -I tests\nativo\m5c\varena\verificar_varena_p52.py <forja.exe>.
  */
 #include <stdint.h>
 

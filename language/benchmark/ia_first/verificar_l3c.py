@@ -11,8 +11,8 @@ Uso:
     python -I verificar_l3c.py [--forja <forja.exe>] [--selftest]
 Exit 0 se tudo passa, 1 se algum caso falha, 2 se o forja nao existe.
 Depende de: so a biblioteca padrao (e cmd mklink /J, do Windows).
-Versao: 0.2.2
-Changelog: 0.2.2 - 0.21.0 F4 residuo: sai o --backend c da MODOS_DE_EXECUCAO (backend aposentado, X0003); o oraculo e o .esperado.txt.
+Versao: 0.3.0
+Changelog: 0.3.0 - F6 (sintaxe v2 padrao): as entradas v1 do migrar (antigo_alloc/scope/to/file e misto) sao copias proprias fixtures_l3c\v1_*.fj, numa pasta temporaria; os err_*_l3c_* de tests\semantica seguem na v2. 0.2.2 -0.21.0 F4 residuo: sai o --backend c da MODOS_DE_EXECUCAO (backend aposentado, X0003); o oraculo e o .esperado.txt.
            0.2.1 - E4: SEMANTICA aponta para tests\\semantica (a pasta ia_first foi movida para benchmark).
            0.2.0 - IA1-L3f: a forma antiga e recusada (E0110) e o forja migrar a converte; sai a comparacao de exe entre forma nova e antiga (politica D0591); err_ compara a lista inteira.
            0.1.0 - IA1-L3c: primeira versao.
@@ -100,8 +100,10 @@ def ProblemasDoPrimeiroE0110(Forja, Pasta, Arquivo):
     """`forja check` de `Arquivo` (em `Pasta`) sai 1 e o 1o diagnostico e E0110 "forma antiga"."""
     Codigo, Saida, _ = Rodar(Forja, ["check", Arquivo], Pasta)
     Diagnosticos = LerDiagnosticos(Saida)
-    if Codigo != 1 or not Diagnosticos or Diagnosticos[0].get("codigo") != "E0110" or not Diagnosticos[0].get("causa", "").startswith("forma antiga:"):
-        return [f"check da forma antiga: exit {Codigo}, 1o diagnostico {[(D.get('codigo'), D.get('causa')) for D in Diagnosticos[:1]]}, esperado E0110 'forma antiga'"]
+    # v2 (F6/P4a): arquivo sem marca com sintaxe v1 sai com "sintaxe antiga:" (UM E0110); nomes antigos em sintaxe v2 saem com "forma antiga:"
+    Causa = Diagnosticos[0].get("causa", "") if Diagnosticos else ""
+    if Codigo != 1 or not Diagnosticos or Diagnosticos[0].get("codigo") != "E0110" or not (Causa.startswith("forma antiga:") or Causa.startswith("sintaxe antiga:")):
+        return [f"check da forma antiga: exit {Codigo}, 1o diagnostico {[(D.get('codigo'), D.get('causa')) for D in Diagnosticos[:1]]}, esperado E0110 'forma antiga' ou 'sintaxe antiga'"]
     return []
 
 
@@ -147,12 +149,18 @@ def CasosDeSemantica(Forja):
     Resultados = []
     for Fonte in sorted(SEMANTICA.glob("ok_l3c_*.fj")):
         Resultados.append((Fonte.stem, ProblemasDeExecucao(Forja, str(SEMANTICA), Fonte.name, EsperadoDe(Fonte))))
-    for Par in PARES_SEMANTICA:
-        Antigo = SEMANTICA / f"err_E0110_l3c_{Par}_antigo.fj"
-        Resultados.append((f"antigo_{Par}_migrado", ProblemasDaFormaAntiga(Forja, str(SEMANTICA), Antigo.name, EsperadoDe(SEMANTICA / f"ok_l3c_{Par}_novo.fj"))))
-    Misto = SEMANTICA / "err_E0110_l3c_misto.fj"
-    EsperadoMisto = (FIXTURES_BANCO / "misto_semantica.esperado.txt").read_text(encoding="utf-8").splitlines()
-    Resultados.append(("misto_migrado", ProblemasDaFormaAntiga(Forja, str(SEMANTICA), Misto.name, EsperadoMisto)))
+    # F6: as entradas v1 do migrar sao copias proprias (fixtures_l3c\v1_*.fj, v1 de proposito); os err_* de tests\semantica ficam na sintaxe v2
+    Raiz = Path(tempfile.mkdtemp(prefix="l3c_v1_"))
+    try:
+        for Par in PARES_SEMANTICA:
+            Entrada = f"v1_{Par}_antigo.fj"
+            shutil.copyfile(FIXTURES_BANCO / Entrada, Raiz / Entrada)
+            Resultados.append((f"antigo_{Par}_migrado", ProblemasDaFormaAntiga(Forja, str(Raiz), Entrada, EsperadoDe(SEMANTICA / f"ok_l3c_{Par}_novo.fj"))))
+        shutil.copyfile(FIXTURES_BANCO / "v1_misto.fj", Raiz / "v1_misto.fj")
+        EsperadoMisto = (FIXTURES_BANCO / "misto_semantica.esperado.txt").read_text(encoding="utf-8").splitlines()
+        Resultados.append(("misto_migrado", ProblemasDaFormaAntiga(Forja, str(Raiz), "v1_misto.fj", EsperadoMisto)))
+    finally:
+        shutil.rmtree(Raiz, ignore_errors=True)
     return Resultados
 
 

@@ -30,7 +30,7 @@ def ConferirExplicar(Forja, Codigo, Tipo, TrechoExplicacao, TrechoForma):
 
 def CasoExplicarE0707(Forja, PastaSaidas):
     """explicar E0707: var que nunca muda deve ser let."""
-    return ConferirExplicar(Forja, "E0707", "fluxo", "deve ser let", "troque var por let")
+    return ConferirExplicar(Forja, "E0707", "fluxo", "deve ser const", "troque var por const")
 
 
 def CasoExplicarE0708(Forja, PastaSaidas):
@@ -45,7 +45,7 @@ def CasoExplicarE0709(Forja, PastaSaidas):
 
 def CasoExplicarE0708Sublinhado(Forja, PastaSaidas):
     """explicar E0708 (L10a-bis): o nome com sublinhado na frente fica isento."""
-    return ConferirExplicar(Forja, "E0708", "fluxo", "(_r, _unused)", "let _r = f() para guardar sem ler")
+    return ConferirExplicar(Forja, "E0708", "fluxo", "(_r, _unused)", "const _r = f() para guardar sem ler")
 
 
 def CasoExplicarE0709DescarteTry(Forja, PastaSaidas):
@@ -65,11 +65,11 @@ def CasoExplicarE1005(Forja, PastaSaidas):
 
 def CasoImportRenomeadoOuReservado(Forja, PastaSaidas):
     """IA1-b01: import "std:proc" = E1001 com std:os na causa e import "x/proc" sem as = E1006 na linha 1; igual no check e no build x64."""
-    Casos = (("std_proc", 'import "std:proc"\n', "E1001", "std:os"), ("x_proc", 'import "x/proc"\n', "E1006", "as <nome>"))
+    Casos = (("std_proc", 'import "std:proc";\n', "E1001", "std:os"), ("x_proc", 'import "x/proc";\n', "E1006", "as <nome>"))
     Problemas = []
     for Nome, Fonte, Codigo, Trecho in Casos:
         Arquivo = PastaSaidas / f"import_{Nome}.fj"
-        Arquivo.write_text(Fonte + "\nproc main() {\n}\n", encoding="utf-8", newline="\n")
+        Arquivo.write_text(Fonte + "\nfunction main() {\n}\n", encoding="utf-8", newline="\n")
         for Comando in (["check"], ["build", "--backend", "x64", "-o", str(PastaSaidas / f"{Nome}_x.exe")]):
             Rodada = Rodar(Forja, Comando[:1] + [str(Arquivo)] + Comando[1:])
             Dados = LinhaJson(Rodada.stdout)
@@ -87,19 +87,19 @@ def CasoExplicarE1006(Forja, PastaSaidas):
 def CasoCorrigirDiffEAplicar(Forja, PastaSaidas):
     """IA1-b05: forja corrigir com caminho absoluto: sem --aplicar devolve o diff e nao grava; com --aplicar troca var por let e o check passa."""
     Arquivo = PastaSaidas / "corrigir_var.fj"
-    Fonte = "proc main() {\n    var n = 3\n    print(n)\n}\n"
+    Fonte = "function main() {\n    var n = 3;\n    print(n);\n}\n"
     Arquivo.write_text(Fonte, encoding="utf-8", newline="\n")
     Seco = Rodar(Forja, ["corrigir", str(Arquivo)])
     Dados = LinhaJson(Seco.stdout)
     Problemas = ConferirExecucao(Seco, 0)
-    if Dados is None or Dados.get("edicoes") != 1 or "-    var n = 3" not in Dados.get("diff", "") or Dados.get("aplicado") is not False:
+    if Dados is None or Dados.get("edicoes") != 1 or "-    var n = 3;" not in Dados.get("diff", "") or Dados.get("aplicado") is not False:
         Problemas.append(f"sem --aplicar: esperava 1 edicao e o diff com var: {Seco.stdout.strip()[:200]!r}")
     if Arquivo.read_text(encoding="utf-8") != Fonte:
         Problemas.append("sem --aplicar o arquivo mudou")
     Aplicado = Rodar(Forja, ["corrigir", str(Arquivo), "--aplicar"])
     Dados = LinhaJson(Aplicado.stdout)
     Problemas += ConferirExecucao(Aplicado, 0)
-    if Dados is None or Dados.get("aplicado") is not True or Dados.get("erros_depois") != 0 or Arquivo.read_text(encoding="utf-8") != Fonte.replace("var", "let"):
+    if Dados is None or Dados.get("aplicado") is not True or Dados.get("erros_depois") != 0 or Arquivo.read_text(encoding="utf-8") != Fonte.replace("var", "const"):
         Problemas.append(f"com --aplicar: esperava aplicado e 0 erros: {Aplicado.stdout.strip()[:200]!r}")
     Problemas += ConferirExecucao(Rodar(Forja, ["check", str(Arquivo)]), 0)
     return Problemas
@@ -113,4 +113,26 @@ def CasoCorrigirUsoErrado(Forja, PastaSaidas):
         Problemas += ConferirExecucao(Rodada, 2)
         if Rodada.stdout or not Rodada.stderr.startswith("forja:"):
             Problemas.append(f"{Argumentos}: stdout {Rodada.stdout!r}, stderr {Rodada.stderr[:60]!r}")
+    return Problemas
+
+
+def CasoE0708InterpolacaoSoDica(Forja, PastaSaidas):
+    """IA2 0.50.3: 'let nome' lido so dentro de um texto entre aspas ("{nome}"): a troca por _nome nao e certa; corrigir --aplicar faz 0 edicoes e nao grava."""
+    Arquivo = PastaSaidas / "e0708_interpolacao.fj"
+    Fonte = 'function main() {\n    const nome = "ana";\n    const s = "ola {nome}";\n    print(s);\n}\n'
+    Arquivo.write_text(Fonte, encoding="utf-8", newline="\n")
+    Rodada = Rodar(Forja, ["corrigir", str(Arquivo), "--aplicar"])
+    Dados = LinhaJson(Rodada.stdout)
+    Problemas = ConferirExecucao(Rodada, 0)
+    if Dados is None or Dados.get("edicoes") != 0 or Dados.get("aplicado") is not False:
+        Problemas.append(f"corrigir --aplicar devia fazer 0 edicoes: {Rodada.stdout.strip()[:200]!r}")
+    if Arquivo.read_text(encoding="utf-8") != Fonte:
+        Problemas.append("corrigir --aplicar mudou o arquivo com a interpolacao")
+    Amplo = Rodar(Forja, ["corrigir", str(Arquivo), "--aplicar", "--tambem-provavel"])
+    Problemas += ConferirExecucao(Amplo, 0)
+    DadosAmplo = LinhaJson(Amplo.stdout)
+    if DadosAmplo is None or DadosAmplo.get("edicoes") != 0:
+        Problemas.append(f"corrigir --aplicar --tambem-provavel devia fazer 0 edicoes: {Amplo.stdout.strip()[:200]!r}")
+    if Arquivo.read_text(encoding="utf-8") != Fonte:
+        Problemas.append("corrigir --aplicar --tambem-provavel mudou o arquivo com a interpolacao")
     return Problemas

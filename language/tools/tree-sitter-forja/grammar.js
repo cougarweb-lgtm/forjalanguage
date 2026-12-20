@@ -1,56 +1,42 @@
 /**
  * grammar.js - gramatica tree-sitter da linguagem Forja (.fj), escrita a mao (nao ha treino).
  * Objetivo: (1) CodeGraph caseiro (cg_search/cg_definition/cg_callers em .fj); (2) cores em editor/GitHub.
- * Versao: 0.9.0   Cobre a sintaxe do compilador ate a Linguagem v1.9 (frontend/parser_*.c e lexer*.c e a verdade) mais o L17 da v1.11 (abaixo).
- * Changelog: 0.9.0 - M6d P92h: 'ends' sem parametro como 4a clausula de posse do foreign_proc (ownership_clause ganha 'ends'; mesma posicao das outras, sem reservar).
- *             0.8.0 - M6c P86: clausula de posse no foreign_proc (ownership_clause: 'creates [p]', 'destroys p', 'takes p'; palavras so valem ali, sem reservar).
- *             0.7.0 - v1.11: chamada postfix (_chamada): 'f(x)(y)', 'obj.campo(a, b = 1)', 'tabela[i].metodo(x)'; 'nome(args)' segue em call_expression.
- *             0.6.0 - v1.10/v1.11: foreign com alias 'proc c_x = "x"(...)' (campo c_name); inteiro hex/bin (0xFF, 0b1010, com '_');
- *                    virgula final em literal de struct e de array; tipo composto (^T ?T [N]T []T) como argumento (size_of/align_of).
- *             0.5.0 - v1.11 L17: static_assert de topo (static_assert_declaration; 'static_assert' NAO e palavra reservada: dentro de proc
- *                    continua call_expression) e lista de capacidade fixa '[dynamic, N]T' (campo capacity de dynamic_array_type).
- *                    'quat' (nome de tipo e literal 'quat{...}') e '_ = f()' (descarte) ja caem em type_identifier/struct_literal e
- *                    assignment_statement sem mudar a gramatica: so o highlights.scm ganhou 'quat' e o '_' de descarte.
- *             0.4.0 - v1.9: tipos map[K]V, bit_set[E], soa[N]S, soa[dynamic]S, matrix[R, C]T e indice duplo m[i, j] (campo index2).
- *             0.3.0 - v1.8b: opaque_declaration ('opaque Nome' dentro de foreign), valor explicito de membro de enum
- *                    ('nome = 5', campo value); proc_type ja cobria 'proc(a: ^i32, b: ^i32) -> i32' como tipo de parametro.
- *             0.2.0 - v1.8: import_declaration ('import "caminho" [as apelido]', so no topo), qualified_name (apelido.nome em
- *                    tipo, chamada, literal de struct e alvo de case; alias = no 'alias'); conflitos GLR declarados: primario x
- *                    qualified_name e tipo x qualified_name; 'case a.b:' resolvido por prec em enum_path.
- *             0.1.0 - primeira versao: decls (unit const struct enum union proc test foreign, pub/export), comandos
- *                    (let/var multiplo, atribuicao, if/else if, while, for, switch, return, break, continue, defer),
- *                    expressoes com precedencia do parser, tipos (^T ?T [N]T []T [dynamic]T proc(...)), f"..." com {expr:formato}.
+ * Versao: 1.0.0   Cobre a sintaxe v2.0 (C + PHP), padrao do compilador desde a 0.54.0.
+ *   Fonte da verdade: language\gaveta\gramatica_sintaxe_c_php.txt (e doc\cartao.txt).
+ * Changelog: 1.0.0 - SINTAXE v2.0: ';' terminador (o scanner externo _nl saiu; src/scanner.c virou um stub vazio so porque o
+ *                    indexador do CodeGraph ainda o passa ao gcc); 'function' no lugar de 'proc'; 'T x = v;' / 'var x = v;' /
+ *                    'const x = v;'; ponteiro '*T' e '*p' (sem '^' posfixo); 'foreach (a as x)', 'foreach (a as k => &v)';
+ *                    'for (int i = 0; i < n; i++)'; 'switch (x) {...}' e 'switch (var r = f())'; 'if/while (cond)'; argumento nomeado
+ *                    'nome: valor' e literal 'Tipo{campo: valor}'; '&& || !' e '^' (xor); '++' '--' '^='; 'break N;'; comentario de bloco;
+ *                    inteiro '0o' e '1_000'; real '1e9'; caractere 'a'; campos/enum/union com ',' e ';'; tipo de funcao
+ *                    'function(*int a): bool'; 'unit f32 Nome;'; foreign com 'function ...;'. Nos renomeados: proc_declaration ->
+ *                    function_declaration, foreign_proc -> foreign_function, proc_type -> function_type, let_statement/for_binding ->
+ *                    variable_declaration/let_statement/foreach_statement; dereference_expression -> unario '*' (unary_expression).
+ *                    A familia '_expr_cab' (sem literal no cabecalho) caiu: os parenteses da v2 delimitam o cabecalho.
+ *            0.9.0 e antes: sintaxe v1 (quebra de linha como terminador, 'proc', 'let', 'x: T', '^T'); ver volta em
+ *                    language\gaveta\volta_f7\tree_sitter_antes.zip.
  * Verificacao: python verificar.py   (gera o parser, compila a DLL e confere ZERO erros nos .fj validos do projeto)
- * Reversao: apagar esta pasta e as linhas "forja" do indexador.py do CodeGraph (EXT_TREESITTER, _LANGS_SUPORTADAS, TS_TIPOS_*).
+ * Reversao: restaurar language\gaveta\volta_f7\tree_sitter_antes.zip sobre esta pasta (e os 2 nomes de no no indexador.py do CodeGraph).
  *
- * DECISAO - quebra de linha como terminador (a Forja nao tem ';'):
- *   - src/scanner.c e um scanner externo que emite o token _nl SOMENTE quando a gramatica o admite naquele ponto
- *     (valid_symbols[NL]); nos demais pontos a quebra de linha e espaco comum (extras). O _nl engole de uma vez
- *     espacos, comentarios '//' e linhas em branco seguintes (o lexer da Forja tambem os colapsa num NL so) e,
- *     no fim do arquivo sem '\n', vale como um NL de largura zero (o parser do compilador aceita EOF no lugar do NL).
- *   - Cada comando/declaracao termina em _nl; o bloco '{' exige _nl logo depois (EsperarAbreBloco).
- *   - Vantagem: sem ambiguidade nem regra de "newline opcional" espalhada; uma 2a opcao (NL como token comum
- *     da gramatica) foi descartada porque exigiria opcional(_nl) em todo lugar onde o compilador pula quebras.
+ * COMO ESTENDER: acrescentar a palavra em _item (decl nova), em _statement (comando novo) ou em _type (tipo novo);
+ *   expressao nova entra em _expr. Depois: tree-sitter generate, python verificar.py, e (se o no define simbolo) uma linha em
+ *   TS_TIPOS_DEFINICAO["forja"] do indexador.py. Nomes de campo usados pelo indexador: name (definicoes) e function (chamadas).
  *
- * DECISAO - '{' do cabecalho (if/while/for/switch): no cabecalho '{' abre o bloco e nunca um literal de struct/array
- *   (p->sem_literal_struct do compilador). Resolvido SEM conflito GLR com duas familias de expressao geradas por
- *   familia(): '_expr' (completa) e '_expr_cab' (sem literal); parenteses, colchetes e argumentos voltam para a completa.
- *   Os nos sao renomeados por alias, entao a arvore tem so binary_expression, call_expression etc.
- *
- * COMO ESTENDER (v1.8 import/escopo/Arena, v1.9 map/bit_set/soa/matrix): acrescentar a palavra em _item (decl nova),
- *   em _statement (comando novo) ou em _type (tipo novo); expressao nova entra em familia() para valer nas duas familias.
- *   Depois: tree-sitter generate, python verificar.py, e (se o no define simbolo) uma linha em TS_TIPOS_DEFINICAO["forja"]
- *   do indexador.py. Nomes de campo usados pelo indexador: name (definicoes) e function (chamadas): mantenha.
+ * DECISAO - declaracao x expressao no inicio do comando: 'T x = v;' comeca por um tipo, '*p = 1;' e 'a.b = 1;' por uma expressao.
+ *   Os dois prefixos se parecem ('*int p', 'geo.Ponto p', 'Item x'); o GLR (lista 'conflicts') segue as duas leituras e
+ *   descarta a que nao fecha, como a regra do inicio de comando da gramatica oficial.
+ * DECISAO - 'foreach (a as x)': o primeiro 'as' fora de parenteses e o separador, entao o iteravel e um operando unario
+ *   (sem 'as' e sem operador binario no topo; conta/conversao so entre parenteses).
  */
 
 const PREC = { OR_ELSE: 1, OR: 2, AND: 3, CMP: 4, ADD: 5, MUL: 6, CAST: 7, UNARY: 8, POSTFIX: 9 };
 
 const BINARIOS = [
   [PREC.OR_ELSE, 'or_else'],
-  [PREC.OR, 'or'],
-  [PREC.AND, 'and'],
+  [PREC.OR, '||'],
+  [PREC.AND, '&&'],
   [PREC.CMP, ['==', '!=', '<', '<=', '>', '>=']],
-  [PREC.ADD, ['+', '-', '|', '~']],
+  [PREC.ADD, ['+', '-', '|', '^']],
   [PREC.MUL, ['*', '/', '%', '&', '<<', '>>']],
 ];
 
@@ -62,98 +48,34 @@ function commaSep1(rule) {
   return seq(rule, repeat(seq(',', rule)));
 }
 
-/**
- * Familia de expressoes. sfx = '' (completa) ou '_cab' (cabecalho: sem literal de struct/array).
- * Operandos recursivos apontam para a propria familia; o que fica entre delimitadores usa a completa ($._expr).
- */
-function familia(sfx, cheia) {
-  const e = ($) => $['_expr' + sfx];
-  const regras = {};
-
-  regras['_expr' + sfx] = ($) => choice(
-    alias($['_bin' + sfx], $.binary_expression),
-    alias($['_cast' + sfx], $.cast_expression),
-    alias($['_unary' + sfx], $.unary_expression),
-    alias($['_campo' + sfx], $.field_expression),
-    alias($['_deref' + sfx], $.dereference_expression),
-    alias($['_indice' + sfx], $.index_expression),
-    alias($['_fatia' + sfx], $.slice_expression),
-    alias($['_chamada' + sfx], $.call_expression),
-    $['_primario' + sfx],
-  );
-
-  regras['_bin' + sfx] = ($) => choice(...BINARIOS.map(([p, op]) =>
-    prec.left(p, seq(field('left', e($)), field('operator', Array.isArray(op) ? choice(...op) : op), field('right', e($)))))
-  );
-
-  regras['_cast' + sfx] = ($) => prec.left(PREC.CAST, seq(field('value', e($)), 'as', field('type', $._type)));
-
-  regras['_unary' + sfx] = ($) => prec(PREC.UNARY, seq(field('operator', choice('-', 'not', '&', '~', 'try')), field('operand', e($))));
-
-  regras['_campo' + sfx] = ($) => prec(PREC.POSTFIX, seq(field('object', e($)), '.', field('field', $.identifier)));
-
-  regras['_deref' + sfx] = ($) => prec(PREC.POSTFIX, seq(field('pointer', e($)), '^'));
-
-  regras['_indice' + sfx] = ($) => prec(PREC.POSTFIX, seq(
-    field('object', e($)), '[', field('index', $._expr), optional(seq(',', field('index2', $._expr))), ']'));
-
-  regras['_fatia' + sfx] = ($) => prec(PREC.POSTFIX, seq(
-    field('object', e($)), '[',
-    choice('..', seq(field('start', $._expr), choice('..<', '..='), field('end', $._expr))),
-    ']'));
-
-  // v1.11: chamada sobre expressao que nao e nome puro (obj.campo(a, b=1), tabela[i].m(x), f(x)(y), (f)(x)).
-  // 'nome(args)' e 'apelido.nome(args)' continuam em call_expression (_primario), para o indexador ver o nome.
-  regras['_chamada' + sfx] = ($) => prec(PREC.POSTFIX, seq(
-    field('function', choice(
-      alias($['_campo' + sfx], $.field_expression),
-      alias($['_indice' + sfx], $.index_expression),
-      alias($['_chamada' + sfx], $.call_expression),
-      $.call_expression,
-      $.parenthesized_expression,
-    )),
-    field('arguments', $.argument_list),
-  ));
-
-  regras['_primario' + sfx] = ($) => choice(
-    $.integer, $.real, $.string, $.fstring, $.boolean, $.none,
-    $.call_expression,
-    $.identifier,
-    $.parenthesized_expression,
-    ...(cheia ? [$.struct_literal, $.array_literal] : []),
-  );
-
-  return regras;
-}
-
 module.exports = grammar({
   name: 'forja',
 
   word: ($) => $.identifier,
 
-  externals: ($) => [$._nl, $._erro_sentinela],
-
   extras: ($) => [/[ \t\r\f\n]/, $.comment],
 
-  // 'apelido.nome' (qualified_name) x 'objeto.campo' (field_expression) so se distinguem olhando o que vem depois
-  // ('(' ou '{' = qualificado); o GLR resolve, sem decidir pelo compilador (que usa a tabela de apelidos).
   conflicts: ($) => [
-    [$._primario, $.qualified_name],
-    [$._primario_cab, $.qualified_name],
+    [$.foreach_statement, $._expr],
     [$._type, $.qualified_name],
+    [$._name, $.qualified_name],
+    [$._name, $._type],
+    [$._name, $.soa_type],
+    [$._name, $.map_type],
+    [$._name, $.bit_set_type],
+    [$._name, $.matrix_type],
   ],
 
   rules: {
     source_file: ($) => seq(repeat($.import_declaration), repeat($._item)),
 
-    // import so vale no topo do arquivo (o compilador rejeita depois de qualquer declaracao)
     import_declaration: ($) => seq(
       'import', field('path', $.string),
       optional(seq('as', field('alias', alias($.identifier, $.alias)))),
-      $._nl,
+      ';',
     ),
 
-    // apelido.nome (modulo importado): onde cabe nome de tipo, de chamada e alvo de case
+    // apelido.nome (modulo importado): onde cabe nome de tipo e de literal de struct
     qualified_name: ($) => seq(field('module', alias($.identifier, $.alias)), '.', field('name', $.identifier)),
 
     // ---------------------------------------------------------------- declaracoes
@@ -165,42 +87,42 @@ module.exports = grammar({
         $.struct_declaration,
         $.enum_declaration,
         $.union_declaration,
-        $.proc_declaration,
+        $.function_declaration,
         $.test_declaration,
         $.foreign_block,
         $.static_assert_declaration,
       ),
     ),
 
-    // v1.11 L9: static_assert(cond, msg = "...") no topo. Palavra por regex (nao string) para nao reservar o nome:
-    // so e valida neste ponto da gramatica, e o identifier segue valendo para a chamada dentro de proc.
+    // static_assert(cond, msg: "...") no topo. Palavra por regex (nao string) para nao reservar o nome.
     static_assert_declaration: ($) => seq(
-      field('function', alias(/static_assert/, $.identifier)), field('arguments', $.argument_list), $._nl,
+      field('function', alias(/static_assert/, $.identifier)), field('arguments', $.argument_list), ';',
     ),
 
+    // 'unit f32 Metros;' ou 'unit Vel = Metros / Segundos;'
     unit_declaration: ($) => seq(
-      'unit', field('name', $.identifier),
+      'unit',
       choice(
-        seq(':', field('base', $._type)),
-        seq('=', field('left', $.identifier), field('operator', choice('*', '/')), field('right', $.identifier)),
+        seq(field('base', $._type), field('name', $.identifier)),
+        seq(field('name', $.identifier), '=', field('left', $.identifier), field('operator', choice('*', '/')), field('right', $.identifier)),
       ),
-      $._nl,
+      ';',
     ),
 
     const_declaration: ($) => seq(
-      'const', field('name', $.identifier), ':', field('type', $._type), '=', field('value', $._expr), $._nl,
+      'const', field('type', $._type), field('name', $.identifier), '=', field('value', $._expr), ';',
     ),
 
     struct_declaration: ($) => seq(
       'struct', field('name', alias($.identifier, $.type_identifier)),
-      '{', $._nl, repeat($.field_declaration), '}', $._nl,
+      '{', repeat($.field_declaration), '}',
     ),
 
     field_declaration: ($) => seq(
-      field('name', $.identifier), ':', field('type', $._type),
+      field('type', $._type), field('name', $._name),
       optional($.field_range),
       optional(seq('=', field('default', $._expr))),
-      $._nl,
+      ';',
     ),
 
     field_range: ($) => seq('in', $._limit, choice('..=', '..<'), $._limit),
@@ -209,68 +131,68 @@ module.exports = grammar({
 
     enum_declaration: ($) => seq(
       'enum', field('name', alias($.identifier, $.type_identifier)),
-      '{', optional($._nl), repeat($.enum_member), '}', $._nl,
+      '{', commaSep($.enum_member), optional(','), '}',
     ),
 
-    // v1.8b: valor explicito 'nome = 5' (inteiro com '-' opcional, como o AnalisarLimite do compilador)
-    enum_member: ($) => seq(
-      field('name', $.identifier), optional(seq('=', field('value', $._limit))), optional(','), optional($._nl),
-    ),
+    enum_member: ($) => seq(field('name', $.identifier), optional(seq('=', field('value', $._limit)))),
 
     union_declaration: ($) => seq(
       'union', field('name', alias($.identifier, $.type_identifier)),
-      '{', optional($._nl), repeat($.union_variant), '}', $._nl,
+      '{', commaSep($.union_variant), optional(','), '}',
     ),
 
-    union_variant: ($) => seq(field('type', $._type), optional(','), optional($._nl)),
+    union_variant: ($) => field('type', $._type),
 
-    proc_declaration: ($) => seq(
-      'proc', field('name', $.identifier), $.parameter_list,
-      optional(seq('->', field('return_type', $._return_type))),
-      field('body', $.block), $._nl,
+    function_declaration: ($) => seq(
+      'function', field('name', $.identifier), $.parameter_list,
+      optional(seq(':', field('return_type', $._return_type))),
+      field('body', $.block),
     ),
 
-    parameter_list: ($) => seq('(', commaSep($.parameter), ')'),
+    parameter_list: ($) => seq('(', commaSep($.parameter), optional(','), ')'),
 
     parameter: ($) => seq(
-      field('name', $.identifier), ':', field('type', $._type),
+      field('type', $._type), field('name', $._name),
       optional(seq('=', field('default', $._expr))),
     ),
 
+    // palavras de tipo (soa, bit_set, map, matrix) tambem servem de nome de variavel/campo/parametro (ex.: 'soa' em sem_soa.fj)
+    _name: ($) => choice($.identifier, alias(choice('soa', 'bit_set', 'map', 'matrix'), $.identifier)),
+
+    // tipo de erro depois de '!': 'Erro' ou 'modulo.Erro'
+    _error_type: ($) => choice(alias($.identifier, $.type_identifier), $.qualified_name),
+
     _return_type: ($) => choice(
-      seq($._type, optional(seq('!', field('error', alias($.identifier, $.type_identifier))))),
-      seq('!', field('error', alias($.identifier, $.type_identifier))),
+      seq($._type, optional(seq('!', field('error', $._error_type)))),
+      seq('!', field('error', $._error_type)),
       $.tuple_return,
     ),
 
     tuple_return: ($) => seq(
       '(', commaSep1($.tuple_element), ')',
-      optional(seq('!', field('error', alias($.identifier, $.type_identifier)))),
+      optional(seq('!', field('error', $._error_type))),
     ),
 
-    tuple_element: ($) => seq(field('name', $.identifier), ':', field('type', $._type)),
+    tuple_element: ($) => seq(field('type', $._type), field('name', $._name)),
 
-    test_declaration: ($) => seq('test', field('name', $.string), field('body', $.block), $._nl),
+    test_declaration: ($) => seq('test', field('name', $.string), field('body', $.block)),
 
     foreign_block: ($) => seq(
-      'foreign', '{', $._nl, repeat1(choice($.link_declaration, $.opaque_declaration, $.foreign_proc)), '}', $._nl,
+      'foreign', '{', repeat1(choice($.link_declaration, $.opaque_declaration, $.foreign_function)), '}',
     ),
 
-    // v1.8b: 'opaque Nome' (tipo cujo layout fica na biblioteca C; sem campos)
-    opaque_declaration: ($) => seq('opaque', field('name', alias($.identifier, $.type_identifier)), $._nl),
+    opaque_declaration: ($) => seq('opaque', field('name', alias($.identifier, $.type_identifier)), ';'),
 
-    link_declaration: ($) => seq('link', field('library', $.string), $._nl),
+    link_declaration: ($) => seq('link', field('library', $.string), ';'),
 
-    foreign_proc: ($) => seq(
-      'proc', field('name', $.identifier), optional(seq('=', field('c_name', $.string))), $.parameter_list,
-      optional(seq('->', field('return_type', $._return_type))),
+    foreign_function: ($) => seq(
+      'function', field('name', $.identifier), optional(seq('=', field('c_name', $.string))), $.parameter_list,
+      optional(seq(':', field('return_type', $._return_type))),
       optional($.ownership_clause),
-      $._nl,
+      ';',
     ),
 
-    // v0.8.0 (D-M6c-3): clausula de posse SUFIXO do proc foreign, no maximo uma. 'creates', 'destroys' e 'takes'
-    // NAO sao palavras reservadas: o word (identifier) so as devolve como palavra onde esta regra as admite.
-    // v0.9.0 (D-M6d-7, P92h): 'ends' sem parametro (o proc encerra a lib inteira); mesma regra contextual.
+    // clausula de posse sufixo do foreign (no maximo uma); as palavras so valem ali (nao reservadas: o word devolve identifier)
     ownership_clause: ($) => choice(
       seq('creates', optional(field('param', $.identifier))),
       seq('destroys', field('param', $.identifier)),
@@ -291,14 +213,13 @@ module.exports = grammar({
       $.bit_set_type,
       $.soa_type,
       $.matrix_type,
-      $.proc_type,
+      $.function_type,
     ),
 
-    pointer_type: ($) => seq('^', field('element', $._type)),
+    pointer_type: ($) => seq('*', field('element', $._type)),
     optional_type: ($) => seq('?', field('element', $._type)),
     array_type: ($) => seq('[', field('size', choice($.integer, $.identifier)), ']', field('element', $._type)),
     slice_type: ($) => seq('[', ']', field('element', $._type)),
-    // v1.11 L15a: '[dynamic, N]T' (lista de capacidade fixa; N literal inteiro ou nome de const)
     dynamic_array_type: ($) => seq(
       '[', 'dynamic', optional(seq(',', field('capacity', choice($.integer, $.identifier)))), ']', field('element', $._type)),
     map_type: ($) => seq('map', '[', field('key', $._type), ']', field('value', $._type)),
@@ -306,21 +227,24 @@ module.exports = grammar({
     soa_type: ($) => seq('soa', '[', field('size', choice($.integer, $.identifier, 'dynamic')), ']', field('element', $._type)),
     matrix_type: ($) => seq('matrix', '[', field('rows', choice($.integer, $.identifier)), ',', field('columns', choice($.integer, $.identifier)), ']', field('element', $._type)),
 
-    proc_type: ($) => seq(
-      'proc', '(', commaSep(choice(seq($.identifier, ':', $._type), $._type)), ')',
-      optional(seq('->', field('return_type', $._type))),
-    ),
+    function_type: ($) => prec.right(seq(
+      'function', '(', commaSep(seq(field('type', $._type), field('name', $.identifier))), ')',
+      optional(seq(':', field('return_type', $._type))),
+    )),
 
     // ---------------------------------------------------------------- comandos
-    block: ($) => seq('{', $._nl, repeat($._statement), '}'),
+    block: ($) => seq('{', repeat($._statement), '}'),
 
     _statement: ($) => choice(
+      $.variable_declaration,
       $.let_statement,
       $.assignment_statement,
+      $.increment_statement,
       $.expression_statement,
       $.if_statement,
       $.while_statement,
       $.for_statement,
+      $.foreach_statement,
       $.switch_statement,
       $.return_statement,
       $.break_statement,
@@ -328,100 +252,165 @@ module.exports = grammar({
       $.defer_statement,
     ),
 
+    // 'T x = v;' e 'const T x = v;'
+    variable_declaration: ($) => seq(
+      optional('const'), field('type', $._type), field('name', $._name), '=', field('value', $._expr), ';',
+    ),
+
+    // 'var x = v;', 'const x = v;', 'var a, b = f();' (o nome '_' descarta)
     let_statement: ($) => seq(
-      choice('let', 'var'),
-      field('name', $.identifier), repeat(seq(',', field('name', $.identifier))),
-      optional(seq(':', field('type', $._type))),
-      '=', field('value', $._expr), $._nl,
+      choice('var', 'const'),
+      field('name', $._name), repeat(seq(',', field('name', $._name))),
+      '=', field('value', $._expr), ';',
     ),
 
     assignment_statement: ($) => seq(
-      field('target', $._expr), field('operator', choice('=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '~=', '<<=', '>>=')), field('value', $._expr), $._nl,
+      field('target', $._expr),
+      field('operator', choice('=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=')),
+      field('value', $._expr), ';',
     ),
 
-    expression_statement: ($) => seq($._expr, $._nl),
+    increment_statement: ($) => seq(field('target', $._expr), field('operator', choice('++', '--')), ';'),
 
-    if_statement: ($) => seq($._if_corpo, $._nl),
+    expression_statement: ($) => seq($._expr, ';'),
 
-    // 'else if' reaproveita o corpo sem o _nl (so o if de fora consome a quebra de linha, como no compilador)
-    _if_corpo: ($) => seq(
-      'if', field('condition', $._expr_cab), field('consequence', $.block),
+    if_statement: ($) => seq(
+      'if', '(', field('condition', $._expr), ')', field('consequence', $.block),
       optional(field('alternative', $.else_clause)),
     ),
 
-    else_clause: ($) => seq('else', choice($.block, alias($._if_corpo, $.if_statement))),
+    else_clause: ($) => seq('else', choice($.block, $.if_statement)),
 
-    while_statement: ($) => seq('while', field('condition', $._expr_cab), field('body', $.block), $._nl),
+    while_statement: ($) => seq('while', '(', field('condition', $._expr), ')', field('body', $.block)),
 
+    // for (int i = 0; i < n; i++) / for (var i = 1; i <= n; i++)
     for_statement: ($) => seq(
-      'for', $.for_binding, 'in', field('iterable', $._expr_cab),
-      optional(seq(choice('..<', '..='), field('end', $._expr_cab))),
-      field('body', $.block), $._nl,
+      'for', '(',
+      choice(field('type', $._type), 'var'), field('name', $.identifier), '=', field('start', $._expr), ';',
+      field('condition', $._expr), ';',
+      field('step', choice($.increment_clause)),
+      ')', field('body', $.block),
     ),
 
-    for_binding: ($) => seq(
-      optional('&'), field('name', $.identifier),
-      optional(seq(',', optional('&'), field('name', $.identifier))),
+    increment_clause: ($) => seq(field('target', $.identifier), choice('++', '--')),
+
+    // foreach (a as x) / foreach (a as &x) / foreach (a as i => x) / foreach (a as k => &v)
+    foreach_statement: ($) => seq(
+      'foreach', '(', field('iterable', $._operand), 'as', $.foreach_binding, ')', field('body', $.block),
     ),
 
+    foreach_binding: ($) => choice(
+      seq(optional('&'), field('name', $._name)),
+      seq(field('name', $._name), '=>', optional('&'), field('name', $._name)),
+    ),
+
+    // switch (x) {...} / switch (var r = f()) {...}
     switch_statement: ($) => seq(
-      'switch', optional(seq(field('binding', $.identifier), 'in')), field('value', $._expr_cab),
-      '{', $._nl, repeat($.case_clause), '}', $._nl,
+      'switch', '(',
+      choice(field('value', $._expr), seq('var', field('binding', $.identifier), '=', field('value', $._expr))),
+      ')', '{', repeat($.case_clause), '}',
     ),
 
     case_clause: ($) => seq(
       choice(seq('case', field('target', $._case_target), repeat(seq(',', field('target', $._case_target)))), 'default'), ':',
-      optional($._nl), repeat($._statement),
+      repeat($._statement),
     ),
 
     _case_target: ($) => choice($.none, $.enum_path, $._type),
 
-    // 'case a.b:' e igual na forma para enum_path e tipo qualificado de uniao: prec escolhe enum_path (so o compilador
-    // sabe se 'a' e apelido); 'case a.b.c:' nao tem ambiguidade (o 1o par e o apelido).
+    // 'case a.b:' e igual na forma para enum_path e tipo qualificado de uniao: prec escolhe enum_path
     enum_path: ($) => prec(1, seq(field('enum', choice($.identifier, $.qualified_name)), '.', field('member', $.identifier))),
 
-    return_statement: ($) => seq('return', optional(commaSep1($._expr)), $._nl),
+    return_statement: ($) => seq('return', optional(commaSep1($._expr)), ';'),
 
-    break_statement: ($) => seq('break', $._nl),
+    break_statement: ($) => seq('break', optional($.integer), ';'),
 
-    continue_statement: ($) => seq('continue', $._nl),
+    continue_statement: ($) => seq('continue', ';'),
 
-    defer_statement: ($) => seq('defer', choice($.expression_statement, $.assignment_statement)),
+    defer_statement: ($) => seq('defer', choice($.expression_statement, $.assignment_statement, $.increment_statement)),
 
     // ---------------------------------------------------------------- expressoes
-    ...familia('', true),
-    ...familia('_cab', false),
+    _expr: ($) => choice(
+      $.binary_expression,
+      $.cast_expression,
+      $._operand,
+    ),
+
+    // operando sem conta nem 'as' no topo (iteravel do foreach)
+    _operand: ($) => choice(
+      $.unary_expression,
+      $.field_expression,
+      $.index_expression,
+      $.slice_expression,
+      $.call_expression,
+      $._primary,
+    ),
+
+    binary_expression: ($) => choice(...BINARIOS.map(([p, op]) =>
+      prec.left(p, seq(field('left', $._expr), field('operator', Array.isArray(op) ? choice(...op) : op), field('right', $._expr))))
+    ),
+
+    cast_expression: ($) => prec.left(PREC.CAST, seq(field('value', $._expr), 'as', field('type', $._type))),
+
+    unary_expression: ($) => prec(PREC.UNARY, seq(field('operator', choice('-', '!', '&', '~', '*', 'try')), field('operand', $._expr))),
+
+    field_expression: ($) => prec(PREC.POSTFIX, seq(field('object', $._expr), '.', field('field', $._name))),
+
+    index_expression: ($) => prec(PREC.POSTFIX, seq(
+      field('object', $._expr), '[', field('index', $._expr), optional(seq(',', field('index2', $._expr))), ']')),
+
+    slice_expression: ($) => prec(PREC.POSTFIX, seq(
+      field('object', $._expr), '[',
+      choice('..', seq(field('start', $._expr), choice('..<', '..='), field('end', $._expr))),
+      ']')),
+
+    call_expression: ($) => prec(PREC.POSTFIX, seq(field('function', $._expr), field('arguments', $.argument_list))),
+
+    _primary: ($) => choice(
+      $.integer, $.real, $.char, $.string, $.fstring, $.boolean, $.none,
+      $._name,
+      $.parenthesized_expression,
+      $.struct_literal,
+      $.array_literal,
+      $.load_expression,
+    ),
 
     parenthesized_expression: ($) => seq('(', $._expr, ')'),
 
-    // new(T, ...) e make(T, ...) levam um TIPO no 1o argumento
-    call_expression: ($) => choice(
-      seq(field('function', choice($.identifier, $.qualified_name)), field('arguments', $.argument_list)),
-      seq(field('function', alias(choice('new', 'make'), $.identifier)), field('arguments', alias($._argumentos_de_tipo, $.argument_list))),
+    load_expression: ($) => seq('#load', '(', $.string, ')'),
+
+    argument_list: ($) => seq('(', commaSep($._argument), optional(','), ')'),
+
+    // tipo composto como argumento (new/make/size_of/transmute): comeca por * ? [ map function...
+    _argument: ($) => choice($.named_argument, $._expr, $._type_argument),
+
+    _type_argument: ($) => choice(
+      $.pointer_type, $.optional_type, $.array_type, $.slice_type, $.dynamic_array_type,
+      $.map_type, $.bit_set_type, $.soa_type, $.matrix_type, $.function_type,
     ),
 
-    argument_list: ($) => seq('(', commaSep($._argument), ')'),
-
-    _argumentos_de_tipo: ($) => seq('(', $._type, repeat(seq(',', $._argument)), ')'),
-
-    // size_of(^T), align_of([3]f32): tipo composto como argumento (comeca por ^ ? [ , que nenhuma expressao usa)
-    _argument: ($) => choice($.named_argument, $._expr, $.pointer_type, $.optional_type, $.array_type, $.slice_type),
-
-    named_argument: ($) => seq(field('name', $.identifier), '=', field('value', $._expr)),
+    named_argument: ($) => seq(field('name', $._name), ':', field('value', choice($._expr, $._type_argument))),
 
     struct_literal: ($) => seq(
       field('type', choice(alias($.identifier, $.type_identifier), $.qualified_name)),
       '{', commaSep($.field_initializer), optional(','), '}',
     ),
 
-    field_initializer: ($) => seq(field('name', $.identifier), '=', field('value', $._expr)),
+    field_initializer: ($) => seq(field('name', $._name), ':', field('value', $._expr)),
 
     array_literal: ($) => seq('{', commaSep($._expr), optional(','), '}'),
 
     // ---------------------------------------------------------------- literais
-    integer: () => token(choice(/0[xX][0-9A-Fa-f_]+/, /0[bB][01_]+/, /[0-9]+/)),
+    integer: () => token(choice(
+      /0[xX][0-9A-Fa-f_]+/, /0[bB][01_]+/, /0[oO][0-7_]+/, /[0-9][0-9_]*/,
+    )),
 
-    real: () => /[0-9]+\.[0-9]+/,
+    real: () => token(choice(
+      /[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?/,
+      /[0-9][0-9_]*[eE][+-]?[0-9]+/,
+    )),
+
+    char: () => token(/'([^'\\\n]|\\x[0-9A-Fa-f][0-9A-Fa-f]|\\[^\n])'/),
 
     string: () => token(/"([^"\\\n]|\\[^\n])*"/),
 
@@ -436,7 +425,7 @@ module.exports = grammar({
     escape_sequence: () => token.immediate(prec(1, choice(/\\[^\n]/, '{{', '}}'))),
 
     interpolation: ($) => seq(
-      token.immediate('{'), $._expr_cab, optional(seq(':', $.format_spec)), '}',
+      token.immediate('{'), $._expr, optional(seq(':', $.format_spec)), '}',
     ),
 
     format_spec: () => token.immediate(/[^}"\n]+/),
@@ -447,6 +436,10 @@ module.exports = grammar({
 
     identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
 
-    comment: () => token(seq('//', /[^\n]*/)),
+    // '//' ate o fim da linha e bloco barra-asterisco (sem aninhar); a marca forja v2 da linha 1 e comentario comum
+    comment: () => token(choice(
+      seq('//', /[^\n]*/),
+      seq('/*', /[^*]*\*+([^/*][^*]*\*+)*/, '/'),
+    )),
   },
 });

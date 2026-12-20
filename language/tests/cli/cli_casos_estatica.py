@@ -15,7 +15,7 @@ import subprocess
 
 from verificar_cli import ConferirExecucao, ConferirJsonCodigo, LinhaJson, Rodar
 
-FONTE_FJ = "foreign {\n%s    proc fx_soma(a: i32, b: i32) -> i32\n}\n\nproc main() {\n    print(fx_soma(1, b = 2))\n}\n"
+FONTE_FJ = "foreign {\n%s    function fx_soma(i32 a, i32 b): i32;\n}\n\nfunction main() {\n    print(fx_soma(1, b: 2));\n}\n"
 SOMA_C = "int fx_soma(int a, int b) { return a + b; }\n"
 # Secoes escritas a mao no objeto (o gcc do PC usa TLS emulado e nao emite .tls nem .drectve de -l sozinho).
 TLS_C = SOMA_C + '__asm__(".section .tls,\\"dw\\"\\n\\t.long 1\\n\\t.text");\n'
@@ -41,7 +41,7 @@ def CriarEstatica(Pasta, Nome, CodigoC, FlagsAr="rcs"):
 
 def ConstruirComLinks(Forja, Pasta, Links):
     """Grava <Pasta>\\caso.fj com um 'link' por nome de Links e roda o build x64; devolve a Rodada. O exe, se saisse, seria <Pasta>\\caso.exe."""
-    (Pasta / "caso.fj").write_text(FONTE_FJ % "".join(f'    link "{L}"\n' for L in Links), encoding="utf-8", newline="\n")
+    (Pasta / "caso.fj").write_text(FONTE_FJ % "".join(f'    link "{L}";\n' for L in Links), encoding="utf-8", newline="\n")
     return Rodar(Forja, ["build", "--backend", "x64", str(Pasta / "caso.fj"), "-o", str(Pasta / "caso.exe")])
 
 
@@ -108,9 +108,9 @@ def CasoX0109ImportsAcimaDoTeto(Forja, PastaSaidas):
     (Pasta / "fx_muitos.c").write_text(CodigoC, encoding="utf-8", newline="\n")
     if subprocess.run(["gcc", "-shared", "-o", str(Pasta / "fx_muitos.dll"), str(Pasta / "fx_muitos.c")], capture_output=True).returncode != 0:
         return ["gcc nao criou a fx_muitos.dll"]
-    Procs = "".join(f"    proc {N}(a: i32) -> i32\n" for N in Nomes)
-    Soma = "".join(f"    s = s + {N}(1)\n" for N in Nomes)
-    Fonte = f'foreign {{\n    link "fx_muitos"\n{Procs}}}\n\nproc main() {{\n    var s: i32 = 0\n{Soma}    print(s)\n}}\n'
+    Procs = "".join(f"    function {N}(i32 a): i32;\n" for N in Nomes)
+    Soma = "".join(f"    s = s + {N}(1);\n" for N in Nomes)
+    Fonte = f'foreign {{\n    link "fx_muitos";\n{Procs}}}\n\nfunction main() {{\n    i32 s = 0;\n{Soma}    print(s);\n}}\n'
     (Pasta / "caso.fj").write_text(Fonte, encoding="utf-8", newline="\n")
     Rodada = Rodar(Forja, ["build", "--backend", "x64", str(Pasta / "caso.fj"), "-o", str(Pasta / "caso.exe")])
     return ConferirDiagnosticoEstatica(Rodada, Pasta, "X0109", ["320", "nomes importados"])

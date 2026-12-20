@@ -7,7 +7,7 @@
  *   0.1.1 - IA1-L5a: DIGIT_TABLE renomeada neste objeto (o ligador recusa o mesmo simbolo em dois objetos: X0903 num programa que usa o Ryu e o curto).
  *   0.1.0 - IA1-L5a: primeira versao. Objeto proprio, e nao parte do rt_win.o nem do rt_win_ryu.o, porque o ligador leva as secoes de dado (.rdata) do objeto INTEIRAS e um literal ou funcao nova
  *           muda o gcc/a ordem delas (medido: +384 bytes de .text no rt_win.o e .rdata reordenado no rt_win_ryu.o): os exes dos programas que nao usam o recurso ficam byte a byte iguais
- *           (D-IA1-13). O construir.bat o compila UMA vez (flags de release do runtime, sem -DFORJA_DEV); o nativo.c o junta so quando o programa referencia simbolo dele
+ *           (D-IA1-13). O construir_rt.py o compila UMA vez (flags de release do runtime, sem -DFORJA_DEV); o nativo.c o junta so quando o programa referencia simbolo dele
  *           (forja_fmt_f32_curto, forja_fmt_f64_curto, forja_fmt_imprimir_erro). Sem estado mutavel.
  *
  * Referencias indefinidas que o ligador resolve no runtime: forja_panic (malloc do envelope), forja_fmt_alinhado, forja_fmt_bytes, forja_fmt_buffer, rt_saida_stderr, memcpy/memset.

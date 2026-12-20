@@ -50,7 +50,7 @@ Changelog: 2.5.0 - M7a F0: suite "otim" (nativo\otim\verificar_otim.py: passe li
            1.1.0 - M3 P20: suite "abi" (nativo\abi\verificar_abi.py, 3 sementes x dev/release; a pasta nativo\m3\abi entra na suite "nativo" sozinha).
            1.0.0 - P19-B: lista literal das suites da bateria M2 (com c_igual, censo, desempenho e nativo),
            copia unica do forja, TEMP e TMP por suite em pasta nova a cada rodada, contagem pela regex de cada suite.
-Verificacao: python -I rodar_bateria.py --so teste_common
+Verificacao: python -I rodar_bateria.py --so sintaxe
 """
 
 import argparse
@@ -80,15 +80,15 @@ LIMITE_RAPIDA = 45  # s: suite medida acima disto nao entra no modo rapida
 PARTES_CLI = 4  # fatias do verificar_cli (--parte K/N)
 GRUPOS_NATIVO = ("corpus", "escopo")  # os --grupo do verificar_nativo que a bateria roda (o grupo "lowering" fica so para uso manual: a suite lowering_x64 o substitui)
 MODOS =("rapida", "media", "completa")
-NUCLEO = ["teste_common", "teste_nativo", "regras", "sintaxe", "semantica"]
+NUCLEO = ["regras", "sintaxe", "semantica"]
 
 # area -> (suites que o modo rapida soma, suites que a media soma a mais)
 AREAS = {
     "semantic": (["b15", "l3c2", "l3c3"], ["rodar_suite", "exemplos", "receitas", "fmt"]),
-    "ir": (["rodar_suite", "bir", "poda"], ["lowering"]),
+    "ir": (["rodar_suite", "poda"], ["lowering"]),
     "backend": (["rodar_suite", "exemplos", "rt"], ["std_testes", "receitas"]),
-    "nativo_x64": (["bir", "enc", "unwind", "console", "rt_nativo", "abi"], ["poda", "plantado", "linux", "otim", "wasm"]),
-    "nativo_obj": (["obj", "pe", "ligar", "estatica", "plantado"], ["abi", "console", "linux"]),
+    "nativo_x64": (["unwind", "console", "rt_nativo", "abi"], ["poda", "plantado", "linux", "otim", "wasm"]),
+    "nativo_obj": (["ligar", "plantado"], ["abi", "console", "linux"]),
     "runtime": (["rt", "rt_nativo", "proc", "arquivo"], ["std_testes", "receitas", "linux", "reload", "perfil", "wasm", "dll_threads"]),
     "std": (["std_testes", "receitas"], ["exemplos", "arquivo", "proc", "reload"]),
     "driver": (["projeto", "proc", "arquivo"], ["cli", "editar", "editar_i5", "exemplos", "perfil"]),
@@ -99,16 +99,12 @@ AREAS["frontend"] = AREAS["semantic"]
 
 # prefixo do caminho (relativo a language\) -> area; o mais especifico vem primeiro
 PREFIXOS = [
-    ("compiler/frontend/", "frontend"), ("compiler/semantic/", "semantic"), ("compiler/common/", "semantic"),
-    ("compiler/ir/", "ir"), ("compiler/optimizer/", "ir"), ("compiler/layout/", "ir"), ("compiler/backend/", "backend"),
-    ("compiler/nativo/obj/", "nativo_obj"), ("compiler/nativo/fmt/", "nativo_obj"), ("tools/forja_ligar/", "nativo_obj"),
-    ("compiler/nativo/", "nativo_x64"), ("compiler/runtime/", "runtime"), ("runtime/", "runtime"),
-    ("compiler/driver/", "driver"), ("compiler/cache/", "driver"), ("compiler/construir", "driver"),
+    ("tools/forja_ligar/", "nativo_obj"), ("runtime/", "runtime"),
     ("std/", "std"), ("doc/", "doc"),
 ]
 DE_TESTES = ("tests/", "benchmark/")
 # pasta (relativa a language\) -> extensoes que entram na varredura do carimbo
-VARRIDAS = {"compiler": {".c", ".h", ".bat", ".py"}, "runtime": {".c", ".h"}, "std": {".fj"}, "doc": {".txt", ".tsv"},
+VARRIDAS = {"runtime": {".c", ".h"}, "std": {".fj"}, "doc": {".txt", ".tsv"},
             "tests": {".py", ".fj"}, "benchmark/ia_first": {".py"}}
 
 
@@ -144,8 +140,6 @@ def MontarSuites(Forja):
     # Comandos copiados da bateria M2 (bateria_par_p19a.ps1) e da enxuta (enxuta_fb.ps1); ordem da tabela = ordem desta lista.
     Py = sys.executable
     return [
-        Suite("teste_common", [ArqCompilador("teste_common.exe")], re.compile(r"\d+ verificacoes")),
-        Suite("teste_nativo", [ArqCompilador("teste_nativo.exe")], re.compile(r"\d+ verificacoes")),
         Suite("sintaxe", [Py, "-I", ArqTestes("sintaxe", "verificar_sintaxe.py"), "--forja", Forja], re.compile(r"\d+/\d+ casos de sintaxe")),
         Suite("semantica", [Py, "-I", ArqTestes("semantica", "verificar_semantica.py"), "--forja", Forja], re.compile(r"\d+/\d+ casos de regressao")),
         Suite("rodar_suite", [Py, "-I", ArqTestes("rodar_suite.py"), "--compilador", Forja, "--corpus", ArqTestes("dourado")], re.compile(r"PASSOU \d+/\d+")),
@@ -161,10 +155,6 @@ def MontarSuites(Forja):
     ] + [
         Suite("rt", ["cmd", "/c", ArqTestes("runtime", "rodar_teste_rt.bat")], re.compile(r"\d+ verificacoes")),
         Suite("rt_nativo", [Py, "-I", ArqTestes("nativo", "rt", "verificar_rt_nativo.py")], re.compile(r"OK: \d+/\d+ iguais")),
-        Suite("bir", [Py, "-I", ArqTestes("nativo", "bir", "verificar_bir.py")], re.compile(r"corpus \d+ arquivos[^;\r\n]*; falhas=\d+")),
-        Suite("enc", [Py, "-I", ArqTestes("nativo", "enc", "verificar_enc.py")], re.compile(r"casos=\d+ iguais=\d+ equivalentes=\d+ falhas=\d+ recusados=\d+")),
-        Suite("obj", [Py, "-I", ArqTestes("nativo", "obj", "verificar_obj.py")], re.compile(r"verificar_obj: \d+/\d+")),
-        Suite("pe", [Py, "-I", ArqTestes("nativo", "pe", "verificar_pe.py")], re.compile(r"(?:OK|FALHOU): \d+/\d+ itens do PE")),
         Suite("unwind", [Py, "-I", ArqTestes("nativo", "unwind", "conferir_unwind.py")], re.compile(r"conferir_unwind: pontos=\d+ ok=\d+ falhas=\d+")),
         Suite("console", [Py, "-I", ArqTestes("nativo", "console", "conferir_console.py")], re.compile(r"checagens=\d+ ok=\d+ falhas=\d+")),
         Suite("regras", [Py, "-I", ArqTestes("nativo", "conferir_regras.py")], re.compile(r"arquivos=\d+ funcoes=\d+ violacoes=\d+")),
@@ -192,7 +182,6 @@ def MontarSuites(Forja):
         Suite("l3c3", [Py, "-I", str(PASTA_IA_FIRST / "verificar_l3c3.py"), "--forja", Forja], re.compile(r"casos=\d+ falhas=\d+")),
         Suite("poda", [Py, "-I", ArqTestes("nativo", "m4", "poda", "verificar_poda.py"), "--forja", Forja], re.compile(r"poda: iguais=\d+ diferentes=\d+")),
         Suite("plantado", [Py, "-I", ArqTestes("nativo", "verificar_plantado.py"), "--forja", Forja], re.compile(r"plantadas=\d+ localizadas=\d+")),
-        Suite("estatica", [Py, "-I", ArqTestes("nativo", "verificar_estatica.py")], re.compile(r"conjuntos iguais ao mapa do ld: \d+/\d+")),
         Suite("editar", [Py, "-I", ArqTestes("editar", "verificar_editar.py"), "--forja", Forja], re.compile(r'"id": "\w+", "valor": [^,]+, "meta": "[^"]*", "verde": \w+')),
         Suite("editar_i5", [Py, "-I", ArqTestes("editar", "verificar_editar_i5.py"), "--forja", Forja],
               re.compile(r'"id": "\w+", "valor": [^,]+, "meta": "[^"]*", "verde": \w+')),
@@ -474,29 +463,27 @@ def Selftest():
     Verificar(Citadas <= set(Nomes), "toda suite das tabelas existe (faltam: " + ",".join(sorted(Citadas - set(Nomes))) + ")", Falhas)
     Verificar(len({Item.Nome for Item in Suites}) == len(Suites), "nomes de suite sem repeticao", Falhas)
     Verificar([Item.Nome for Item in Suites if Item.Grupo == "cli"] == [f"cli_{K}" for K in range(1, PARTES_CLI + 1)], "cli fatiado nas partes declaradas", Falhas)
-    Esperado = [Nome for Nome in Nomes if Nome in set(NUCLEO) | {"rodar_suite", "bir", "poda", "lowering"}]
+    Esperado = [Nome for Nome in Nomes if Nome in set(NUCLEO) | {"rodar_suite", "poda", "lowering"}]
     Verificar(Planejar("media", {"ir"}, set(), Suites, {}) == Esperado, "media da area ir = nucleo + rapida + media na ordem da tabela", Falhas)
-    Verificar(Planejar("rapida", {"ir"}, set(), Suites, {"bir": 99}) == [Nome for Nome in Esperado if Nome not in ("bir", "lowering")],
+    Verificar(Planejar("rapida", {"ir"}, set(), Suites, {"poda": 99}) == [Nome for Nome in Esperado if Nome not in ("poda", "lowering")],
               "rapida pula suite medida acima de 45 s e nao soma a media", Falhas)
     Verificar(Planejar("completa", set(), set(), Suites, {}) == Nomes, "completa = todas as suites", Falhas)
     Verificar(ClassificarMudancas(["compiler/xyz/a.c"], Suites)[2], "arquivo fora da tabela = area desconhecida", Falhas)
-    Verificar(SuitesDoArquivoDeTeste("tests/nativo/bir/verificar_bir.py", Suites) == ["bir"], "arquivo de teste -> a suite do proprio script", Falhas)
+    Verificar(SuitesDoArquivoDeTeste("tests/nativo/rt/verificar_rt_nativo.py", Suites) == ["rt_nativo"], "arquivo de teste -> a suite do proprio script", Falhas)
     Verificar(SuitesDoArquivoDeTeste("tests/cli/verificar_cli.py", Suites) == ["cli"], "arquivo do cli -> o grupo cli (todas as partes)", Falhas)
     Verificar([Item.Nome for Item in FiltrarSuites(Suites, "cli", None)] == [f"cli_{K}" for K in range(1, PARTES_CLI + 1)], "--so cli pega todas as partes", Falhas)
     Verificar("linux" in Nomes and all("linux" in Planejar("media", {Area}, set(), Suites, {}) and "linux" not in Planejar("rapida", {Area}, set(), Suites, {})
                                          for Area in ("runtime", "nativo_obj", "nativo_x64")), "suite linux: so na media (runtime, nativo_obj, nativo_x64) e na completa", Falhas)
     ConferirCobertura(Falhas)
     with tempfile.TemporaryDirectory() as Provisoria:
-        Alvo = Path(Provisoria) / "compiler" / "semantic" / "a.c"
+        Alvo = Path(Provisoria) / "runtime" / "nativo" / "a.c"
         Alvo.parent.mkdir(parents=True)
         Alvo.write_text("int a;\n")
         Antes = Varrer(Provisoria)
         Alvo.write_text("int a;\nint b;\n")
         Tocados = Mudancas(Varrer(Provisoria), Antes)
-        Verificar(Tocados == ["compiler/semantic/a.c"] and ClassificarMudancas(Tocados, Suites)[0] == {"semantic"},
-                  "carimbo detecta o .c tocado e a area semantic", Falhas)
-        Real = ExecutarSuite(Suites[0], Path(Provisoria) / "rodada")
-        Verificar(Real.Nome == "teste_common" and Real.Rc == 0 and Real.Duracao < 15, f"suite real: teste_common rc={Real.Rc} em {Real.Duracao:.1f} s", Falhas)
+        Verificar(Tocados == ["runtime/nativo/a.c"] and ClassificarMudancas(Tocados, Suites)[0] == {"runtime"},
+                  "carimbo detecta o .c tocado e a area runtime", Falhas)
     print("selftest:", "OK" if not Falhas else f"{len(Falhas)} falhas")
     return 0 if not Falhas else 1
 

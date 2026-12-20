@@ -1,0 +1,308 @@
+/* forja v2 */ // driver/fmt_v2.fj - o que o formatador faz diferente na sintaxe v2 (marca /* forja v2 */): papeis de '*' '!' '-' '&' e vao com comentario /* */
+// F3 fatia B do plano F3a. O formatador so mexe em espaco; o v1 (sem a marca) nao passa por aqui.
+// Versao: 0.1.1 - `bit_set[Cor] s` mantem o espaco antes do nome.
+// Verificacao: python tests\sintaxe_c\fmt_v2\conferir_fmt_v2.py --forja <forja.exe>
+
+import "common";
+import "frontend";
+
+// O que fica de um lado de um trecho so de espacos do vao v2.
+enum LadoV2 { nada, token, comentario_linha, comentario_bloco, marca, fim }
+
+// Um trecho [s, e) so de espacos e quebras, entre dois itens (token ou comentario) do vao antes do token b.
+struct TrechoV2 {
+    u64 s;
+    u64 e;
+    LadoV2 esq;
+    LadoV2 dir;
+    u64 b;
+    bool colado_no_fim; // o comentario da direita e o ultimo item da linha
+}
+
+// '[' ... ']' de tipo ([3]*int, []*T, map[str]*V): o '[' nao vem depois de um operando. fecha_tipo[i] marca o ']' de tipo.
+function colchete_de_tipo([]FmtToken t, []u8 txt, []bool fecha_tipo, u64 abre): bool {
+    if (abre == 0) {
+        return true;
+    }
+    const u64 antes = abre - 1;
+    if (t[antes].tipo == (frontend.TK_RCOLCHETE as u8)) {
+        return fecha_tipo[antes];
+    }
+    if (!fim_de_operando(t[antes].papel as i32)) {
+        return true;
+    }
+    const []u8 nome = txt[t[antes].ini..<t[antes].fim];
+    return mesmo_texto(nome, "map") || mesmo_texto(nome, "soa") || mesmo_texto(nome, "matrix");
+}
+
+function mesmo_texto([]u8 a, str b): bool {
+    const []u8 bb = as_bytes(b);
+    if (len(a) != len(bb)) {
+        return false;
+    }
+    for (var k = 0; k < len(a); k++) {
+        if (a[k] != bb[k]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function eh_ambiguo_v2(u8 tipo): bool {
+    return (tipo == (frontend.TK_STAR as u8)) || (tipo == (frontend.TK_BANG as u8)) || (tipo == (frontend.TK_MINUS as u8)) || (tipo == (frontend.TK_AMP as u8));
+}
+
+// '!' e binario em `T ! E` e em `): ! E`; os outros ('*' '-' '&') sao binarios depois de operando, salvo '*' depois de ']' de tipo.
+// Na v2 o ';' separa os comandos: a quebra de linha nao muda o papel.
+function papel_ambiguo_v2([]FmtToken t, u64 i, []bool fecha_tipo): i32 {
+    if (i == 0) {
+        return PAPEL_UN;
+    }
+    const u64 antes = i - 1;
+    if ((t[i].tipo == (frontend.TK_BANG as u8)) && (i > 1) && (t[antes].tipo == (frontend.TK_COLON as u8)) && (t[i - 2].tipo == (frontend.TK_RPAREN as u8))) {
+        return PAPEL_BI;
+    }
+    if ((t[i].tipo == (frontend.TK_STAR as u8)) && fecha_tipo[antes]) {
+        return PAPEL_UN;
+    }
+    if (fim_de_operando(t[antes].papel as i32)) {
+        return PAPEL_BI;
+    }
+    return PAPEL_UN;
+}
+
+// O '[' de 'bit_set[T]': o unico tipo que termina em ']'.
+function fecha_bit_set([]FmtToken t, []u8 txt, u64 abre): bool {
+    if (abre == 0) {
+        return false;
+    }
+    const u64 antes = abre - 1;
+    return mesmo_texto(txt[t[antes].ini..<t[antes].fim], "bit_set");
+}
+
+// Depois de fmt_atribuir_papeis, em ordem (o papel de um depende do de antes).
+function fmt_ajustar_papeis_v2([]FmtToken t, []u8 txt) {
+    var fecha_tipo = make([dynamic]bool, alloc: heap);
+    defer delete(fecha_tipo);
+    resize(&fecha_tipo, len(t) + 1);
+    var abertos = make([dynamic]u64, alloc: heap);
+    defer delete(abertos);
+    for (var i = (0 as u64); i < (len(t) as u64); i++) {
+        if (eh_ambiguo_v2(t[i].tipo)) {
+            t[i].papel = papel_ambiguo_v2(t, i, fecha_tipo[..]) as u8;
+        }
+        if (t[i].tipo == (frontend.TK_LCOLCHETE as u8)) {
+            append(&abertos, item: i);
+        } else if (t[i].tipo == (frontend.TK_RCOLCHETE as u8)) {
+            const u64 abre = pop(&abertos) or_else 0;
+            fecha_tipo[i] = colchete_de_tipo(t, txt, fecha_tipo[..], abre);
+            if (fecha_bit_set(t, txt, abre)) {
+                t[i].fim_de_tipo = true; // `bit_set[Cor] s`: o ']' termina o tipo e o nome vem depois
+            }
+        }
+    }
+}
+
+function quebras_no_trecho(*Ctx x, u64 s, u64 e): u32 {
+    u32 n = 0;
+    for (var k = s; k < e; k++) {
+        if (x.txt[k] == 10) { // '\n'
+            n += 1;
+        }
+    }
+    return n;
+}
+
+function nivel_do_lado(*Ctx x, TrechoV2 t): u32 {
+    if (t.dir == LadoV2.token) {
+        return x.tk[t.b].nivel;
+    }
+    if (t.dir == LadoV2.marca) {
+        return 0;
+    }
+    Vao v = Vao{b: t.b, tem_b: t.b < x.n};
+    return nivel_do_comentario(x, &v);
+}
+
+function regra_do_trecho(*Ctx x, TrechoV2 t, u32 quebras): str {
+    if (t.dir == LadoV2.fim) {
+        return "fim_de_arquivo";
+    }
+    if (quebras == 0) {
+        return "comentario";
+    }
+    if (quebras > 2) {
+        return "linha_em_branco";
+    }
+    if ((t.esq != LadoV2.nada) && (x.txt[t.s] != 10)) { // '\n'
+        return "espaco_final";
+    }
+    return "indentacao";
+}
+
+// Dois itens na mesma linha com pelo menos um comentario: '//', a marca e o /* */ no fim da linha levam 1 espaco; o resto mantem o vao (0 ou 1).
+function espaco_na_linha(TrechoV2 t): str {
+    if ((t.dir == LadoV2.comentario_linha) || (t.esq == LadoV2.marca) || t.colado_no_fim) {
+        return " ";
+    }
+    if (t.s == t.e) {
+        return "";
+    }
+    return " ";
+}
+
+// O fim do arquivo com quebras: fica a primeira. Duas edicoes so de apagar, porque o motor de edicoes nao aceita trocar ate a linha vazia do fim.
+function aparar_fim_v2(*Ctx x, u64 s, u64 e, u64 q) {
+    if (q > s) {
+        emitir_2(x, Troca{ini: s, fim: q, novo: "", regra: "espaco_final"});
+    }
+    if (e > (q + 1)) {
+        apagar(x, q + 1, e, "fim_de_arquivo");
+    }
+}
+
+function trocar_trecho_v2(*Ctx x, TrechoV2 t) {
+    if ((t.dir == LadoV2.fim) && (t.esq != LadoV2.nada)) {
+        const u64 q = proxima_quebra(x, t.s, t.e);
+        if (q < t.e) {
+            aparar_fim_v2(x, t.s, t.e, q);
+            return;
+        }
+    }
+    const u32 quebras = quebras_no_trecho(x, t.s, t.e);
+    var novo = make([dynamic]u8, alloc: heap);
+    defer delete(novo);
+    var ini = t.s;
+    if (t.dir == LadoV2.fim) {
+        if (t.esq != LadoV2.nada) {
+            append(&novo, item: 10 as u8);
+        }
+    } else if ((quebras == 0) && (t.esq != LadoV2.nada)) {
+        append(&novo, item: espaco_na_linha(t));
+    } else {
+        if (t.esq != LadoV2.nada) {
+            const u64 quebra = proxima_quebra(x, t.s, t.e);
+            if (quebra == t.s) {
+                // F6/P5: sem espaco no fim da linha de cima, o '\n' fica de fora da troca: o desvio aponta a linha indentada (coluna 1)
+                ini = quebra + 1;
+            } else {
+                append(&novo, item: 10 as u8);
+            }
+            if (quebras > 1) {
+                append(&novo, item: 10 as u8);
+            }
+        }
+        for (var _k = 0; _k < (nivel_do_lado(x, t) * (INDENTACAO as u32)); _k++) {
+            append(&novo, item: 32 as u8);
+        }
+    }
+    const texto = from_bytes(novo[..], alloc: heap);
+    defer delete(texto);
+    emitir_2(x, Troca{ini: ini, fim: t.e, novo: texto, regra: regra_do_trecho(x, t, quebras)});
+}
+
+function pular_brancos(*Ctx x, u64 de, u64 ate): u64 {
+    u64 q = de;
+    while ((q < ate) && (eh_espaco(x.txt[q]) || (x.txt[q] == 10))) { // '\n'
+        q += 1;
+    }
+    return q;
+}
+
+// O comentario que comeca em q: o tipo e onde acaba (o '//' sem os espacos do fim). false = nao e comentario.
+function ler_comentario_v2(*Ctx x, u64 q, u64 ate): (u64 fim, LadoV2 lado) {
+    if (((q + 1) >= ate) || (x.txt[q] != 47)) { // '/'
+        return q, LadoV2.nada;
+    }
+    if (x.txt[q + 1] == 47) { // '/'
+        u64 f = proxima_quebra(x, q, ate);
+        while ((f > (q + 2)) && eh_espaco(x.txt[f - 1])) {
+            f -= 1;
+        }
+        return f, LadoV2.comentario_linha;
+    }
+    if (x.txt[q + 1] != 42) { // '*'
+        return q, LadoV2.nada;
+    }
+    u64 k = q + 2;
+    while (((k + 1) < ate) && (!((x.txt[k] == 42) && (x.txt[k + 1] == 47)))) { // '*' '/'
+        k += 1;
+    }
+    LadoV2 lado = LadoV2.comentario_bloco;
+    if (q == 0 && common.tem_marca(x.txt[0..<(x.tam as int)])) {
+        lado = LadoV2.marca; // a marca e a unica coisa no byte 0 que nao e token
+    }
+    return k + 2, lado;
+}
+
+// Nada alem de espaco ate o fim da linha (ou do arquivo).
+function fim_de_linha_depois(*Ctx x, u64 de): bool {
+    u64 q = de;
+    while ((q < x.tam) && eh_espaco(x.txt[q])) {
+        q += 1;
+    }
+    return (q >= x.tam) || (x.txt[q] == 10); // '\n'
+}
+
+// O vao antes do token i (i == n: o que sobra depois do ultimo) num arquivo v2.
+function fmt_vao_v2(*Ctx x, u64 i) {
+    TrechoV2 t = TrechoV2{s: 0, e: 0, esq: LadoV2.nada, dir: LadoV2.fim, b: i};
+    u64 ate = x.tam;
+    LadoV2 ultimo = LadoV2.fim;
+    if (i < x.n) {
+        ate = x.tk[i].ini as u64;
+        ultimo = LadoV2.token;
+    }
+    if (i > 0) {
+        t.s = x.tk[i - 1].fim as u64;
+        t.esq = LadoV2.token;
+    }
+    while (true) {
+        t.e = pular_brancos(x, t.s, ate);
+        if (t.e >= ate) {
+            break;
+        }
+        const fim, lado = ler_comentario_v2(x, t.e, ate);
+        if (lado == LadoV2.nada) {
+            x.falhou = true;
+            return;
+        }
+        t.dir = lado;
+        t.colado_no_fim = (lado == LadoV2.comentario_bloco) && fim_de_linha_depois(x, fim);
+        trocar_trecho_v2(x, t);
+        t.s = fim;
+        t.esq = lado;
+    }
+    t.dir = ultimo;
+    t.colado_no_fim = false;
+    if ((t.esq == LadoV2.token) && (ultimo == LadoV2.token) && (quebras_no_trecho(x, t.s, t.e) == 0)) {
+        Vao v = Vao{g0: t.s, g1: t.e, b: i, tem_a: true, tem_b: true};
+        vao_sem_quebra(x, &v);
+        return;
+    }
+    trocar_trecho_v2(x, t);
+}
+
+test "fmt_formatar v2: desvio de indentacao aponta a linha indentada, coluna 1 (nao o fim da linha de cima)" {
+    FmtResultado r = FmtResultado{};
+    const fonte = "function main() {\n      print( 1 );\n}\n";
+    fmt_formatar(fonte, len(fonte) as u64, &r);
+    expect(r.estado == FMT_MUDARIA);
+    expect(r.primeiro.linha == 2);
+    expect(r.primeiro.coluna == 1);
+    const formatado = from_bytes(r.formatado[..], alloc: heap);
+    expect(formatado == "function main() {\n    print(1);\n}\n");
+    delete(formatado);
+    fmt_resultado_liberar(&r);
+}
+
+test "fmt_formatar v2: marca, ponteiro, for e comentario de bloco" {
+    FmtResultado r = FmtResultado{};
+    const fonte = "/* forja v2 */\nfunction main(){\n  /* um\n  dois */\n int x=1;   *int p=&x;\n for(int i=0;i<3;i++){ *p=x*2; }\n}";
+    fmt_formatar(fonte, len(fonte) as u64, &r);
+    expect(r.estado == FMT_MUDARIA);
+    const formatado = from_bytes(r.formatado[..], alloc: heap);
+    expect(formatado == "/* forja v2 */\nfunction main() {\n    /* um\n  dois */\n    int x = 1; *int p = &x;\n    for (int i = 0; i < 3; i++) { *p = x * 2; }\n}\n");
+    delete(formatado);
+    fmt_resultado_liberar(&r);
+}

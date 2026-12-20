@@ -16,7 +16,7 @@
  *           SO_RCVBUF/SO_SNDBUF = 4 MiB no bind (falha ignorada), igual ao Windows.
  *
  * Os numeros dos erros e das flags sao os do Linux x86-64 (errno negativo no retorno da syscall). Socket so em 127.0.0.1 porta 0 nos testes (0.0.0.0 abre o Firewall no Windows).
- * Verificacao: construir.bat e python -I tests\nativo\m5c\net\verificar_net_p54.py <forja.exe> (e o verificar_m5c_linux.py no WSL).
+ * Verificacao: runtime\nativo\construir_rt.py e python -I tests\nativo\m5c\net\verificar_net_p54.py <forja.exe> (e o verificar_m5c_linux.py no WSL).
  */
 #include <stdint.h>
 

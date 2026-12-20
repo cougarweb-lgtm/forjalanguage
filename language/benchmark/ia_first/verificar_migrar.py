@@ -17,8 +17,9 @@ Uso:
     python -I verificar_migrar.py [--forja <forja.exe>] [--selftest]
 Exit 0 se tudo passa, 1 se algum caso falha, 2 se o forja nao existe. Contra o compilador anterior ao L3d1 (%TEMP%\\forja_L3c3_final\\forja.exe, sem `migrar`) fica VERMELHO.
 Depende de: so a biblioteca padrao (cmd mklink /J, do Windows).
-Versao: 0.5.0
-Changelog: 0.5.0 - S3 P4 (L11b-2, D10): casos libm (LIBM_CASOS, CasosLibm): foreign de libm vira math.<fn> (f64, f32 por alias, bloco misto, sqrtf sem import, import ja existente);
+Versao: 0.6.0
+Changelog: 0.6.0 - F6 (sintaxe v2 padrao): o migrar tambem converte a sintaxe; o esperado sem .novo.fj e a conversao v2 pura (PuraV2) e a base da checagem de linhas e o original com as trocas de nome (ComTrocasDeNome) convertido; arquivo nao_analisado fica intacto; a marca `/* forja v2 */` da 1a linha nao conta como edicao de comentario; a prosa e os casos libm sem esperado seguem a conversao v2. modulo_file: 16 trocas (o alloc de read_all esta no .novo.fj). libm: o check roda numa copia convertida (o original v1 seria lido como v2); o revisao segue como esta. Restam 2 falhas: o JSON do migrar nao conta a troca so de sintaxe (arquivos_alterados 0 com o arquivo mudado).
+           0.5.0 -S3 P4 (L11b-2, D10): casos libm (LIBM_CASOS, CasosLibm): foreign de libm vira math.<fn> (f64, f32 por alias, bloco misto, sqrtf sem import, import ja existente);
            tipo, nome de parametro e literal f32 nao migram (motivo no JSON); saida do programa igual antes e depois; 2a passada 0.
            0.4.0 - B01d: classe argumento-novo (insercao de alloc = heap em chamada sem alloc); fixtures alloc_chamadas (tambem em CRLF e BOM) e alloc_blocos.
            0.3.2 - S2g-json: vendor_json migra tambem indice, valor, texto e caminho (139 trocas; o fixture ganhou o membro invalid_path).
@@ -41,6 +42,8 @@ AQUI = Path(__file__).resolve().parent
 FIXTURES = AQUI / "fixtures_migrar"
 VENDOR = AQUI.parent.parent / "vendor"
 FORJA_PADRAO = AQUI.parent.parent / "compiler" / "forja.exe"
+# F6/P4a: o "antes" dos casos libm roda o fonte v1 original no forja 0.53.0 (le v1 por padrao); o v2 so le o migrado
+FORJA_ANTES = AQUI.parent.parent / "compiler" / "forja_0530.exe"
 TIMEOUT = 120
 BOM = b"\xef\xbb\xbf"
 CLASSES_DA_TABELA = {"rotulo", "valor-alocador", "modulo", "qualificador", "pacote", "proc", "tipo", "membro", "param", "argumento-novo"}
@@ -50,7 +53,7 @@ CASOS = {
     "valor_scope": ("ok", 8, {"rotulo", "valor-alocador"}),
     "rotulo_to": ("ok", 2, {"rotulo"}),
     "misto": ("ok", 3, {"rotulo", "valor-alocador"}),
-    "modulo_file": ("ok", 15, {"modulo", "qualificador", "argumento-novo"}),  # B01e2: read_all ganhou alloc
+    "modulo_file": ("ok", 16, {"modulo", "qualificador", "argumento-novo"}),  # B01e2: read_all ganhou alloc; F6: 16 = modulo + 14 qualificadores + alloc em read_all (linha 37, no .novo.fj)
     "modulo_file_as": ("ok", 2, {"modulo", "argumento-novo"}),  # B01e2: read_all ganhou alloc
     "colisao_usuario": ("sem_trocas", 0, set()),
     "colisao_qualificador": ("revisao", 2, {"rotulo", "argumento-novo"}),  # B01e2: read_all ganhou alloc
@@ -159,10 +162,36 @@ def ProblemasDoDryRun(Forja, Pasta, Nome):
     return Problemas + ProblemasDePosicao(Antes, Item["detalhes"]), Item["detalhes"]
 
 
-def Esperado(Nome, Original):
-    """O arquivo depois do migrar: o .novo.fj, ou o proprio original se nao pode mudar."""
+def PuraV2(Forja, Original, Nome):
+    """A conversao v2 pura do original (migrar --sintaxe v2 --aplicar numa copia): o que o migrar faz so com a sintaxe (F6). Nao convertivel = o proprio original."""
+    Pasta = Path(tempfile.mkdtemp(prefix="migrar_pura_"))
+    try:
+        Arquivo = Pasta / f"{Nome}.fj"
+        Arquivo.write_bytes(Original)
+        Rodar(Forja, ["migrar", "--sintaxe", "v2", "--aplicar", Arquivo.name], Pasta)
+        return Arquivo.read_bytes()
+    finally:
+        shutil.rmtree(Pasta, ignore_errors=True)
+
+
+def ComTrocasDeNome(Original, Trocas):
+    """O original com as trocas de nome aplicadas nas posicoes ditas pelo dry-run (em BYTES, da ultima para a primeira): so a sintaxe fica por converter."""
+    Linhas = Original.split(b"\n")
+    for T in sorted(Trocas, key=lambda Troca: (Troca["linha"], Troca["coluna"]), reverse=True):
+        Indice = T["linha"] - 1
+        Inicio, Fim = T["coluna"] - 1, T["coluna_fim"] - 1
+        Linhas[Indice] = Linhas[Indice][:Inicio] + T["novo"].encode("utf-8") + Linhas[Indice][Fim:]
+    return b"\n".join(Linhas)
+
+
+def Esperado(Forja, Nome, Original):
+    """O arquivo depois do migrar: o .novo.fj (v2); sem ele, o original se o migrar nao analisa (erro) ou a conversao v2 pura (F6: a sintaxe muda mesmo sem troca de nome)."""
     Novo = FIXTURES / f"{Nome}.novo.fj"
-    return Novo.read_bytes() if Novo.is_file() else Original
+    if Novo.is_file():
+        return Novo.read_bytes()
+    if CASOS[Nome][0] == "nao_analisado":
+        return Original
+    return PuraV2(Forja, Original, Nome)
 
 
 def ProblemasDoAplicar(Forja, Pasta, Nome, Trocas):
@@ -175,9 +204,10 @@ def ProblemasDoAplicar(Forja, Pasta, Nome, Trocas):
     if Doc is None:
         return ["--aplicar: stdout nao e JSON"]
     Depois = Arquivo.read_bytes()
-    if Depois != Esperado(Nome, Original):
+    if Depois != Esperado(Forja, Nome, Original):
         Problemas.append("o arquivo migrado difere do esperado")
-    Problemas += ProblemasDeLinhas(Original, Depois, Trocas)
+    Base = Original if CASOS[Nome][0] == "nao_analisado" else PuraV2(Forja, ComTrocasDeNome(Original, Trocas), Nome)
+    Problemas += ProblemasDeLinhas(Base, Depois, Trocas)
     if Doc["arquivos_alterados"] != (1 if Depois != Original else 0) or not Doc["linhas_iguais"]:
         Problemas.append(f"arquivos_alterados {Doc['arquivos_alterados']} linhas_iguais {Doc['linhas_iguais']}")
     Check = Rodar(Forja, ["check", Arquivo.name], Pasta)
@@ -218,7 +248,7 @@ def CasosPorFixture(Forja, Raiz):
 def ProblemasDeCodificacao(Forja, Raiz, Nome, Variante):
     """CRLF ou BOM: o arquivo com a mesma troca sai igual ao esperado nessa codificacao."""
     Original = (FIXTURES / f"{Nome}.fj").read_bytes()
-    Alvo = Esperado(Nome, Original)
+    Alvo = Esperado(Forja, Nome, Original)
     if Variante == "crlf":
         Original, Alvo = Original.replace(b"\n", b"\r\n"), Alvo.replace(b"\n", b"\r\n")
     else:
@@ -330,7 +360,7 @@ def ProblemasSemComentarios(Forja, Pasta):
     if Doc is not None and Doc["total_trocas"] != 3:
         Problemas.append(f"total_trocas {Doc['total_trocas']}, esperado 3")
     Depois = Arquivo.read_bytes()
-    Mudou = [N for N, (A, D) in enumerate(zip(Antes.split(b"\n"), Depois.split(b"\n")), 1) if A != D and b"//" in A and A.lstrip().startswith(b"//")]
+    Mudou = [N for N, (A, D) in enumerate(zip(Antes.split(b"\n"), Depois.split(b"\n")), 1) if A != D.removeprefix(b"/* forja v2 */ ") and b"//" in A and A.lstrip().startswith(b"//")]  # F6: a marca v2 da 1a linha nao e edicao do comentario
     if Mudou:
         Problemas.append(f"comentarios de linha inteira mudaram sem --comentarios: {Mudou}")
     return Problemas
@@ -345,8 +375,9 @@ def ProblemasDoAplicarComentarios(Forja, Pasta):
     if Doc is None:
         return ["stdout nao e JSON"]
     Depois = Arquivo.read_bytes()
-    Problemas = [] if Depois == Esperado("comentario_codigo", Original) else ["o arquivo migrado difere do esperado"]
-    Problemas += ProblemasDeLinhas(Original, Depois, Doc["arquivos"][0]["detalhes"])
+    Problemas = [] if Depois == Esperado(Forja, "comentario_codigo", Original) else ["o arquivo migrado difere do esperado"]
+    Detalhes = Doc["arquivos"][0]["detalhes"]
+    Problemas += ProblemasDeLinhas(PuraV2(Forja, ComTrocasDeNome(Original, Detalhes), "comentario_codigo"), Depois, Detalhes)
     if Doc["arquivos_alterados"] != 1 or not Doc["linhas_iguais"]:
         Problemas.append(f"arquivos_alterados {Doc['arquivos_alterados']} linhas_iguais {Doc['linhas_iguais']}")
     if Rodar(Forja, ["check", Arquivo.name], Pasta)[0] != 0:
@@ -389,7 +420,9 @@ def ProblemasDaProsa(Forja, Pasta):
         return ["stdout nao e JSON"]
     Item = Doc["arquivos"][0]
     Problemas = []
-    if (Item["estado"], Item["trocas"], Doc["arquivos_alterados"], Codigo) != ("revisao_comentario", 0, 0, 0) or Arquivo.read_bytes() != Antes:
+    # F6: a prosa e codigo Forja v1 valido (proc/let): so a sintaxe muda (conversao v2 pura); os comentarios nao
+    Esperada = PuraV2(Forja, Antes, "comentario_prosa")
+    if (Item["estado"], Item["trocas"], Doc["arquivos_alterados"], Codigo) != ("revisao_comentario", 0, int(Esperada != Antes), 0) or Arquivo.read_bytes() != Esperada:
         Problemas.append(f"estado {Item['estado']} trocas {Item['trocas']} alterados {Doc['arquivos_alterados']} exit {Codigo}")
     if FormasDasRevisoes(Item) != FORMAS_DA_PROSA:
         Problemas.append(f"formas {FormasDasRevisoes(Item)}")
@@ -422,35 +455,35 @@ LIBM_CASOS = {
         "fonte": LinhasDoCaso(['foreign {', '    link "m"', '    proc c_sqrt = "sqrt"(x: f64) -> f64', '    proc pow(x: f64, y: f64) -> f64', '    proc floor(x: f64) -> f64',
                                '    proc sin(x: f64) -> f64', '}', '', 'proc main() {', '    print(c_sqrt(144.0) as int)', '    print(pow(2.0, y = 10.0) as int)',
                                '    print(floor(-2.5) as int)', '    print((sin(0.0) * 1000.0) as int)', '}']),
-        "esperado": LinhasDoCaso(['import "std:math" as math', 'foreign {', '    link "m"', '}', '', 'proc main() {', '    print(sqrt(144.0) as int)',
-                                  '    print(math.pow(2.0, y = 10.0) as int)', '    print(math.floor(-2.5) as int)', '    print((math.sin(0.0) * 1000.0) as int)', '}']),
+        "esperado": LinhasDoCaso(['/* forja v2 */ import "std:math" as math;', 'foreign {', '    link "m";', '}', '', 'function main() {', '    print(sqrt(144.0) as int);',
+                                  '    print(math.pow(2.0, y: 10.0) as int);', '    print(math.floor(-2.5) as int);', '    print((math.sin(0.0) * 1000.0) as int);', '}']),
         "estado": "ok", "trocas": 9, "classes": {"libm", "libm-linha"}, "motivo": None, "roda": True,
     },
     "f32_alias": {
         "fonte": LinhasDoCaso(['foreign {', '    link "msvcrt"', '    proc mat_sinf = "sinf"(x: f32) -> f32', '    proc mat_cosf = "cosf"(x: f32) -> f32', '}', '',
                                'proc main() {', '    let a: f32 = 1.0', '    print((mat_sinf(a) * 1000.0) as int)', '    print((mat_cosf(a) * 1000.0) as int)', '}']),
-        "esperado": LinhasDoCaso(['import "std:math" as math', 'foreign {', '    link "msvcrt"', '}', '', 'proc main() {', '    let a: f32 = 1.0',
-                                  '    print((math.sin(a) * 1000.0) as int)', '    print((math.cos(a) * 1000.0) as int)', '}']),
+        "esperado": LinhasDoCaso(['/* forja v2 */ import "std:math" as math;', 'foreign {', '    link "msvcrt";', '}', '', 'function main() {', '    const f32 a = 1.0;',
+                                  '    print((math.sin(a) * 1000.0) as int);', '    print((math.cos(a) * 1000.0) as int);', '}']),
         "estado": "ok", "trocas": 5, "classes": {"libm", "libm-linha"}, "motivo": None, "roda": True,
     },
     "bloco_misto": {
         "fonte": LinhasDoCaso(['foreign {', '    link "m"', '    proc sin(x: f64) -> f64', '    proc minha_funcao(x: f64) -> f64', '}', '', 'proc main() {',
                                '    print((sin(0.0) * 1000.0) as int)', '}']),
-        "esperado": LinhasDoCaso(['import "std:math" as math', 'foreign {', '    link "m"', '    proc minha_funcao(x: f64) -> f64', '}', '', 'proc main() {',
-                                  '    print((math.sin(0.0) * 1000.0) as int)', '}']),
+        "esperado": LinhasDoCaso(['/* forja v2 */ import "std:math" as math;', 'foreign {', '    link "m";', '    function minha_funcao(f64 x): f64;', '}', '', 'function main() {',
+                                  '    print((math.sin(0.0) * 1000.0) as int);', '}']),
         "estado": "ok", "trocas": 3, "classes": {"libm", "libm-linha"}, "motivo": None, "roda": True,
     },
     "sqrtf_sem_import": {
         "fonte": LinhasDoCaso(['foreign {', '    link "msvcrt"', '    proc c_sqrt = "sqrtf"(x: f32) -> f32', '}', '', 'proc main() {', '    let r: f32 = 16.0',
                                '    print(c_sqrt(r) as int)', '}']),
-        "esperado": LinhasDoCaso(['foreign {', '    link "msvcrt"', '}', '', 'proc main() {', '    let r: f32 = 16.0', '    print(sqrt(r) as int)', '}']),
+        "esperado": LinhasDoCaso(['/* forja v2 */ foreign {', '    link "msvcrt";', '}', '', 'function main() {', '    const f32 r = 16.0;', '    print(sqrt(r) as int);', '}']),
         "estado": "ok", "trocas": 2, "classes": {"libm", "libm-linha"}, "motivo": None, "roda": True,
     },
     "import_ja_existe": {
         "fonte": LinhasDoCaso(['import "std:math" as math', '', 'foreign {', '    link "m"', '    proc sin(x: f64) -> f64', '}', '', 'proc main() {',
                                '    print((sin(0.0) * 1000.0) as int)', '    print((math.cos(0.0) * 1000.0) as int)', '}']),
-        "esperado": LinhasDoCaso(['import "std:math" as math', '', 'foreign {', '    link "m"', '}', '', 'proc main() {',
-                                  '    print((math.sin(0.0) * 1000.0) as int)', '    print((math.cos(0.0) * 1000.0) as int)', '}']),
+        "esperado": LinhasDoCaso(['/* forja v2 */ import "std:math" as math;', '', 'foreign {', '    link "m";', '}', '', 'function main() {',
+                                  '    print((math.sin(0.0) * 1000.0) as int);', '    print((math.cos(0.0) * 1000.0) as int);', '}']),
         "estado": "ok", "trocas": 2, "classes": {"libm", "libm-linha"}, "motivo": None, "roda": True,
     },
     "tipo_nao_bate": {
@@ -491,14 +524,23 @@ def ProblemasDoCasoLibm(Forja, Pasta, Nome, Caso):
         Problemas.append("o dry-run gravou")
     Rodar(Forja, ["migrar", "--aplicar", Arquivo.name], Pasta)
     Depois = Arquivo.read_bytes()
-    if Depois != (Caso["esperado"] or Caso["fonte"]).encode("utf-8"):
+    # F6: sem esperado, a sintaxe v2 muda; o revisao fica como esta (o migrar nao o toca); o check roda numa copia v2 (o original v1 seria lido como v2)
+    if Caso["esperado"]:
+        EsperadoBytes = Caso["esperado"].encode("utf-8")
+    elif Caso["estado"] == "revisao":
+        EsperadoBytes = Caso["fonte"].encode("utf-8")
+    else:
+        EsperadoBytes = PuraV2(Forja, Caso["fonte"].encode("utf-8"), Nome)
+    if Depois != EsperadoBytes:
         Problemas.append("o arquivo migrado difere do esperado")
-    if Rodar(Forja, ["check", Arquivo.name], Pasta)[0] != 0:
+    Copia = Pasta / f"{Nome}_v2.fj"
+    Copia.write_bytes(PuraV2(Forja, Depois, Nome))
+    if Rodar(Forja, ["check", Copia.name], Pasta)[0] != 0:
         Problemas.append("o check do arquivo migrado nao sai 0")
     if Caso["roda"]:
         Original = Pasta / f"{Nome}_orig.fj"
         Original.write_bytes(Caso["fonte"].encode("utf-8"))
-        Saida1 = Rodar(Forja, ["run", Original.name], Pasta)
+        Saida1 = Rodar(str(FORJA_ANTES), ["run", Original.name], Pasta)
         Saida2 = Rodar(Forja, ["run", Arquivo.name], Pasta)
         if Saida1[0] != 0 or Saida2[0] != 0 or Saida1[1] != Saida2[1]:
             Problemas.append(f"saida do programa difere: antes {Saida1[1]!r} depois {Saida2[1]!r}")

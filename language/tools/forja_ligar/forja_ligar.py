@@ -15,7 +15,7 @@ Uso  : forja ligar <header.h> --link <lib> [-o saida.fj] [--prefixo p] [-I pasta
 Verificar: python ..\\..\\tests\\ligar\\verificar_ligar.py --forja ..\\..\\compiler\\forja.exe
 Depende de: libclang (pip; modos header e --cpp), pefile (pip; modo --dll), gcc/g++ do MinGW no PATH (so para descobrir as
            pastas de include).
-Reversao : voltar ao script 0.1.1 (copia do prototipo) e reconstruir o forja.exe (construir.bat embute este arquivo por .incbin).
+Reversao : voltar ao script 0.1.1 (copia do prototipo) e reconstruir o forja.exe (semente/LEIAME.txt).
 
 Changelog
  0.11.0 aliases em ingles no argparse (so acrescentados; dest e comportamento iguais): --version, --output, --prefix, --strict, --signatures,
@@ -2002,6 +2002,11 @@ def GravarArquivo(Caminho: str, Texto: str) -> None:
     with open(Temporario, "w", encoding="utf-8", newline="\n") as Saida:
         Saida.write(Texto)
     os.replace(Temporario, Caminho)
+    # O forja que chamou o script converte para a sintaxe v2 os .fj anotados nesta lista.
+    Lista = os.environ.get("FORJA_LIGAR_LISTA", "")
+    if Lista and Caminho.endswith(".fj"):
+        with open(Lista, "a", encoding="utf-8", newline="\n") as Anotacao:
+            Anotacao.write(Caminho + "\n")
 
 
 # ---------------------------------------------------------------- modo C++ (wrapper extern "C" em <saida>_c.cpp)

@@ -28,7 +28,7 @@
  *           com FORJA_DEV a faixa do forja_rt.h confere e falha com R0002, sem FORJA_DEV satura).
  *   0.1.0 - P7b do M1: header publico (impressao, falhas, panic, saida, handlers de saida e entrada), com os nomes e as assinaturas
  *           do forja_rt.h 0.9.0; incluido por rt_nativo.c para o compilador conferir cada definicao contra esta lista.
- * Verificacao: construir.bat (rt_win.o compila com -Werror) e python -I ..\tests\nativo\rt\verificar_rt_nativo.py
+ * Verificacao: runtime\nativo\construir_rt.py (rt_win.o compila com -Werror) e python -I ..\tests\nativo\rt\verificar_rt_nativo.py
  */
 #ifndef FORJA_RT_NATIVO_H
 #define FORJA_RT_NATIVO_H

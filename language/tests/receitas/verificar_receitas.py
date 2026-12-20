@@ -15,8 +15,9 @@ Entre receitas: tag e sinonimos sem repeticao (um sinonimo so aponta para uma re
 
 Uso: python tests\\receitas\\verificar_receitas.py --forja compiler\\forja.exe [--listar] [--minimo N] [--so a,b]
 Saida: 'OK: N receitas, M tags' (exit 0) ou uma linha FALHOU por problema (exit 1).
-Versao: 0.2.2
-Changelog: 0.2.2 - G3 LD: receita de pacote (import "pasta") leva a pasta de apoio <tag>_mods junto na copia em %TEMP%.
+Versao: 0.3.0
+Changelog: 0.3.0 - F6 (sintaxe v2 padrao): a marca `/* forja v2 */` pode abrir a linha 1 antes de `// receita:`; a prova (4) pede `migrar --syntax v2 --dry-run` e exige 0 convertidos e 0 nao convertiveis (a receita ja esta na sintaxe nova).
+           0.2.2 - G3 LD: receita de pacote (import "pasta") leva a pasta de apoio <tag>_mods junto na copia em %TEMP%.
            0.2.1 - 0.21.0 F3: padrao x64, backend C aposentado (prova (5) so com x64).
            0.2.0 - os codigos citados nas notas tem de existir no catalogo; filtro --so.
            0.1.0 - POS-Z (colinha de bolso, parecer do Opus 14/11/2026): primeira versao.
@@ -44,7 +45,8 @@ def LerCabecalho(Texto):
     Linhas = Texto.split("\n")
     Fim = 0
     for Numero, Linha in enumerate(Linhas):
-        Achou = re.match(r"^// (receita|tags|titulo|nota): ?(.*)$", Linha.rstrip("\r"))
+        Linha = re.sub(r"^/\* forja v2 \*/ ?", "", Linha.rstrip("\r")) if Numero == 0 else Linha.rstrip("\r")
+        Achou = re.match(r"^// (receita|tags|titulo|nota): ?(.*)$", Linha)
         if not Achou:
             break
         Campos.setdefault(Achou.group(1), []).append(Achou.group(2).strip())
@@ -100,12 +102,12 @@ def VerificarUma(Forja, Arquivo, Catalogo):
         Apoio = Arquivo.with_name(Arquivo.stem + "_mods")  # receita de pacote: a pasta <tag>_mods com os .fj vai junto (o import e "<tag>_mods")
         if Apoio.is_dir():
             shutil.copytree(Apoio, Path(Temp) / Apoio.name)
-        Etapas = [("check", ["check", Copia.name]), ("fmt", ["fmt", Copia.name]), ("migrar", ["migrar", Copia.name, "--dry-run", "--json"])]
+        Etapas = [("check", ["check", Copia.name]), ("fmt", ["fmt", Copia.name]), ("migrar", ["migrar", "--syntax", "v2", Copia.name, "--dry-run", "--json"])]
         for Rotulo, Argumentos in Etapas:
             Codigo, Saida, Erro = Rodar(Forja, Argumentos, Temp)
             if Codigo != 0:
                 Falhas.append(f"{Arquivo.name}: forja {Rotulo} exit {Codigo}: {(Saida + Erro).strip()[:200]!r}")
-            elif Rotulo == "migrar" and json.loads(Saida).get("total_trocas") != 0:
+            elif Rotulo == "migrar" and (json.loads(Saida).get("convertidos") != 0 or json.loads(Saida).get("nao_convertiveis") != 0):
                 Falhas.append(f"{Arquivo.name}: forja migrar --dry-run achou forma antiga: {Saida.strip()[:200]!r}")
         for Backend in ("x64",):
             Codigo, Saida, Erro = Rodar(Forja, ["run", "--backend", Backend, Copia.name], Temp)
