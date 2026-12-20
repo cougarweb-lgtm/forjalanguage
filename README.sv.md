@@ -12,14 +12,29 @@
 
 `bin/windows-x64/forja.exe` är en enda självständig fil: standardbiblioteket, språkspecifikationen och runtime ingår. Ingen installerare och ingen gcc behövs.
 
+**Föreslagen installationsmapp: `C:\DESENVOLVIMENTO\FORJA`.** En annan mapp går också bra: ändra då sökvägen i kommandona nedan.
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**Lägg till `forja.exe` i Windows `PATH`** (en gång, bara för din användare, utan administratör), så att `forja` fungerar i alla mappar:
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+`where.exe forja` ska visa `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe`; terminaler som redan var öppna måste öppnas på nytt. Laddade du ned ZIP-filen i stället för att klona? Lägg innehållet direkt i `C:\DESENVOLVIMENTO\FORJA`. Laddade du bara ned `forja.exe` från Releases? Spara den i `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`.
 
 Sedan 0.48.0 är kommandoraden på engelska (`--help`, `spec --card`, `explain`, `fix --apply`). De portugisiska formerna (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) fungerar fortfarande. Kompilatorns meddelanden är på portugisiska.
 
@@ -260,6 +275,7 @@ Dokumenten nedan är skrivna på portugisiska (pt-BR); kod, nyckelord och identi
 De förkompilerade C-biblioteken (`.a`/`.dll`, används av `vendor:*`) och C-biblioteket musl som används vid byggen för Linux finns på sidan **Releases**, inte i git. Efter att du klonat repositoriet kör du detta en gång i PowerShell, i repositoriets mapp:
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force

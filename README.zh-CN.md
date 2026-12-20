@@ -12,14 +12,29 @@
 
 `bin/windows-x64/forja.exe` 是一个独立的单文件：标准库、语言规范和运行时都已内嵌其中。无需安装程序，也无需 gcc。
 
+**建议安装目录：`C:\DESENVOLVIMENTO\FORJA`。** 也可以使用其他目录，只需替换下面命令中的路径。
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**把 `forja.exe` 加入 Windows 的 `PATH`**（只需一次，仅针对当前用户，无需管理员权限），这样在任何目录都能使用 `forja`：
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+`where.exe forja` 应显示 `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe`；已经打开的终端需要重新打开。如果下载的是 ZIP 而不是克隆，请把其中的内容直接放到 `C:\DESENVOLVIMENTO\FORJA`。如果只从 Releases 下载了 `forja.exe`，请保存到 `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`。
 
 自 0.48.0 起，命令行采用英文（`--help`、`spec --card`、`explain`、`fix --apply`）。葡萄牙语形式（`--ajuda`、`spec --cartao`、`explicar`、`corrigir --aplicar`）仍然有效。编译器消息为葡萄牙语。
 
@@ -260,6 +275,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 预编译的 C 库（`.a`/`.dll`，供 `vendor:*` 使用）以及 Linux 构建所用的 musl C 库位于 **Releases** 页面，而不在 git 中。克隆后，请在仓库文件夹中用 PowerShell 运行一次以下命令：
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force

@@ -12,14 +12,29 @@
 
 `bin/windows-x64/forja.exe`는 하나의 독립 실행 파일입니다. 표준 라이브러리, 언어 명세, 런타임이 모두 그 안에 들어 있습니다. 설치 프로그램이나 gcc는 필요 없습니다.
 
+**권장 설치 폴더: `C:\DESENVOLVIMENTO\FORJA`.** 다른 폴더를 써도 되며, 그럴 때는 아래 명령의 경로를 바꾸세요.
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**`forja.exe`를 Windows `PATH`에 추가하세요** (한 번만, 현재 사용자에게만, 관리자 권한 불필요). 그러면 어느 폴더에서나 `forja`를 실행할 수 있습니다.
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+`where.exe forja`는 `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe`를 표시해야 합니다. 이미 열려 있던 터미널은 다시 열어야 합니다. 클론 대신 ZIP을 내려받았다면 그 내용을 `C:\DESENVOLVIMENTO\FORJA` 바로 아래에 두세요. Releases에서 `forja.exe`만 내려받았다면 `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`에 저장하세요.
 
 0.48.0부터 명령줄은 영어를 기본으로 합니다(`--help`, `spec --card`, `explain`, `fix --apply`). 포르투갈어 형식(`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`)도 계속 동작합니다. 컴파일러 메시지는 포르투갈어로 출력됩니다.
 
@@ -260,6 +275,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 미리 빌드된 C 라이브러리(`.a`/`.dll`, `vendor:*`가 사용)와 Linux 빌드에 쓰이는 musl C 라이브러리는 git이 아니라 **Releases** 페이지에 있습니다. 저장소를 클론한 뒤, 저장소 폴더에서 PowerShell로 다음을 한 번 실행하십시오:
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force

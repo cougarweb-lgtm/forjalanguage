@@ -15,14 +15,32 @@
 `bin/windows-x64/forja.exe` is a single self-contained file: standard library, language spec and runtime are embedded. No installer and no gcc needed.
 O `forja.exe` é um arquivo só: biblioteca padrão, especificação e runtime vão dentro dele. Não precisa instalar nada nem ter gcc.
 
+**Suggested install folder: `C:\DESENVOLVIMENTO\FORJA`.** Another folder works too: change the path in the commands below.
+**Pasta de instalação sugerida: `C:\DESENVOLVIMENTO\FORJA`.** Pode ser outra: troque o caminho nos comandos abaixo.
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**Add `forja.exe` to the Windows `PATH`** (once, for your user only, no administrator), so that `forja` works in any folder:
+**Coloque o `forja.exe` no `PATH` do Windows** (uma vez, só para o seu usuário, sem administrador), para o comando `forja` funcionar em qualquer pasta:
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+`where.exe forja` must show `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe`; terminals that were already open need to be reopened. Downloaded the ZIP instead of cloning? Put its contents directly in `C:\DESENVOLVIMENTO\FORJA`. Downloaded only `forja.exe` from Releases? Save it in `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`.
+O `where.exe forja` deve mostrar `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe`; terminais que já estavam abertos precisam ser reabertos. Baixou o ZIP em vez de clonar? Coloque o conteúdo dele direto em `C:\DESENVOLVIMENTO\FORJA`. Baixou só o `forja.exe` das Releases? Salve em `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`.
 
 Since 0.48.0 the command line is in English (`--help`, `spec --card`, `explain`, `fix --apply`). The Portuguese spellings (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) keep working. Compiler messages are in Portuguese.
 Desde a 0.48.0 a linha de comando é em inglês (`--help`, `spec --card`, `explain`, `fix --apply`). As formas em português (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) continuam valendo. As mensagens do compilador são em português.
@@ -268,6 +286,7 @@ The prebuilt C libraries (`.a`/`.dll`, used by `vendor:*`) and the musl C librar
 As bibliotecas C pré-compiladas (`.a`/`.dll`, usadas por `vendor:*`) e a biblioteca C musl usada nos builds para Linux estão na página de **Releases**, não no git. Depois de clonar, rode isto uma vez no PowerShell, na pasta do repositório:
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force

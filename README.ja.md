@@ -12,14 +12,29 @@
 
 `bin/windows-x64/forja.exe` は自己完結した単一ファイルです。標準ライブラリ、言語仕様、ランタイムが内蔵されています。インストーラーは不要で、gcc も必要ありません。
 
+**推奨インストール先: `C:\DESENVOLVIMENTO\FORJA`。** 別のフォルダでもかまいません。その場合は以下のコマンドのパスを置き換えてください。
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**`forja.exe` を Windows の `PATH` に追加します**（一度だけ、自分のユーザーのみ、管理者権限は不要）。これでどのフォルダでも `forja` が使えます。
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+`where.exe forja` で `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe` が表示されれば完了です。すでに開いていたターミナルは開き直してください。クローンせず ZIP をダウンロードした場合は、中身を `C:\DESENVOLVIMENTO\FORJA` の直下に置いてください。Releases から `forja.exe` だけをダウンロードした場合は、`C:\DESENVOLVIMENTO\FORJA\bin\windows-x64` に保存してください。
 
 0.48.0 以降、コマンドラインは英語です（`--help`、`spec --card`、`explain`、`fix --apply`）。ポルトガル語の表記（`--ajuda`、`spec --cartao`、`explicar`、`corrigir --aplicar`）も引き続き使えます。コンパイラのメッセージはポルトガル語です。
 
@@ -260,6 +275,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 事前ビルド済みの C ライブラリ（`.a`/`.dll`、`vendor:*` で使用）と、Linux ビルドで使われる musl C ライブラリは git ではなく **Releases** ページにあります。クローンした後、リポジトリのフォルダで PowerShell から次を一度実行してください：
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force

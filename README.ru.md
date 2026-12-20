@@ -12,14 +12,29 @@
 
 `bin/windows-x64/forja.exe` — один самодостаточный файл: стандартная библиотека, спецификация и runtime встроены в него. Установка не нужна, и gcc тоже не нужен.
 
+**Рекомендуемая папка установки: `C:\DESENVOLVIMENTO\FORJA`.** Можно выбрать другую: тогда замените путь в командах ниже.
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**Добавьте `forja.exe` в `PATH` Windows** (один раз, только для вашего пользователя, без прав администратора), чтобы команда `forja` работала из любой папки:
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+`where.exe forja` должна показать `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe`; уже открытые терминалы нужно открыть заново. Скачали ZIP вместо клонирования? Поместите его содержимое прямо в `C:\DESENVOLVIMENTO\FORJA`. Скачали из Releases только `forja.exe`? Сохраните его в `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`.
 
 Начиная с 0.48.0 командная строка на английском (`--help`, `spec --card`, `explain`, `fix --apply`). Формы на португальском (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) продолжают работать. Сообщения компилятора выводятся на португальском языке.
 
@@ -260,6 +275,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 Готовые библиотеки C (`.a`/`.dll`, используемые `vendor:*`) и библиотека C musl, которую используют сборки для Linux, лежат на странице **Releases**, а не в git. После клонирования выполните один раз в PowerShell, в папке репозитория:
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force

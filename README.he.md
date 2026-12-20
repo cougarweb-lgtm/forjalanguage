@@ -12,14 +12,29 @@
 
 `bin/windows-x64/forja.exe` הוא קובץ אחד עצמאי: הספרייה הסטנדרטית, מפרט השפה וה-runtime נמצאים בתוכו. אין צורך בהתקנה ואין צורך ב-gcc.
 
+**תיקיית ההתקנה המומלצת: `C:\DESENVOLVIMENTO\FORJA`.** אפשר לבחור תיקייה אחרת, ואז יש להחליף את הנתיב בפקודות שלהלן.
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**הוסיפו את `forja.exe` ל-`PATH` של Windows** (פעם אחת, למשתמש שלכם בלבד, ללא הרשאות מנהל), כדי שהפקודה `forja` תעבוד מכל תיקייה:
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+הפקודה `where.exe forja` צריכה להציג את `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe`; מסופים שכבר היו פתוחים צריך לפתוח מחדש. הורדתם ZIP במקום לשכפל? שימו את תוכנו ישירות בתוך `C:\DESENVOLVIMENTO\FORJA`. הורדתם רק את `forja.exe` מ-Releases? שמרו אותו ב-`C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`.
 
 מאז 0.48.0 שורת הפקודה היא באנגלית (`--help`, `spec --card`, `explain`, `fix --apply`). הצורות בפורטוגזית (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) ממשיכות לעבוד. הודעות הקומפיילר הן בפורטוגזית.
 
@@ -260,6 +275,7 @@ gdb -ex "directory C:/path/to/project" -ex "break squares.fj:3" -ex "run" demo.e
 הספריות C המוכנות מראש (`.a`/`.dll`, בשימוש `vendor:*`) וספריית ה-C musl שבה משתמשים ב-builds של Linux נמצאות בעמוד **Releases**, לא ב-git. אחרי השכפול, הריצו פעם אחת ב-PowerShell, בתיקיית המאגר:
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force

@@ -12,14 +12,29 @@
 
 `bin/windows-x64/forja.exe` é um único ficheiro autónomo: a biblioteca padrão, a especificação e o runtime vão dentro dele. Não é preciso instalar nada nem ter gcc.
 
+**Pasta de instalação sugerida: `C:\DESENVOLVIMENTO\FORJA`.** Pode ser outra: altere o caminho nos comandos abaixo.
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**Adicione o `forja.exe` ao `PATH` do Windows** (uma vez, apenas para o seu utilizador, sem administrador), para o comando `forja` funcionar em qualquer pasta:
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+O `where.exe forja` deve mostrar `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe`; os terminais já abertos têm de ser reabertos. Descarregou o ZIP em vez de clonar? Coloque o conteúdo diretamente em `C:\DESENVOLVIMENTO\FORJA`. Descarregou apenas o `forja.exe` das Releases? Guarde-o em `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`.
 
 Desde a 0.48.0, a linha de comandos está em inglês (`--help`, `spec --card`, `explain`, `fix --apply`). As formas em português (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) continuam a funcionar. As mensagens do compilador estão em português.
 
@@ -260,6 +275,7 @@ Os documentos abaixo estão em português (pt-BR); código, palavras-chave e ide
 As bibliotecas C pré-compiladas (`.a`/`.dll`, usadas por `vendor:*`) e a biblioteca C musl usada nas compilações para Linux estão na página de **Releases**, não no git. Depois de clonar, execute isto uma vez no PowerShell, na pasta do repositório:
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force

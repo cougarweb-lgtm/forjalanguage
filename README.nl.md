@@ -12,14 +12,29 @@
 
 `bin/windows-x64/forja.exe` is een enkel, op zichzelf staand bestand: de standaardbibliotheek, de taalspecificatie en de runtime zitten erin. Je hoeft niets te installeren en gcc is niet nodig.
 
+**Aanbevolen installatiemap: `C:\DESENVOLVIMENTO\FORJA`.** Een andere map kan ook: pas dan het pad in de onderstaande opdrachten aan.
+
 ```powershell
-git clone https://github.com/cougarweb-lgtm/forjalanguage
-cd forjalanguage
+git clone https://github.com/cougarweb-lgtm/forjalanguage C:\DESENVOLVIMENTO\FORJA
+cd C:\DESENVOLVIMENTO\FORJA
 .\bin\windows-x64\forja.exe --version
 .\bin\windows-x64\forja.exe run examples\01_hello.fj
 .\bin\windows-x64\forja.exe test examples\04_defer_and_tests.fj
 .\bin\windows-x64\forja.exe spec --card
 ```
+
+**Voeg `forja.exe` toe aan het Windows-`PATH`** (eenmalig, alleen voor je eigen gebruiker, zonder beheerdersrechten), zodat `forja` in elke map werkt:
+
+```powershell
+$dir = 'C:\DESENVOLVIMENTO\FORJA\bin\windows-x64'
+$old = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($old -split ';') -notcontains $dir) { Set-ItemProperty HKCU:\Environment Path ("$old;$dir".Trim(';')) -Type ExpandString }
+[Environment]::SetEnvironmentVariable('FORJA_REFRESH', $null, 'User')  # tells Windows that the variables changed
+$env:Path = "$env:Path;$dir"
+where.exe forja
+```
+
+`where.exe forja` moet `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64\forja.exe` tonen; terminals die al open waren, moet je opnieuw openen. De ZIP gedownload in plaats van gekloond? Zet de inhoud rechtstreeks in `C:\DESENVOLVIMENTO\FORJA`. Alleen `forja.exe` uit Releases gedownload? Sla het op in `C:\DESENVOLVIMENTO\FORJA\bin\windows-x64`.
 
 Sinds 0.48.0 is de opdrachtregel in het Engels (`--help`, `spec --card`, `explain`, `fix --apply`). De Portugese vormen (`--ajuda`, `spec --cartao`, `explicar`, `corrigir --aplicar`) werken nog steeds. De meldingen van de compiler zijn in het Portugees.
 
@@ -260,6 +275,7 @@ De onderstaande documenten zijn in het Portugees (pt-BR) geschreven; code, trefw
 De vooraf gebouwde C-bibliotheken (`.a`/`.dll`, gebruikt door `vendor:*`) en de C-bibliotheek musl die bij Linux-builds wordt gebruikt, staan op de pagina **Releases**, niet in git. Voer na het klonen dit één keer uit in PowerShell, in de map van de repository:
 
 ```powershell
+cd C:\DESENVOLVIMENTO\FORJA
 $env:PATH = "$PWD\bin\windows-x64;$env:PATH"
 curl.exe -L -o forja-vendor-libs.zip https://github.com/cougarweb-lgtm/forjalanguage/releases/download/v0.50.2/forja-vendor-libs-0.50.2.zip
 Expand-Archive forja-vendor-libs.zip -DestinationPath . -Force
